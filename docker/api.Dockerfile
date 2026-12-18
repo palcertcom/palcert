@@ -37,8 +37,13 @@ RUN pnpm --filter @palcert/database generate \
  && pnpm deploy --legacy --filter @palcert/database /app/migrate \
  && cp -R packages/database/generated /app/deploy/node_modules/@palcert/database/generated
 
+FROM node:22-alpine AS patched-runtime
+# Refresh the runtime packages on each new commit, even with a warm build cache.
+ARG APP_COMMIT=""
+RUN apk upgrade --no-cache --no-self-upgrade busybox busybox-binsh ssl_client
+
 # --- The API ---------------------------------------------------------------
-FROM node:22-alpine AS runtime
+FROM patched-runtime AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 # Never run application code as root.
@@ -85,7 +90,6 @@ RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack 
 # Declared here rather than in `base` for the same reason: a build argument
 # invalidates every layer after the stage that declares it, and putting a
 # per-commit value near the top would defeat the dependency cache entirely.
-ARG APP_COMMIT=""
 ARG APP_BUILT_AT=""
 ARG APP_VERSION="0.1.0"
 ENV APP_COMMIT=${APP_COMMIT} APP_BUILT_AT=${APP_BUILT_AT} APP_VERSION=${APP_VERSION}
@@ -125,7 +129,7 @@ CMD ["node", "dist/worker-main.js"]
 #
 # It runs once per deployment, before any application container starts. See
 # docs/operations/deployment.md.
-FROM node:22-alpine AS migrate
+FROM patched-runtime AS migrate
 ENV NODE_ENV=production
 WORKDIR /app
 RUN addgroup -S palcert && adduser -S palcert -G palcert
@@ -140,7 +144,6 @@ COPY --from=build --chown=palcert:palcert /app/apps/api/scripts/lib ./operator/a
 COPY --from=build --chown=palcert:palcert /app/packages/database/prisma/migrations ./operator/packages/database/prisma/migrations
 COPY --from=build --chown=palcert:palcert /app/scripts/release/check-service-revenue-rollback.sh ./operator/scripts/release/
 
-ARG APP_COMMIT=""
 ARG APP_BUILT_AT=""
 ARG APP_VERSION="0.1.0"
 ENV APP_COMMIT=${APP_COMMIT} APP_BUILT_AT=${APP_BUILT_AT} APP_VERSION=${APP_VERSION}

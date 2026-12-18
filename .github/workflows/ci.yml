@@ -475,6 +475,20 @@ jobs:
             palcert/web:ci palcert/api:ci palcert/worker:ci palcert/migrate:ci \
             palcert/document-engine:ci
 
+      # Apply the release policy to the five locally loaded PR images before merge.
+      - name: Scan runtime images for fixable high and critical vulnerabilities
+        if: github.event_name == 'pull_request'
+        env:
+          SCAN_DIR: ${{ runner.temp }}/runtime-scan
+          TRIVY_IMAGE_SRC: docker
+          IMAGE_REFS: |
+            palcert/api:ci
+            palcert/worker:ci
+            palcert/migrate:ci
+            palcert/web:ci
+            palcert/document-engine:ci
+        run: bash scripts/release/scan-images.sh
+
       # Throwaway values for a stack that is destroyed at the end of the job.
       # Real deployments supply these from a secret store; the manifest holds
       # none of them, which `release-topology.spec.ts` asserts separately.

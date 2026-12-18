@@ -47,6 +47,9 @@ RUN pnpm install --frozen-lockfile --offline --store-dir /pnpm/store \
  && pnpm --filter @palcert/web build
 
 FROM node:22-alpine AS runtime
+# Refresh the runtime packages on each new commit, even with a warm build cache.
+ARG APP_COMMIT=""
+RUN apk upgrade --no-cache --no-self-upgrade busybox busybox-binsh ssl_client
 ENV NODE_ENV=production
 WORKDIR /app
 RUN addgroup -S palcert && adduser -S palcert -G palcert
@@ -91,7 +94,6 @@ RUN rm -rf node_modules/.pnpm/typescript@* node_modules/.pnpm/node_modules/types
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
  && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 
-ARG APP_COMMIT=""
 ARG APP_BUILT_AT=""
 ARG APP_VERSION="0.1.0"
 ENV APP_COMMIT=${APP_COMMIT} APP_BUILT_AT=${APP_BUILT_AT} APP_VERSION=${APP_VERSION}
