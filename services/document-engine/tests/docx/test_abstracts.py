@@ -93,6 +93,62 @@ def test_arabic_thesis_short_english_abstract_is_present_and_separate():
     assert _result(payload).outcome == Outcome.INDETERMINATE
 
 
+@pytest.mark.parametrize(
+    ("key", "prompt"),
+    [
+        (EN_EN, "This Abstract should be written in a paragraph base not as points bases."),
+        (EN_EN, "Methodology: How you went about solving the problem"),
+        (EN_EN, "Results:   What you managed to achieve, and how far it meets your objectives."),
+        (EN_EN, "It is suggested that the abstract be structured as follows:"),
+        (AR_AR, "يقترح أن يتضمن الملخص البنود التالية:"),
+        (AR_AR, 'أداة الدراسة: "إن وجدت"'),
+        (AR_AR, "منهج الدراسة: اعتمد الباحث المنهج"),
+        (AR_AR, "أهم نتائج الدراسة: (لا تزيد عن 3 سطور)"),
+        (AR_AR, "هدف الدراسة:"),
+        (AR_AR, "\u200fهذا القالب جاهز للكتابة عليه مباشرة."),
+    ],
+)
+def test_one_leftover_instruction_is_not_an_abstract(key, prompt):
+    if key == AR_AR:
+        first, second, text, end, other = "ملخص الرسالة", "Abstract", "Short text", "الإهداء", AR_EN
+    else:
+        first, second, text, end, other = "Abstract", "ملخص الدراسة", "نص عربي", "Dedication", EN_AR
+    body = "".join(paragraph(s) for s in (first, prompt, second, text, end))
+    payload = _facts(body)
+    assert _result(payload, key, None).outcome == Outcome.INDETERMINATE
+    assert _result(payload, key, 1).outcome == Outcome.INDETERMINATE
+    assert _result(payload, other, 2).outcome == Outcome.PASS
+    assert not any(f["scope"].get("sectionKey") == key for f in payload["facts"])
+
+
+def test_remaining_guidance_cannot_tip_a_count_over_the_threshold():
+    body = _en(paragraph("نتيجة " * 199) + paragraph("يقترح أن يتضمن الملخص البنود التالية:"))
+    payload = _facts(body + paragraph("Dedication"))
+    assert _result(payload).outcome == Outcome.INDETERMINATE
+    assert _result(payload, EN_EN, 2).outcome == Outcome.PASS
+
+
+def test_page_break_does_not_end_the_count_or_certify_a_page_limit():
+    first = paragraph("نتيجة " * 100)
+    second = paragraph("نتيجة " * 100, properties="<w:pageBreakBefore/>")
+    payload = _facts(_en(first + second) + paragraph("Dedication"))
+    assert _result(payload, EN_AR, 200).outcome == Outcome.PASS
+    assert _result(payload, EN_AR, 201).outcome == Outcome.FAIL
+    assert {
+        f["scope"]["property"] for f in payload["facts"] if f["scope"].get("sectionKey") == EN_AR
+    } == {"abstractPresent", "abstractWordCount"}
+
+
+def test_completed_study_labels_are_not_template_instructions():
+    body = paragraph("ملخص الرسالة") + paragraph("هدف الدراسة:") + paragraph("قياس الأداء")
+    body += paragraph("منهج الدراسة: اعتمد الباحث المنهج الوصفي")
+    body += paragraph("Abstract") + paragraph("Results: Response improved.") + paragraph("الإهداء")
+    payload = _facts(body)
+    assert _result(payload, AR_AR, 10).outcome == Outcome.PASS
+    assert _result(payload, AR_AR, 11).outcome == Outcome.FAIL
+    assert _result(payload, AR_EN, 3).outcome == Outcome.PASS
+
+
 def test_split_word_hidden_deleted_inserted_and_numbers():
     runs = run("نتا") + run("ئج ", "<w:b/>") + run("سري ", "<w:vanish/>")
     runs += "<w:del>" + run("قديم ") + "</w:del><w:ins>" + run("جديد 3.5") + "</w:ins>"
@@ -183,12 +239,18 @@ def test_unsupported_table_title_is_not_a_proven_absence():
 
 @pytest.mark.parametrize(
     ("n", "end", "expected"),
-    [(199, True, "FAIL"), (200, True, "PASS"), (200, False, "INDETERMINATE")],
+    [
+        (199, True, "FAIL"),
+        (200, True, "PASS"),
+        (200, False, "INDETERMINATE"),
+        (None, True, "INDETERMINATE"),
+    ],
 )
 def test_http_docx_to_evaluation_without_human_review(client, n, end, expected):
     from app.docx.api import DOCUMENT_ID_HEADER, EXPECTED_SHA_HEADER
 
-    body = _en(paragraph("نتيجة " * n)) + (paragraph("Dedication") if end else "")
+    text = "نتيجة " * n if n is not None else "يقترح أن يتضمن الملخص البنود التالية:"
+    body = _en(paragraph(text)) + (paragraph("Dedication") if end else "")
     data = DocxBuilder(body=body).build()
     digest = hashlib.sha256(data).hexdigest()
     response = client.post(

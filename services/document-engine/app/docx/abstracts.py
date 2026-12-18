@@ -63,10 +63,41 @@ _PROMPTS = (
     "(لا يزيد عن صفحة واحدة)",
     "(within one page)",
     "this template is in the correct format",
+    "this abstract should be written in a paragraph",
+    "the first item in your thesis should be an abstract",
+    "it is suggested that the abstract be structured as follows",
+    "problem: what you tackled, and why",
+    "objectives and aims: what you set out to achieve",
+    "methodology: how you went about solving the problem",
+    "results: what you managed to achieve",
+    "conclusions & recommendations: the most important finding (in one or two sentences)",
+    "from the abstract, a reader should be able to ascertain",
     "هذا القالب جاهز للكتابة",
+    "يقترح أن يتضمن الملخص البنود التالية",
+    "أهم نتائج الدراسة: (لا تزيد عن 3 سطور)",
+    "أهم توصيات الدراسة: (لا تزيد عن 3 سطور)",
     "ملاحظة: إلزامية اعتماد ترجمة",
     "ملاحظة: الطالب الذي دراسته",
 )
+# A completed sentence can start with one of these, so match the whole line.
+_UNFILLED = {
+    'أداة الدراسة: "إن وجدت"',
+    'عينة الدراسة: "إن وجدت"',
+    "منهج الدراسة: اعتمد الباحث المنهج",
+}
+_SUBHEADINGS = {
+    "هدف الدراسة",
+    "أداة الدراسة",
+    "عينة الدراسة",
+    "منهج الدراسة",
+    "أهم نتائج الدراسة",
+    "أهم توصيات الدراسة",
+    "problem",
+    "objectives and aims",
+    "methodology",
+    "results",
+    "conclusions & recommendations",
+}
 
 
 def _label(text: str) -> str:
@@ -99,22 +130,31 @@ def _measure(
     heading = region[0].locator
     words = 0
     has_script = False
+    has_body = False
     for p in region[1:]:
         text = p.visible_text.strip()
         if not text:
             continue
         if p.in_table or p.heading_level is not None:
             return Abstract(key, "ABSTRACT_BOUNDARY_AMBIGUOUS")
-        if text[:100].casefold().startswith(_PROMPTS):
+        label = _label(text[:160])
+        if label.startswith(_PROMPTS) or label in _UNFILLED:
             return Abstract(key, "ABSTRACT_TEMPLATE_INSTRUCTIONS")
-        if not has_script:
+        # Standalone subheadings may accompany a completed abstract. They
+        # cannot establish its presence or language on their own.
+        is_body = label not in _SUBHEADINGS
+        if is_body and not has_script:
             script = "ARABIC" if language == "AR" else "LATIN"
             has_script = any(
                 ch.isalpha() and unicodedata.name(ch, "").startswith(script) for ch in text
             )
-        words += count_words(text)
+        count = count_words(text)
+        has_body = has_body or (is_body and count > 0)
+        words += count
     if not words:
         return Abstract(key, "ABSTRACT_EMPTY", heading, end.locator, present=False)
+    if not has_body:
+        return Abstract(key, "ABSTRACT_TEMPLATE_INSTRUCTIONS")
     if not has_script:
         return Abstract(key, "ABSTRACT_SCRIPT_UNCONFIRMED")
     return Abstract(key, "ABSTRACT_BOUNDED", heading, end.locator, words, True)
