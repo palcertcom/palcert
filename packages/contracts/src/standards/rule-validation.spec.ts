@@ -526,3 +526,54 @@ describe('validateRuleDefinition — required fields', () => {
     ]);
   });
 });
+
+describe('abstract measurements', () => {
+  const section = {
+    kind: 'SECTION',
+    sectionKey: 'THESIS_EN_ABSTRACT_AR',
+    property: 'abstractWordCount',
+  } as const;
+  const count = validRule({
+    category: RuleCategory.ABSTRACT,
+    scope: section,
+    autofix: RuleAutofixCapability.NONE,
+    unit: RuleUnit.WORDS,
+    tolerance: null,
+    expected: { type: 'NUMBER', number: 200 },
+  });
+  const presence = {
+    ...count,
+    scope: { ...section, property: 'abstractPresent' },
+    operator: RuleOperator.EQUALS,
+    unit: null,
+    expected: { type: 'BOOLEAN', boolean: true } as const,
+  };
+
+  it('validates the count and presence presets', () => {
+    expect(pathsOf(count)).toEqual([]);
+    expect(pathsOf(presence)).toEqual([]);
+  });
+  it('prevents checking for the existence of a false fact', () => {
+    expect(
+      pathsOf({ ...presence, operator: RuleOperator.EXISTS, expected: { type: 'NONE' } }),
+    ).toContain('operator');
+  });
+  it('rejects document-wide fallback, wrong units, and partial words', () => {
+    expect(
+      pathsOf({ ...count, scope: { kind: 'DOCUMENT', property: section.property } }),
+    ).toContain('scope.sectionKey');
+    expect(pathsOf({ ...count, unit: RuleUnit.COUNT })).toContain('unit');
+    expect(pathsOf({ ...count, expected: { type: 'NUMBER', number: 199.5 } })).toContain(
+      'expected.number',
+    );
+  });
+  it('keeps abstract checks direct and read-only', () => {
+    expect(
+      pathsOf({
+        ...count,
+        evaluationMode: RuleEvaluationMode.MANUAL,
+        autofix: RuleAutofixCapability.SAFE,
+      }),
+    ).toEqual(expect.arrayContaining(['evaluationMode', 'autofix']));
+  });
+});

@@ -78,6 +78,15 @@ export interface StandardsMessages {
   readonly category: string;
   readonly evaluationMode: string;
   readonly scopeKind: string;
+  readonly abstractPreset: string;
+  readonly abstractManual: string;
+  readonly englishThesisArabic: string;
+  readonly englishThesisEnglish: string;
+  readonly arabicThesisArabic: string;
+  readonly arabicThesisEnglish: string;
+  readonly abstractPresence: string;
+  readonly abstractMinimum: string;
+  readonly abstractInfo: string;
   readonly sectionKey: string;
   readonly elementType: string;
   readonly headingLevel: string;
@@ -263,6 +272,16 @@ const en: StandardsMessages = {
   category: 'Category',
   evaluationMode: 'How it is decided',
   scopeKind: 'Applies to',
+  abstractPreset: 'Bilingual abstract (DOCX)',
+  abstractManual: 'Custom section',
+  englishThesisArabic: 'English thesis — Arabic abstract',
+  englishThesisEnglish: 'English thesis — English abstract',
+  arabicThesisArabic: 'Arabic thesis — Arabic abstract',
+  arabicThesisEnglish: 'Arabic thesis — English abstract',
+  abstractPresence: 'Check presence',
+  abstractMinimum: 'Set minimum word count',
+  abstractInfo:
+    'Select the thesis language and abstract. Unclear boundaries produce no word count. Enter only a limit defined by this standard.',
   sectionKey: 'Section',
   elementType: 'Element',
   headingLevel: 'Heading level',
@@ -600,6 +619,16 @@ const ar: StandardsMessages = {
   category: 'التصنيف',
   evaluationMode: 'طريقة التقييم',
   scopeKind: 'ينطبق على',
+  abstractPreset: 'الملخصان في ملف Word',
+  abstractManual: 'قسم مخصص',
+  englishThesisArabic: 'رسالة إنجليزية، الملخص العربي',
+  englishThesisEnglish: 'رسالة إنجليزية، الملخص الإنجليزي',
+  arabicThesisArabic: 'رسالة عربية، الملخص العربي',
+  arabicThesisEnglish: 'رسالة عربية، الملخص الإنجليزي',
+  abstractPresence: 'التحقق من وجود الملخص',
+  abstractMinimum: 'تحديد الحد الأدنى لعدد الكلمات',
+  abstractInfo:
+    'اختر لغة الرسالة والملخص. يتعذر العد عند التباس حدود القسم. أدخل فقط الحد الذي يقرّه هذا المعيار.',
   sectionKey: 'القسم',
   elementType: 'العنصر',
   headingLevel: 'مستوى العنوان',

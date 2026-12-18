@@ -785,13 +785,11 @@ def test_heuristic_discovery_is_deterministic() -> None:
 # --- DOCX is not in this checkpoint -----------------------------------------
 
 
-def test_docx_gains_no_heuristic_discovery_and_does_not_move() -> None:
+def test_docx_v7_gains_no_heuristic_citation_discovery() -> None:
     """Checkpoint 10 is PDF-first, and "first" has to be visible in the output.
 
-    Heuristic discovery for DOCX is a later checkpoint. This one must not
-    quietly acquire it through shared helper code, and the DOCX analyzer's
-    version must not move for a change its output did not undergo — a bump
-    would re-analyze every stored DOCX for nothing.
+    DOCX v7 adds abstract measurements. It must not acquire heuristic
+    citation discovery through shared helper code.
     """
     import json
 
@@ -799,7 +797,7 @@ def test_docx_gains_no_heuristic_discovery_and_does_not_move() -> None:
     from app.docx.analyzer import analyze as analyze_docx
     from app.docx.artifact import ANALYZER_VERSION as DOCX_ANALYZER_VERSION
 
-    assert DOCX_ANALYZER_VERSION == "6"
+    assert DOCX_ANALYZER_VERSION == "7"
 
     from tests.docx.builder import DocxBuilder, paragraph, style, styles_part
 

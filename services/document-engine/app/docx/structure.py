@@ -39,6 +39,7 @@ from app.docx.model import (
     DrawingNode,
     EquationNode,
     FieldNode,
+    FieldType,
     ParagraphNode,
     RevisionState,
     RunNode,
@@ -149,18 +150,19 @@ class StoryWalk:
     cell_count: int = 0
     #: Instruction text accumulated inside a complex field (begin…separate).
     field_instruction: str | None = None
-    #: Open complex fields, innermost last: True for a ``BIBLIOGRAPHY`` field.
+    #: Open complex fields, innermost last, classified at the separator.
     #:
     #: A stack rather than a flag or a counter because fields nest. Word puts
     #: a ``HYPERLINK`` inside a bibliography entry routinely, and its ``end``
     #: would close the bibliography if the two were not told apart — which
     #: would silently cut the reference list short at its first linked entry
     #: and leave the rest of the document looking like ordinary prose.
-    open_fields: list[bool] = field(default_factory=list)
+    open_fields: list[str] = field(default_factory=list)
+    toc_in_paragraph: bool = False
 
     @property
     def inside_bibliography(self) -> bool:
-        return any(self.open_fields)
+        return BIBLIOGRAPHY_KEYWORD in self.open_fields
 
 
 def _style_layers(
@@ -624,7 +626,7 @@ def _record_field(
     context: WalkContext,
     walk: StoryWalk,
     revision: RevisionState = RevisionState.UNCHANGED,
-) -> None:
+) -> str:
     from app.docx.fields import citation_tag, parse_instruction
 
     field_type, keyword, sequence_name = parse_instruction(instruction)
@@ -639,6 +641,8 @@ def _record_field(
             sequence_name=sequence_name,
         )
     )
+    if field_type == FieldType.TOC:
+        walk.toc_in_paragraph = True
     if keyword == CITATION_KEYWORD:
         context.citation_fields.append(
             NativeCitationField(
@@ -651,6 +655,7 @@ def _record_field(
         context.bibliography_fields.append(
             BibliographyFieldMarker(locator=locator, revision=revision)
         )
+    return keyword
 
 
 def _heading_level(outline_level: int | None) -> int | None:
@@ -730,6 +735,7 @@ def walk_paragraph(
     # the region if the field was open when the paragraph started *or* when it
     # finished. Reading the depth only afterwards would drop the last entry.
     opened_before = walk.inside_bibliography
+    walk.toc_in_paragraph = "TOC" in walk.open_fields
     _walk_paragraph_content(
         paragraph, context, walk, direct.style_id, table_style_id, revision, runs
     )
@@ -762,6 +768,7 @@ def walk_paragraph(
         in_table=in_table,
         has_formatting_revision=direct.has_formatting_revision,
         text=text,
+        in_toc=walk.toc_in_paragraph,
     )
     context.paragraphs.append(node)
     context.check_limits()
@@ -860,14 +867,14 @@ def _read_complex_field(
             kind = (child.get(namespaces.qn("w:fldCharType")) or "").strip().lower()
             if kind == "begin":
                 walk.field_instruction = ""
-                walk.open_fields.append(False)
+                walk.open_fields.append("")
             elif kind == "separate" and walk.field_instruction is not None:
                 instruction = walk.field_instruction.strip()
                 walk.field_instruction = None
                 if instruction:
-                    _record_field(instruction, context, walk, revision)
-                    if walk.open_fields and _is_bibliography(instruction):
-                        walk.open_fields[-1] = True
+                    keyword = _record_field(instruction, context, walk, revision)
+                    if walk.open_fields:
+                        walk.open_fields[-1] = keyword
             elif kind == "end":
                 if walk.field_instruction is not None:
                     instruction = walk.field_instruction.strip()
@@ -880,12 +887,6 @@ def _read_complex_field(
                     walk.open_fields.pop()
         elif name == "instrText" and walk.field_instruction is not None:
             walk.field_instruction += child.text or ""
-
-
-def _is_bibliography(instruction: str) -> bool:
-    from app.docx.fields import parse_instruction
-
-    return parse_instruction(instruction)[1] == BIBLIOGRAPHY_KEYWORD
 
 
 def walk_table(

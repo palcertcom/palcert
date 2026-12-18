@@ -535,7 +535,7 @@ def test_an_artifact_without_citation_identifiers_is_still_valid() -> None:
 
 
 def test_the_docx_analyzer_emits_no_citation_identifiers() -> None:
-    """DOCX is unchanged: no citation-side extraction, so no version move."""
+    """DOCX v7 adds abstract measurements without citation-side extraction."""
     import json
 
     from app.docx.analyzer import AnalysisRequest
@@ -543,7 +543,7 @@ def test_the_docx_analyzer_emits_no_citation_identifiers() -> None:
     from app.docx.artifact import ANALYZER_VERSION as DOCX_ANALYZER_VERSION
     from tests.docx.builder import DocxBuilder, paragraph, style, styles_part
 
-    assert DOCX_ANALYZER_VERSION == "6"
+    assert DOCX_ANALYZER_VERSION == "7"
     normal = '<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Arial"/><w:sz w:val="24"/>'
     styles = styles_part(style("Normal", name="Normal", default=True, run_properties=normal))
     content = DocxBuilder(
