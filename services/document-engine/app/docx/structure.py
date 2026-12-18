@@ -393,7 +393,7 @@ def _run_children(run: Element, context: WalkContext) -> list[Element]:
     return children
 
 
-def _run_text(run: Element, context: WalkContext) -> str:
+def _run_text(run: Element, context: WalkContext, breaks: list[tuple[int, str]]) -> str:
     """Visible text of one run under the FINAL view.
 
     ``w:delText`` holds deleted text and is read only so the model knows it
@@ -402,6 +402,7 @@ def _run_text(run: Element, context: WalkContext) -> str:
     """
     namespaces = context.namespaces
     pieces: list[str] = []
+    length = 0
     for child in _run_children(run, context):
         name = local_name(child.tag)
         if name == "t":
@@ -410,6 +411,8 @@ def _run_text(run: Element, context: WalkContext) -> str:
             # Present for accounting only; excluded from the FINAL view.
             continue
         elif name in {"tab", "br", "cr"}:
+            kind = child.get(namespaces.qn("w:type"), "textWrapping") if name == "br" else name
+            breaks.append((length, kind))
             pieces.append(" ")
         elif name == "noBreakHyphen":
             pieces.append("-")
@@ -418,6 +421,9 @@ def _run_text(run: Element, context: WalkContext) -> str:
         elif name == "sym":
             char = child.get(namespaces.qn("w:char"))
             pieces.append(" " if char else "")
+        else:
+            continue
+        length += len(pieces[-1])
     return "".join(pieces)
 
 
@@ -454,7 +460,8 @@ def _walk_run(
     if context.elements is not None and not locator.truncated:
         context.elements[locator.node_id] = (walk.part_name, run)
 
-    text = _run_text(run, context)
+    breaks: list[tuple[int, str]] = []
+    text = _run_text(run, context, breaks)
     segments: list[SegmentNode] = []
     for piece in segment_text(text):
         font = effective.font_for_slot(piece.slot)
@@ -484,6 +491,7 @@ def _walk_run(
         effective=effective,
         segments=tuple(segments),
         character_style_id=direct.style_id,
+        breaks=tuple(breaks),
     )
 
 
@@ -627,7 +635,7 @@ def _record_field(
     walk: StoryWalk,
     revision: RevisionState = RevisionState.UNCHANGED,
 ) -> str:
-    from app.docx.fields import citation_tag, parse_instruction
+    from app.docx.fields import citation_tag, index_kind, parse_instruction
 
     field_type, keyword, sequence_name = parse_instruction(instruction)
     walk.path.push(KIND_FIELD)
@@ -639,6 +647,9 @@ def _record_field(
             field_type=field_type,
             instruction_keyword=keyword,
             sequence_name=sequence_name,
+            index_kind=index_kind(instruction) if field_type == FieldType.TOC else None,
+            final=revision.visible_in_final,
+            nested_in_index="TOC" in walk.open_fields,
         )
     )
     if field_type == FieldType.TOC:

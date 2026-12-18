@@ -512,6 +512,42 @@ describe('RuleList', () => {
 
 describe('DOCX bilingual abstracts', () => {
   it.each(['ar', 'en'] as const)(
+    'offers distinct indexes and an independent page ceiling (%s)',
+    (locale) => {
+      const labels = getStandardsMessages(locale);
+      const { onSubmit } = renderBuilder({ messages: labels });
+      fireEvent.change(screen.getByLabelText(labels.layoutPreset), {
+        target: { value: 'listOfFiguresPresent' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: labels.save }));
+      expect(onSubmit).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          scope: { kind: 'DOCUMENT', property: 'listOfFiguresPresent' },
+          expected: { type: 'BOOLEAN', boolean: true },
+        }),
+      );
+      fireEvent.change(screen.getByLabelText(labels.scopeKind), { target: { value: 'SECTION' } });
+      fireEvent.change(screen.getByLabelText(labels.abstractPreset), {
+        target: { value: 'THESIS_AR_ABSTRACT_EN/abstractPageCount' },
+      });
+      fireEvent.change(screen.getByLabelText(labels.expectedValue), { target: { value: '1' } });
+      fireEvent.click(screen.getByRole('button', { name: labels.save }));
+      expect(onSubmit).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          operator: 'LESS_THAN_OR_EQUAL',
+          unit: 'PAGES',
+          scope: {
+            kind: 'SECTION',
+            sectionKey: 'THESIS_AR_ABSTRACT_EN',
+            property: 'abstractPageCount',
+          },
+          expected: { type: 'NUMBER', number: 1 },
+          autofix: 'NONE',
+        }),
+      );
+    },
+  );
+  it.each(['ar', 'en'] as const)(
     'scopes the word limit without carrying it into another profile (%s)',
     (locale) => {
       const labels = getStandardsMessages(locale);

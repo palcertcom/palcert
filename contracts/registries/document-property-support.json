@@ -28,6 +28,207 @@
   ],
   "properties": [
     {
+      "name": "referenceTop",
+      "scopes": ["ELEMENT"],
+      "valueKind": "NUMBER",
+      "unit": "POINT",
+      "docx": {
+        "support": "DERIVED",
+        "note": "First paragraph marker from the reference page top"
+      },
+      "pdf": {
+        "support": "UNSUPPORTED",
+        "note": "DOCX reference profile only"
+      },
+      "elementTypes": ["PARAGRAPH", "HEADING", "CAPTION"]
+    },
+    {
+      "name": "indexLinkFieldCount",
+      "scopes": ["DOCUMENT"],
+      "valueKind": "NUMBER",
+      "unit": "COUNT",
+      "docx": {
+        "support": "DERIVED",
+        "note": "PAGEREF and HYPERLINK fields within cached indexes"
+      },
+      "pdf": {
+        "support": "UNSUPPORTED",
+        "note": "DOCX reference profile only"
+      }
+    },
+    {
+      "name": "cachedIndexParagraphCount",
+      "scopes": ["DOCUMENT"],
+      "valueKind": "NUMBER",
+      "unit": "COUNT",
+      "docx": {
+        "support": "DERIVED",
+        "note": "Nonempty paragraphs with a cached index result"
+      },
+      "pdf": {
+        "support": "UNSUPPORTED",
+        "note": "DOCX reference profile only"
+      }
+    },
+    {
+      "name": "abstractPageCount",
+      "scopes": ["SECTION"],
+      "valueKind": "NUMBER",
+      "unit": "PAGES",
+      "docx": {
+        "support": "DERIVED",
+        "note": "Inclusive title through final visible paragraph on reference pages"
+      },
+      "pdf": {
+        "support": "UNSUPPORTED",
+        "note": "DOCX reference profile only"
+      }
+    },
+    {
+      "name": "referencePageCount",
+      "scopes": ["DOCUMENT"],
+      "valueKind": "NUMBER",
+      "unit": "PAGES",
+      "docx": {
+        "support": "DERIVED",
+        "note": "Physical pages of the PalCert reference rendering"
+      },
+      "pdf": {
+        "support": "UNSUPPORTED",
+        "note": "DOCX reference profile only"
+      }
+    },
+    {
+      "name": "referenceStartPage",
+      "scopes": ["ELEMENT"],
+      "valueKind": "NUMBER",
+      "unit": "PAGES",
+      "docx": {
+        "support": "DERIVED",
+        "note": "First occupied reference page of a main story paragraph"
+      },
+      "pdf": {
+        "support": "UNSUPPORTED",
+        "note": "DOCX reference profile only"
+      },
+      "elementTypes": ["PARAGRAPH", "HEADING", "CAPTION"]
+    },
+    {
+      "name": "referenceEndPage",
+      "scopes": ["ELEMENT"],
+      "valueKind": "NUMBER",
+      "unit": "PAGES",
+      "docx": {
+        "support": "DERIVED",
+        "note": "Last occupied reference page of a main story paragraph"
+      },
+      "pdf": {
+        "support": "UNSUPPORTED",
+        "note": "DOCX reference profile only"
+      },
+      "elementTypes": ["PARAGRAPH", "HEADING", "CAPTION"]
+    },
+    {
+      "name": "listOfTablesPresent",
+      "scopes": ["DOCUMENT"],
+      "valueKind": "BOOLEAN",
+      "unit": null,
+      "docx": {
+        "support": "DERIVED",
+        "note": "Dedicated Word table index field in the final main story"
+      },
+      "pdf": {
+        "support": "UNSUPPORTED",
+        "note": "DOCX reference profile only"
+      }
+    },
+    {
+      "name": "listOfFiguresPresent",
+      "scopes": ["DOCUMENT"],
+      "valueKind": "BOOLEAN",
+      "unit": null,
+      "docx": {
+        "support": "DERIVED",
+        "note": "Dedicated Word figure index field in the final main story"
+      },
+      "pdf": {
+        "support": "UNSUPPORTED",
+        "note": "DOCX reference profile only"
+      }
+    },
+    {
+      "name": "thesisHeadingCount",
+      "scopes": ["DOCUMENT"],
+      "valueKind": "NUMBER",
+      "unit": "COUNT",
+      "docx": {
+        "support": "DERIVED",
+        "note": "Visible outline headings outside tables and cached indexes"
+      },
+      "pdf": {
+        "support": "UNSUPPORTED",
+        "note": "DOCX reference profile only"
+      }
+    },
+    {
+      "name": "bodyStyleParagraphCount",
+      "scopes": ["DOCUMENT"],
+      "valueKind": "NUMBER",
+      "unit": "COUNT",
+      "docx": {
+        "support": "DERIVED",
+        "note": "Visible BodyText, BodyFirst or BodyTextIndent paragraphs outside tables and indexes"
+      },
+      "pdf": {
+        "support": "UNSUPPORTED",
+        "note": "DOCX reference profile only"
+      }
+    },
+    {
+      "name": "bibliographyStyleParagraphCount",
+      "scopes": ["DOCUMENT"],
+      "valueKind": "NUMBER",
+      "unit": "COUNT",
+      "docx": {
+        "support": "DERIVED",
+        "note": "Visible Bibliography style paragraphs outside indexes and tables"
+      },
+      "pdf": {
+        "support": "UNSUPPORTED",
+        "note": "DOCX reference profile only"
+      }
+    },
+    {
+      "name": "captionPosition",
+      "scopes": ["ELEMENT"],
+      "valueKind": "ENUM",
+      "unit": null,
+      "docx": {
+        "support": "DERIVED",
+        "note": "BEFORE or AFTER in adjacent main story order for unambiguous captions"
+      },
+      "pdf": {
+        "support": "UNSUPPORTED",
+        "note": "DOCX reference profile only"
+      },
+      "elementTypes": ["TABLE", "FIGURE"]
+    },
+    {
+      "name": "captionChapterMatches",
+      "scopes": ["ELEMENT"],
+      "valueKind": "BOOLEAN",
+      "unit": null,
+      "docx": {
+        "support": "DERIVED",
+        "note": "Printed chapter prefix in a numbered caption matches the explicit chapter heading"
+      },
+      "pdf": {
+        "support": "UNSUPPORTED",
+        "note": "DOCX reference profile only"
+      },
+      "elementTypes": ["TABLE", "FIGURE"]
+    },
+    {
       "name": "abstractPresent",
       "scopes": ["SECTION"],
       "valueKind": "BOOLEAN",
@@ -1492,7 +1693,7 @@
       "unit": null,
       "docx": {
         "support": "EXACT",
-        "note": "a TOC field instruction"
+        "note": "a main-story contents field excluding caption indexes"
       },
       "pdf": {
         "support": "UNSUPPORTED",

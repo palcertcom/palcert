@@ -485,7 +485,12 @@ export function validateRuleDefinition(
   // A false presence fact still exists. EXISTS would turn a missing abstract
   // into a pass. Keep these section-only measurements read-only on import too.
   const abstractProperty = propertyOf(rule);
-  if (abstractProperty === 'abstractPresent' || abstractProperty === 'abstractWordCount') {
+  const pageCount = abstractProperty === 'abstractPageCount';
+  if (
+    abstractProperty === 'abstractPresent' ||
+    abstractProperty === 'abstractWordCount' ||
+    pageCount
+  ) {
     if (
       rule.scope?.kind !== 'SECTION' ||
       !/^THESIS_(AR|EN)_ABSTRACT_(AR|EN)$/.test(rule.scope.sectionKey)
@@ -519,22 +524,26 @@ export function validateRuleDefinition(
         });
       }
     } else {
-      if (rule.unit !== 'WORDS') {
+      if (rule.unit !== (pageCount ? 'PAGES' : 'WORDS')) {
         issues.push({
           path: 'unit',
           code: 'INVALID',
-          message: 'Abstract length must be measured in WORDS.',
+          message: pageCount
+            ? 'Use PAGES for the reference rendering.'
+            : 'Abstract length must be measured in WORDS.',
         });
       }
       if (
         rule.expected?.type !== 'NUMBER' ||
         !Number.isSafeInteger(rule.expected.number) ||
-        rule.expected.number < 0
+        rule.expected.number < (pageCount ? 1 : 0)
       ) {
         issues.push({
           path: 'expected.number',
           code: 'INVALID',
-          message: 'Enter a nonnegative integer word count.',
+          message: pageCount
+            ? 'Enter a positive integer page count.'
+            : 'Enter a nonnegative integer word count.',
         });
       }
     }

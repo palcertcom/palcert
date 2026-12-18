@@ -47,6 +47,8 @@ from app.docx.model import (
 )
 from app.docx.nodes import Story
 from app.docx.properties import LineSpacingMode
+from app.docx.reference_layout import Layout, isolated_span, measure_layout
+from app.docx.thesis import Thesis, describe
 from app.docx.units import emu_to, twips_to
 from app.docx.warnings import WarningCode, WarningCollector
 from app.engine.units.registry import Unit, format_exact
@@ -160,7 +162,7 @@ def _location(
 ) -> dict[str, Any]:
     """A Location with **no page number**.
 
-    Page is omitted, always, for every DOCX fact. WordprocessingML does not
+    Only reference-rendering facts add a page later. WordprocessingML does not
     store where a paragraph lands once it is laid out, and a counted guess
     would be a fabricated fact wearing the clothes of a measured one (§2, §108).
     """
@@ -408,7 +410,9 @@ def build_fact_set(
     and not the same thing as a document without citations.
     """
     builder = FactBuilder(limits, warnings)
-    caption_ids = _caption_paragraph_ids(model)
+    thesis = describe(model, warnings)
+    caption_ids = thesis.captions | _caption_paragraph_ids(model)
+    layout = measure_layout(model, warnings)
 
     for paragraph in model.paragraphs:
         if not paragraph.revision.visible_in_final:
@@ -424,6 +428,13 @@ def build_fact_set(
     project_citation_facts(builder, citation_analysis)
 
     coverage = build_coverage(model, warnings, citation_analysis)
+    _project_thesis(builder, thesis, coverage, model, layout, caption_ids)
+    paragraphs = [
+        p
+        for p in model.paragraphs
+        if p.story == Story.MAIN_DOCUMENT and p.revision.visible_in_final
+    ]
+    order = {p.locator.node_id: i for i, p in enumerate(paragraphs)}
     for section in measure_abstracts(model, warnings):
         scope = {"kind": "SECTION", "sectionKey": section.key}
         location = None
@@ -443,6 +454,58 @@ def build_fact_set(
                     "status": "COMPLETE" if known else "UNAVAILABLE",
                     "note": note,
                 }
+            )
+        span = None
+        relative = False
+        reason = layout.reason
+        if section.present and section.heading and section.end:
+            first = order[section.heading.node_id]
+            stop = order[section.end.node_id]
+            selected = [p for p in paragraphs[first:stop] if p.visible_text.strip()]
+            if (
+                len(selected) > 1
+                and not layout.pages
+                and layout.reason
+                in {
+                    "LAYOUT_COMPLEX_OBJECT",
+                    "LAYOUT_FONT_UNAVAILABLE",
+                    "LAYOUT_FONT_UNRESOLVED",
+                    "LAYOUT_GLYPH_MISSING",
+                    "LAYOUT_TABLE_UNSUPPORTED",
+                    "LAYOUT_BREAK_UNSUPPORTED",
+                    "LAYOUT_EMPTY_PARAGRAPH",
+                    "LAYOUT_NUMBERING_UNSUPPORTED",
+                }
+            ):
+                region = isolated_span(model, warnings, paragraphs[first:stop], paragraphs[stop])
+                if region.pages:
+                    relative = True
+                    span = (1, region.spans[selected[-1].locator.node_id][1])
+                elif region.reason != "LAYOUT_NO_INDEPENDENT_BOUNDARY":
+                    reason = region.reason
+            elif len(selected) > 1 and layout.pages:
+                span = (
+                    layout.spans[section.heading.node_id][0],
+                    layout.spans[selected[-1].locator.node_id][1],
+                )
+        coverage.append(
+            {
+                **scope,
+                "property": "abstractPageCount",
+                "status": "COMPLETE" if span else "UNAVAILABLE",
+                "note": f"REFERENCE_V1 relative={relative} first={span[0]} last={span[1]}"
+                if span
+                else reason
+                if section.present
+                else section.reason,
+            }
+        )
+        if span:
+            builder.add(
+                {**scope, "property": "abstractPageCount"},
+                _number(span[1] - span[0] + 1),
+                unit=Unit.PAGES,
+                location=location if relative else {**(location or {}), "page": span[0]},
             )
         if section.present is not None:
             builder.add(
@@ -467,6 +530,90 @@ def build_fact_set(
         "coverage": coverage,
         "facts": facts,
     }
+
+
+def _project_thesis(
+    builder: FactBuilder,
+    thesis: Thesis,
+    coverage: list[dict[str, Any]],
+    model: StructuralModel,
+    layout: Layout,
+    captions: frozenset[str],
+) -> None:
+    for prop, flag in thesis.flags.items():
+        if flag is not None:
+            builder.add(_document_scope(prop), _boolean(flag))
+        else:
+            coverage.append(
+                {**_document_scope(prop), "status": "UNAVAILABLE", "note": "INDEX_KIND_UNRESOLVED"}
+            )
+    for prop, count in thesis.counts.items():
+        if count is not None:
+            builder.add(_document_scope(prop), _number(count), unit=Unit.COUNT)
+        else:
+            coverage.append(
+                {
+                    **_document_scope(prop),
+                    "status": "UNAVAILABLE",
+                    "note": "THESIS_STRUCTURE_INCOMPLETE",
+                }
+            )
+    for kind in ("TABLE", "FIGURE"):
+        objects = [obj for obj in thesis.objects if obj.kind == kind]
+        for prop in ("captionPosition", "captionChapterMatches"):
+            scope = _element_scope(kind, prop)
+            known = True
+            for obj in objects:
+                value: str | bool | None = (
+                    obj.position if prop == "captionPosition" else obj.number_matches
+                )
+                if value is None:
+                    known = False
+                    continue
+                loc = _location(obj.locator.node_id, obj.locator.path, element_type=kind)
+                builder.add(
+                    scope, _enum(value) if isinstance(value, str) else _boolean(value), location=loc
+                )
+            coverage.append(
+                {
+                    **scope,
+                    "status": "COMPLETE"
+                    if objects and known and not thesis.partial
+                    else "UNAVAILABLE",
+                    "note": "ADJACENT_CAPTION"
+                    if objects and known and not thesis.partial
+                    else "CAPTION_UNRESOLVED",
+                }
+            )
+    state = "COMPLETE" if layout.pages else "UNAVAILABLE"
+    coverage.append(
+        {**_document_scope("referencePageCount"), "status": state, "note": layout.reason}
+    )
+    for kind in ("PARAGRAPH", "HEADING", "CAPTION"):
+        for prop in ("referenceStartPage", "referenceEndPage", "referenceTop"):
+            coverage.append({**_element_scope(kind, prop), "status": state, "note": layout.reason})
+    if layout.pages is None:
+        return
+    builder.add(_document_scope("referencePageCount"), _number(layout.pages), unit=Unit.PAGES)
+    for p in model.paragraphs:
+        span = layout.spans.get(p.locator.node_id)
+        if not span:
+            continue
+        kind = _paragraph_element_type(p, captions)
+        loc = _location(p.locator.node_id, p.locator.path, element_type=kind)
+        builder.add(
+            _element_scope(kind, "referenceTop", p.heading_level if kind == "HEADING" else None),
+            _number(Fraction(layout.top_millipoints[p.locator.node_id], 1000)),
+            unit=Unit.POINT,
+            location={**loc, "page": span[0]},
+        )
+        for name, page in zip(("referenceStartPage", "referenceEndPage"), span, strict=True):
+            builder.add(
+                _element_scope(kind, name, p.heading_level if kind == "HEADING" else None),
+                _number(page),
+                unit=Unit.PAGES,
+                location={**loc, "page": page},
+            )
 
 
 def _fact_sort_key(fact: dict[str, Any]) -> tuple[str, ...]:
@@ -658,7 +805,6 @@ def _document_facts(builder: FactBuilder, model: StructuralModel) -> None:
     )
 
     # --- presence flags ----------------------------------------------------
-    has_toc = any(field_node.field_type is FieldType.TOC for field_node in model.fields)
     hidden_present = any(run.hidden for paragraph in model.paragraphs for run in paragraph.runs)
     if model.mirror_margins:
         builder.warnings.add(WarningCode.MIRRORED_MARGINS_PAGE_SIDE_UNKNOWN)
@@ -667,7 +813,6 @@ def _document_facts(builder: FactBuilder, model: StructuralModel) -> None:
         ("trackedChangesPresent", model.revisions.present),
         ("trackedFormattingChangesPresent", model.revisions.formatting_changes > 0),
         ("commentsPresent", model.comment_count > 0),
-        ("tableOfContentsPresent", has_toc),
         ("hiddenTextPresent", hidden_present),
         ("mirrorMargins", model.mirror_margins),
     ):

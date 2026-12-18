@@ -68,7 +68,8 @@ ANALYZER_NAME = "palcert-docx"
 #: font coverage to visible evidence, independently for family and size.
 #: Old global PARTIAL coverage and unresolved overrides must not be reused.
 #: Version 7 adds bounded bilingual abstract measurements and their coverage.
-ANALYZER_VERSION = "7"
+#: Version 8 separates index families and adds bounded reference pagination.
+ANALYZER_VERSION = "8"
 
 #: The *envelope's* version, which is not the structural model's.
 #:

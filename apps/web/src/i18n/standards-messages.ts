@@ -86,6 +86,9 @@ export interface StandardsMessages {
   readonly arabicThesisEnglish: string;
   readonly abstractPresence: string;
   readonly abstractMinimum: string;
+  readonly abstractPages: string;
+  readonly layoutPreset: string;
+  readonly layoutOptions: Readonly<Record<string, string>>;
   readonly abstractInfo: string;
   readonly sectionKey: string;
   readonly elementType: string;
@@ -280,8 +283,26 @@ const en: StandardsMessages = {
   arabicThesisEnglish: 'Arabic thesis — English abstract',
   abstractPresence: 'Check presence',
   abstractMinimum: 'Set minimum word count',
+  abstractPages: 'Set maximum reference pages',
+  layoutPreset: 'Structure and reference layout (DOCX)',
+  layoutOptions: {
+    referencePageCount: 'Reference page count',
+    tableOfContentsPresent: 'Contents field',
+    listOfTablesPresent: 'Table index field',
+    listOfFiguresPresent: 'Figure index field',
+    thesisHeadingCount: 'Outline headings outside indexes',
+    bodyStyleParagraphCount: 'Body style paragraphs',
+    bibliographyStyleParagraphCount: 'Bibliography style paragraphs',
+    referenceTop: 'Offset from reference page top (pt)',
+    indexLinkFieldCount: 'Link fields in cached indexes',
+    cachedIndexParagraphCount: 'Nonempty cached index paragraphs',
+    referenceStartPage: 'First reference page',
+    referenceEndPage: 'Last reference page',
+    captionPosition: 'Caption position (BEFORE or AFTER)',
+    captionChapterMatches: 'Caption prefix matches the chapter',
+  },
   abstractInfo:
-    'Select the thesis language and abstract. Unclear boundaries produce no word count. Enter only a limit defined by this standard.',
+    'Select the thesis language and abstract. Word and page limits are independent. Missing fonts or unsupported layouts leave page counts undetermined.',
   sectionKey: 'Section',
   elementType: 'Element',
   headingLevel: 'Heading level',
@@ -635,8 +656,26 @@ const ar: StandardsMessages = {
   arabicThesisEnglish: 'رسالة عربية، الملخص الإنجليزي',
   abstractPresence: 'التحقق من وجود الملخص',
   abstractMinimum: 'تحديد الحد الأدنى لعدد الكلمات',
+  abstractPages: 'تحديد أقصى عدد صفحات العرض المرجعي',
+  layoutPreset: 'البنية والعرض المرجعي (DOCX)',
+  layoutOptions: {
+    referencePageCount: 'عدد صفحات العرض المرجعي',
+    tableOfContentsPresent: 'حقل فهرس المحتويات',
+    listOfTablesPresent: 'حقل فهرس الجداول',
+    listOfFiguresPresent: 'حقل فهرس الأشكال',
+    thesisHeadingCount: 'العناوين الهيكلية خارج الفهارس',
+    bodyStyleParagraphCount: 'فقرات بنمط المتن',
+    bibliographyStyleParagraphCount: 'فقرات بنمط قائمة المراجع',
+    referenceTop: 'المسافة من أعلى الصفحة المرجعية بالنقاط',
+    indexLinkFieldCount: 'حقول الروابط داخل الفهارس المحفوظة',
+    cachedIndexParagraphCount: 'الفقرات غير الفارغة في نتائج الفهارس المحفوظة',
+    referenceStartPage: 'أول صفحة في العرض المرجعي',
+    referenceEndPage: 'آخر صفحة في العرض المرجعي',
+    captionPosition: 'موضع التسمية (BEFORE أو AFTER)',
+    captionChapterMatches: 'تطابق رقم الفصل مع بادئة التسمية',
+  },
   abstractInfo:
-    'اختر لغة الرسالة والملخص. يتعذر العد عند التباس حدود القسم. أدخل فقط الحد الذي يقرّه هذا المعيار.',
+    'اختر لغة الرسالة والملخص. حدّ الكلمات مستقل عن حدّ الصفحات. يتعذّر قياس الصفحات عند غياب الخط أو عدم دعم التخطيط.',
   sectionKey: 'القسم',
   elementType: 'العنصر',
   headingLevel: 'مستوى العنوان',

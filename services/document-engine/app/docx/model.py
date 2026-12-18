@@ -106,6 +106,10 @@ class FieldNode:
     instruction_keyword: str
     #: For SEQ, the sequence name ("Figure", "Table"): caption evidence (§64).
     sequence_name: str | None = None
+    # Internal only. Never serialize field switches, style names or instructions.
+    index_kind: str | None = None
+    final: bool = True
+    nested_in_index: bool = False
 
     def to_json(self) -> dict[str, object]:
         payload: dict[str, object] = {
@@ -197,6 +201,8 @@ class RunNode:
     effective: EffectiveRunProperties
     segments: tuple[SegmentNode, ...]
     character_style_id: str | None = None
+    # Offsets replace separator spaces for layout only, never in the text layer.
+    breaks: tuple[tuple[int, str], ...] = ()
 
     @property
     def visible(self) -> bool:
