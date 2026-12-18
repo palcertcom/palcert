@@ -6,11 +6,11 @@ import json
 import os
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from app.docx.model import ParagraphNode, StructuralModel, TableNode
+from app.docx.model import DrawingNode, ParagraphNode, RunNode, StructuralModel, TableNode
 from app.docx.nodes import Story
 from app.docx.properties import LineSpacingMode
 from app.docx.sections import PageSetup
@@ -56,8 +56,31 @@ def _setup(s: PageSetup) -> dict[str, Any]:
     }
 
 
+def variant(run: RunNode, slot: str) -> tuple[int, str]:
+    suffix = "Cs" if slot == "cs" else ""
+    bold = run.effective.toggle("b" + suffix)
+    italic = run.effective.toggle("i" + suffix)
+    return (700 if bold and bold.value else 400, "italic" if italic and italic.value else "normal")
+
+
+def _page_separator(p: ParagraphNode) -> bool:
+    """Exactly one visible page-break token, with no accompanying text."""
+    runs = [r for r in p.runs if r.visible and r.text]
+    return (
+        len(runs) == 1
+        and len(runs[0].text) == 1
+        and runs[0].breaks == ((0, "page"),)
+        and p.numbering is None
+        and not p.in_table
+        and not p.in_toc
+    )
+
+
 def _rows(
-    p: ParagraphNode, index: int, faces: dict[tuple[Any, ...], dict[str, Any]]
+    p: ParagraphNode,
+    index: int,
+    faces: dict[tuple[Any, ...], dict[str, Any]],
+    box: tuple[float, float] | None = None,
 ) -> list[dict[str, Any]]:
     props = p.effective
     if p.numbering is not None:
@@ -67,6 +90,10 @@ def _rows(
         v = props.on_off.get(key)
         return bool(v and v.value)
 
+    if _page_separator(p):
+        if flag("pageBreakBefore"):
+            raise _UnavailableError("LAYOUT_BREAK_AMBIGUOUS")
+        return [{"id": index, "separator": True, "newpage": False}]
     groups: list[list[Any]] = [[]]
     sizes: list[float] = []
     for run in p.runs:
@@ -86,11 +113,7 @@ def _rows(
             size = float(seg.font_size_points or 12)
             if not 4 <= size <= 96 or len(family) > 128:
                 raise _UnavailableError("LAYOUT_FONT_UNRESOLVED")
-            suffix = "Cs" if seg.slot == "cs" else ""
-            bold = run.effective.toggle("b" + suffix)
-            italic = run.effective.toggle("i" + suffix)
-            style = "italic" if italic and italic.value else "normal"
-            weight = 700 if bold and bold.value else 400
+            weight, style = variant(run, seg.slot)
             face = {"font": family, "size": size, "style": style, "weight": weight}
             start = offset
             for pos in range(offset, stop + 1):
@@ -109,6 +132,11 @@ def _rows(
                         raise _UnavailableError("LAYOUT_BREAK_UNSUPPORTED")
                 start = pos + 1
             offset = stop
+    blank = not p.visible_text
+    if blank and p.mark_half_points is not None and 8 <= p.mark_half_points <= 192:
+        sizes.append(p.mark_half_points / 2)
+    if box and not sizes:
+        sizes.append(box[1])
     if not sizes:
         raise _UnavailableError("LAYOUT_EMPTY_PARAGRAPH")
     size = max(sizes)
@@ -132,12 +160,14 @@ def _rows(
         raise _UnavailableError("LAYOUT_INDENT_UNSUPPORTED")
     rows = []
     for part, spans in enumerate(groups):
-        if not spans:
+        if not spans and not blank:
             raise _UnavailableError("LAYOUT_BREAK_AMBIGUOUS")
         rows.append(
             {
                 "id": index,
                 "spans": spans,
+                "fixedHeight": box[1] if box else 1.2 * multiple * size if blank else 0,
+                "boxWidth": box[0] if box else 0,
                 "size": size,
                 "rtl": rtl,
                 "keep": flag("keepLines"),
@@ -238,9 +268,130 @@ def _render(data: dict[str, Any], nodes: list[ParagraphNode]) -> Layout:
         return Layout("LAYOUT_WORKER_UNAVAILABLE")
 
 
+def _simple_footers(model: StructuralModel) -> bool:
+    """Only empty or short PAGE furniture in the reserved bottom margin.
+
+    REFERENCE_V1 never expands the body to fit footer content. Do not use
+    cached fields to determine the printed number or its sequence.
+    """
+    refs = {f.relationship_id for section in model.sections for f in section.footers}
+    if not refs:
+        return True
+    if any(
+        s.footers
+        and (
+            s.page_setup.footer_distance_twips is None
+            or s.page_setup.footer_distance_twips < 0
+            or (s.page_setup.margin_bottom_twips or 0) - s.page_setup.footer_distance_twips < 720
+        )
+        for s in model.sections
+    ):
+        return False
+    stories = [s for s in model.stories if s.story == Story.FOOTER]
+    if refs - {s.reference for s in stories} or any(len(s.paragraph_ids) > 2 for s in stories):
+        return False
+    fields = [f for f in model.fields if f.locator.story == Story.FOOTER]
+    if any(f.instruction_keyword != "PAGE" or not f.final for f in fields):
+        return False
+    owners = {"/".join(f.locator.path[:-1]) for f in fields}
+    if len(owners) != len(fields):
+        return False
+    if any(sum(key in owners for key in story.paragraph_ids) > 1 for story in stories):
+        return False
+    for p in model.paragraphs_in(Story.FOOTER):
+        if p.in_table or p.numbering or any(r.breaks for r in p.runs):
+            return False
+        label = p.visible_text.strip().strip("\u200c")
+        if label and (
+            p.locator.node_id not in owners
+            or len(p.visible_text) > 12
+            or not (
+                label.isdecimal()
+                or all(c in "IVXLCDMivxlcdm" for c in label)
+                or (len(label) == 1 and label.isalpha())
+            )
+        ):
+            return False
+        if any(
+            not seg.font_size_points or seg.font_size_points > 18
+            for r in p.runs
+            for seg in r.segments
+        ):
+            return False
+    return True
+
+
+def _drawing_parent(drawing: DrawingNode) -> str | None:
+    if drawing.locator.story != Story.MAIN_DOCUMENT:
+        return None
+    return next(
+        (
+            "/".join(drawing.locator.path[: i + 1])
+            for i, item in enumerate(drawing.locator.path)
+            if item.startswith("p:")
+        ),
+        None,
+    )
+
+
+def _inline_boxes(
+    model: StructuralModel, nodes: list[ParagraphNode]
+) -> dict[str, tuple[float, float]]:
+    """Only a single standalone inline drawing. Never load media or follow links."""
+    parents = {p.locator.node_id: p for p in nodes}
+    boxes: dict[str, tuple[float, float]] = {}
+    for d in model.drawings:
+        key = _drawing_parent(d)
+        if (
+            not key
+            or key not in parents
+            or key in boxes
+            or d.placement != "inline"
+            or not d.width_emu
+            or not d.height_emu
+            or not 0 < d.width_emu <= 25_400_000
+            or not 0 < d.height_emu <= 25_400_000
+        ):
+            raise _UnavailableError("LAYOUT_COMPLEX_OBJECT")
+        p = parents[key]
+        if (
+            p.visible_text
+            or p.in_table
+            or p.in_toc
+            or p.numbering
+            or not any(r.visible and d.locator.path[:-1] == r.locator.path for r in p.runs)
+        ):
+            raise _UnavailableError("LAYOUT_COMPLEX_OBJECT")
+        boxes[key] = (d.width_emu / 12700, d.height_emu / 12700)
+    return boxes
+
+
+def layout_features(model: StructuralModel) -> dict[str, int]:
+    """Structural context for diagnosis only. None of these counts is pagination."""
+    return {
+        "sections": len(model.sections),
+        "tables": len(model.tables),
+        "conditionalTables": sum(t.conditional_formatting_unresolved for t in model.tables),
+        "drawings": len(model.drawings),
+        "equations": len(model.equations),
+        "textboxParagraphs": len(model.paragraphs_in(Story.TEXTBOX)),
+        "footerParagraphs": len(model.paragraphs_in(Story.FOOTER)),
+        "bodyPageBreaks": sum(
+            kind == "page"
+            for p in model.paragraphs_in(Story.MAIN_DOCUMENT)
+            if p.revision.visible_in_final
+            for r in p.runs
+            if r.visible
+            for _, kind in r.breaks
+        ),
+    }
+
+
 def measure_layout(model: StructuralModel, warnings: WarningCollector) -> Layout:
     """Only the explicit, bounded single-column profile can supply page evidence."""
-    if any(
+    if model.tables and warnings.has(WarningCode.TABLE_STYLE_CONDITIONAL_IGNORED):
+        return Layout("LAYOUT_TABLE_UNSUPPORTED")
+    if warnings.suppressed or any(
         warnings.has(code)
         for code in (
             WarningCode.UNSUPPORTED_MARKUP,
@@ -250,17 +401,20 @@ def measure_layout(model: StructuralModel, warnings: WarningCollector) -> Layout
             WarningCode.STYLE_PARENT_MISSING,
             WarningCode.REVISION_MARKUP_PARTIAL,
             WarningCode.STYLE_CHAIN_TOO_DEEP,
-            WarningCode.TABLE_STYLE_CONDITIONAL_IGNORED,
+            WarningCode.RELATIONSHIP_TARGET_MISSING,
+            WarningCode.ALTERNATE_TEXTBOX_CONTENT_UNRESOLVED,
+            WarningCode.ALTERNATE_DRAWING_PLACEMENT_UNRESOLVED,
+            WarningCode.NUMBERING_REFERENCE_MISSING,
         )
     ):
         return Layout("LAYOUT_INCOMPLETE")
     if (
-        model.drawings
-        or model.equations
-        or model.notes
+        model.equations
+        or any(n.note_type not in {"separator", "continuationSeparator"} for n in model.notes)
         or model.mirror_margins
         or any(t.depth or t.story != Story.MAIN_DOCUMENT for t in model.tables)
-        or any(s.headers or s.footers for s in model.sections)
+        or any(s.headers for s in model.sections)
+        or not _simple_footers(model)
         or any(p.story == Story.TEXTBOX for p in model.paragraphs)
     ):
         return Layout("LAYOUT_COMPLEX_OBJECT")
@@ -279,7 +433,11 @@ def measure_layout(model: StructuralModel, warnings: WarningCollector) -> Layout
     try:
         pages = [_setup(s.page_setup) for s in model.sections]
         faces: dict[tuple[Any, ...], dict[str, Any]] = {}
-        by_id = {p.locator.node_id: _rows(p, i, faces) for i, p in enumerate(nodes)}
+        boxes = _inline_boxes(model, nodes)
+        by_id = {
+            p.locator.node_id: _rows(p, i, faces, boxes.get(p.locator.node_id))
+            for i, p in enumerate(nodes)
+        }
         if not 1 <= len(faces) <= 32:
             return Layout("LAYOUT_LIMIT")
         tables = {
@@ -305,6 +463,9 @@ def measure_layout(model: StructuralModel, warnings: WarningCollector) -> Layout
                     done.add(t.locator.node_id)
                 continue
             for row in by_id[key]:
+                if "separator" in row:
+                    items.append(row)
+                    continue
                 if not items:
                     row["newpage"] = False
                 if (
@@ -312,6 +473,13 @@ def measure_layout(model: StructuralModel, warnings: WarningCollector) -> Layout
                     >= page["width"] - page["left"] - page["right"]
                 ):
                     return Layout("LAYOUT_INDENT_UNSUPPORTED")
+                if (
+                    row["boxWidth"] + row["left"] + row["right"] + max(row["first"], row["hanging"])
+                    > page["width"] - page["left"] - page["right"]
+                    or row["fixedHeight"] + row["before"] + row["after"]
+                    > page["height"] - page["top"] - page["bottom"]
+                ):
+                    return Layout("LAYOUT_GEOMETRY_UNKNOWN")
                 items.append(row)
         if len(done) != len(model.tables) or not pages or any(not s["items"] for s in pages):
             return Layout("LAYOUT_INCOMPLETE")
@@ -325,34 +493,47 @@ def isolated_span(
     warnings: WarningCollector,
     region: list[ParagraphNode],
     following: ParagraphNode,
+    previous: ParagraphNode | None,
 ) -> Layout:
     """Render an independently paginated interval without assigning absolute pages."""
-    from dataclasses import replace
-
     start = region[0]
     boundary = start.effective.on_off.get("pageBreakBefore")
     end = following.effective.on_off.get("pageBreakBefore")
-    if not (boundary and boundary.value and end and end.value):
+    starts_after_break = previous is not None and _page_separator(previous)
+    ends_at_break = _page_separator(region[-1])
+    if not (
+        (starts_after_break or (boundary and boundary.value))
+        and (ends_at_break or (end and end.value))
+    ):
         return Layout("LAYOUT_NO_INDEPENDENT_BOUNDARY")
     index = start.section_index
     if (
         index is None
         or index >= len(model.sections)
         or any(p.section_index != index or p.in_table or p.in_toc for p in region)
-        or model.notes
-        or any(d.placement != "inline" for d in model.drawings)
+        or any(n.note_type not in {"separator", "continuationSeparator"} for n in model.notes)
+        or not _simple_footers(model)
     ):
         return Layout("LAYOUT_COMPLEX_REGION")
     ids = {p.locator.node_id for p in region}
+    if previous and starts_after_break:
+        ids.add(previous.locator.node_id)
+    # A cover drawing can be on another, independently bounded page. Never
+    # drop objects inside the region, in repeating stories or without a known
+    # anchor. Conditional table styling remains blocking inside any table.
+    for drawing in model.drawings:
+        owner = _drawing_parent(drawing)
+        if not owner or owner in ids:
+            return Layout("LAYOUT_COMPLEX_REGION")
     if any(
-        any(
-            "/".join(d.locator.path[: i + 1]) in ids
-            for i, item in enumerate(d.locator.path)
-            if item.startswith("p:")
-        )
-        for d in model.drawings
-    ) or any(e.paragraph_node_id is None or e.paragraph_node_id in ids for e in model.equations):
+        e.locator.story != Story.MAIN_DOCUMENT
+        or not e.paragraph_node_id
+        or e.paragraph_node_id in ids
+        for e in model.equations
+    ):
         return Layout("LAYOUT_COMPLEX_REGION")
+    if ends_at_break:
+        region = region[:-1]
     return measure_layout(
         replace(
             model,

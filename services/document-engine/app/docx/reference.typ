@@ -17,6 +17,7 @@
   set align(if p.align == "center" {center} else if p.align == "right" {right}
     else if p.align == "left" {left} else {start})
   block(width: 100%, above: p.before * 1pt, below: p.after * 1pt,
+    height: if p.fixedHeight > 0 {p.fixedHeight * 1pt} else {auto},
     sticky: p.sticky, breakable: not p.keep,
     inset: (left: p.left * 1pt, right: p.right * 1pt), {
     mark(p.id, "start")
@@ -32,7 +33,11 @@
              left: section.left * 1pt, right: section.right * 1pt))
   for p in section.items {
     if p.newpage { pagebreak() }
-    if "cells" in p {
+    if "separator" in p {
+      mark(p.id, "start")
+      pagebreak()
+      mark(p.id, "end")
+    } else if "cells" in p {
       table(columns: p.widths.map(w => w * 1pt), inset: 3pt, stroke: 0.5pt,
         ..p.cells.map(cell => { for para in cell { paragraph(para) } }))
     } else { paragraph(p) }

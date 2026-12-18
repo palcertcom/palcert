@@ -764,6 +764,22 @@ def walk_paragraph(
             RenderedReferenceParagraph(locator=locator, text=text, revision=revision)
         )
 
+    mark_size = None
+    if not text:
+        mark = parse_run_properties(
+            paragraph.find(namespaces.qn("w:pPr") + "/" + namespaces.qn("w:rPr")), namespaces
+        )
+        bidi = effective.on_off.get("bidi")
+        if not mark.style_id:
+            for source in (mark, *(layer.run for layer in reversed(layers))):
+                mark_size = (
+                    source.complex_size_half_points
+                    if bidi and bidi.value
+                    else source.size_half_points
+                )
+                if mark_size is not None:
+                    break
+
     node = ParagraphNode(
         locator=locator,
         story=walk.story,
@@ -780,6 +796,7 @@ def walk_paragraph(
         has_formatting_revision=direct.has_formatting_revision,
         text=text,
         in_toc=walk.toc_in_paragraph,
+        mark_half_points=mark_size,
     )
     context.paragraphs.append(node)
     context.check_limits()

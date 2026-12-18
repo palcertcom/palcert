@@ -83,19 +83,59 @@ consistent explicit cell widths. Reference line leading is
 0.5 pt borders. Page geometry, text and formatting must fit the bounded
 profile. General Word compatibility is outside this definition.
 
-Drawings, headers, footers, notes, equations, unresolved fonts, empty
-paragraphs without usable metrics, unsupported spacing, complex tables or
-incomplete structure can prevent pagination. A separately bounded abstract
-with explicit page breaks before both its heading and the next section may
-still be measured in isolation. The coverage note marks that result relative,
-and it carries no absolute page number. An unavailable rendering, unsupported
+## Template layout
+
+A paragraph containing only a visible hard page break is a page separator.
+An empty paragraph consumes a fixed box of 1.2 times the resolved paragraph
+mark size times the line multiple. An unknown size blocks the measurement.
+A single standalone inline drawing reserves its explicit extent at 12,700
+EMU per point. No media is decoded. Text mixed with pictures, floating
+drawings, equations, text boxes, unsupported tables and headers can prevent
+a full count. Only Word's note separators are exempt from the notes check.
+
+The body rectangle excludes the reserved bottom margin. It can accommodate
+a short PAGE footer or an empty footer with at least 36 pt between the footer
+distance and the bottom margin. The profile does not render the footer or
+certify its printed value. Missing references and nontrivial footer content
+block this profile.
+
+An abstract can be measured on its own if both edges are forced by
+`pageBreakBefore` or a dedicated page separator. The separator closing the
+interval is outside the measurement. Anchors and equations must have known
+owners outside the interval, and a conditional table elsewhere cannot
+supply or change the abstract's formatting. The coverage note marks this
+result relative. No absolute positions are emitted for it. Template prompts
+do not qualify as completed abstracts. An unavailable rendering, unsupported
 glyph, timeout or ambiguous boundary leaves affected rules INDETERMINATE.
-Other independent checks still run. No manual evaluation is requested.
+Independent checks continue without asking for a human verdict.
+
+## Read-only template diagnostics
+
+From `services/document-engine`, run the following command on a local
+template in the installed engine environment.
+
+```sh
+python -m app.docx.layout_preflight template.docx
+```
+
+This reports the source digest, layout result, structure counts, warning
+codes and missing font variants. Add `--font-names` locally for up to 64 missing
+family, weight and style combinations. Treat that metadata as private. The
+inventory checks availability across visible runs, including other stories.
+A complete inventory alone cannot establish glyph coverage or pagination.
+
+An optional `--preview preview.pdf` measures a separate PDF with the isolated
+PDF worker. It never opens the DOCX in office software, never generates a PDF,
+and never transfers a PDF count to a DOCX rule. Even two identical PDF counts
+cannot establish which fonts or source produced them. The supplied PDF can
+be unrelated. The source DOCX is read again to check its digest before
+returning. The command accepts local DOCX files up to 64 MiB.
 
 ## Regression evidence
 
 The synthetic fixtures in
 [the analyzer tests](../../services/document-engine/tests/docx/test_thesis_layout.py)
+and [template tests](../../services/document-engine/tests/docx/test_template_layout.py)
 cover both language orders, a 200-word abstract fitting one page and spanning
 two, natural wrapping, explicit breaks, stale page hints, missing fonts and
 glyphs, index switches, linked results, captions, table positions, reference

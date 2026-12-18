@@ -47,7 +47,7 @@ from app.docx.model import (
 )
 from app.docx.nodes import Story
 from app.docx.properties import LineSpacingMode
-from app.docx.reference_layout import Layout, isolated_span, measure_layout
+from app.docx.reference_layout import Layout, isolated_span, layout_features, measure_layout
 from app.docx.thesis import Thesis, describe
 from app.docx.units import emu_to, twips_to
 from app.docx.warnings import WarningCode, WarningCollector
@@ -473,11 +473,20 @@ def build_fact_set(
                     "LAYOUT_GLYPH_MISSING",
                     "LAYOUT_TABLE_UNSUPPORTED",
                     "LAYOUT_BREAK_UNSUPPORTED",
+                    "LAYOUT_BREAK_AMBIGUOUS",
+                    "LAYOUT_SPACING_UNSUPPORTED",
+                    "LAYOUT_INDENT_UNSUPPORTED",
                     "LAYOUT_EMPTY_PARAGRAPH",
                     "LAYOUT_NUMBERING_UNSUPPORTED",
                 }
             ):
-                region = isolated_span(model, warnings, paragraphs[first:stop], paragraphs[stop])
+                region = isolated_span(
+                    model,
+                    warnings,
+                    paragraphs[first:stop],
+                    paragraphs[stop],
+                    paragraphs[first - 1] if first else None,
+                )
                 if region.pages:
                     relative = True
                     span = (1, region.spans[selected[-1].locator.node_id][1])
@@ -586,9 +595,12 @@ def _project_thesis(
                 }
             )
     state = "COMPLETE" if layout.pages else "UNAVAILABLE"
-    coverage.append(
-        {**_document_scope("referencePageCount"), "status": state, "note": layout.reason}
-    )
+    note = layout.reason
+    if layout.reason in {"LAYOUT_COMPLEX_OBJECT", "LAYOUT_TABLE_UNSUPPORTED"}:
+        note += "".join(
+            f" {name}={value}" for name, value in layout_features(model).items() if value
+        )
+    coverage.append({**_document_scope("referencePageCount"), "status": state, "note": note})
     for kind in ("PARAGRAPH", "HEADING", "CAPTION"):
         for prop in ("referenceStartPage", "referenceEndPage", "referenceTop"):
             coverage.append({**_element_scope(kind, prop), "status": state, "note": layout.reason})

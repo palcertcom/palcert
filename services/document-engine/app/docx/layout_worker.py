@@ -13,14 +13,24 @@ _PROGRAM = Path(__file__).with_name("reference.typ")
 _GLYPHS = re.compile(rb'<use xlink:href="#([a-zA-Z0-9]+)"')
 
 
-def layout(data: str) -> dict[str, Any]:
+def reference_fonts() -> Any:
     import typst
 
     # Only this immutable installation's font set. A site building a licensed
     # font image must also bump the analyzer identity for that font set.
     folder = _PROGRAM.with_name("reference-fonts")
-    fonts = typst.Fonts(include_system_fonts=False, font_paths=[folder] if folder.is_dir() else [])
-    variants = {(f.family.casefold(), f.weight, f.style) for f in fonts.fonts()}
+    return typst.Fonts(include_system_fonts=False, font_paths=[folder] if folder.is_dir() else [])
+
+
+def available_variants(fonts: Any) -> set[tuple[str, int, str]]:
+    return {(f.family.casefold(), f.weight, f.style) for f in fonts.fonts()}
+
+
+def layout(data: str) -> dict[str, Any]:
+    import typst
+
+    fonts = reference_fonts()
+    variants = available_variants(fonts)
     faces = json.loads(data)["faces"]
     if any((s["font"].casefold(), s["weight"], s["style"]) not in variants for s in faces):
         return {"reason": "LAYOUT_FONT_UNAVAILABLE"}

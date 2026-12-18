@@ -231,6 +231,9 @@ class ParagraphNode:
     text: str
     # Internal only. Cached TOC results can span many paragraphs.
     in_toc: bool = False
+    # Internal layout input. A paragraph mark has its own formatting, even
+    # when there is no text run. Never add a character to represent it.
+    mark_half_points: int | None = None
 
     @property
     def visible_text(self) -> str:
