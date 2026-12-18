@@ -4,6 +4,7 @@ import {
   PalCertErrorCode,
   RULE_SCHEMA_VERSION,
   StandardVersionStatus,
+  academicIssues,
   buildPage,
   canTransitionStandardVersionStatus,
   decodeCursor,
@@ -404,16 +405,20 @@ export class StandardVersionService {
     standardId: string,
     versionId: string,
   ): Promise<StandardVersionValidationView> {
-    const rules = await this.tenant.withTenant(scopeOf(context), async (tx) => {
-      const version = await tx.standardVersion.findFirst({ where: { id: versionId, standardId } });
+    const { rules, code } = await this.tenant.withTenant(scopeOf(context), async (tx) => {
+      const version = await tx.standardVersion.findFirst({
+        where: { id: versionId, standardId },
+        select: { standard: { select: { code: true } } },
+      });
       if (version === null) throw versionNotFound();
-      return tx.standardRule.findMany({
+      const rows = await tx.standardRule.findMany({
         where: { standardVersionId: versionId },
         orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
       });
+      return { rules: rows, code: version.standard.code };
     });
 
-    return validateForPublication(rules as StandardRuleRow[]);
+    return validateForPublication(rules as StandardRuleRow[], code);
   }
 
   // -------------------------------------------------------------------------
@@ -511,7 +516,7 @@ export class StandardVersionService {
           });
         }
 
-        const validation = validateRuleSet(rules as StandardRuleRow[]);
+        const validation = validateRuleSet(rules as StandardRuleRow[], standard.code);
         if (!validation.valid) {
           throw new AppError(PalCertErrorCode.STANDARD_VERSION_INVALID, {
             message: `This draft has ${validation.issues.length} problem(s) that must be fixed before publishing.`,
@@ -782,7 +787,10 @@ export function resolveCloneSchemaVersion(sourceVersion: number, upgrade: boolea
  * rule codes must be unique. Duplicate codes would make findings ambiguous and
  * would make the canonical ordering undefined.
  */
-export function validateRuleSet(rules: readonly StandardRuleRow[]): StandardVersionValidationView {
+export function validateRuleSet(
+  rules: readonly StandardRuleRow[],
+  standardCode = '',
+): StandardVersionValidationView {
   const issues: StandardVersionValidationView['issues'][number][] = [];
 
   for (const row of rules) {
@@ -816,6 +824,9 @@ export function validateRuleSet(rules: readonly StandardRuleRow[]): StandardVers
     seen.add(row.ruleCode);
   }
 
+  if (issues.length === 0 && standardCode.startsWith('ACAD1.')) {
+    issues.push(...academicIssues(standardCode, rules.map(toRuleDefinition)));
+  }
   return { valid: issues.length === 0, ruleCount: rules.length, issues };
 }
 
@@ -1036,6 +1047,7 @@ function toView(row: VersionRow): StandardVersionView {
  */
 export function validateForPublication(
   rules: readonly StandardRuleRow[],
+  standardCode = '',
 ): StandardVersionValidationView {
   if (rules.length === 0) {
     return {
@@ -1051,5 +1063,5 @@ export function validateForPublication(
       ],
     };
   }
-  return validateRuleSet(rules);
+  return validateRuleSet(rules, standardCode);
 }

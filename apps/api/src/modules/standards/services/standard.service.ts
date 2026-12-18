@@ -3,6 +3,7 @@ import {
   AppError,
   PalCertErrorCode,
   StandardStatus,
+  academicPath,
   buildPage,
   decodeCursor,
   encodeCursor,
@@ -220,6 +221,16 @@ export class StandardService {
     assertStandardTextIsSafe(params);
 
     const before = await this.get(context, standardId);
+    if (
+      before.code.startsWith('ACAD1.') &&
+      params.documentTypeId !== undefined &&
+      params.documentTypeId !== before.documentTypeId
+    ) {
+      throw new AppError(PalCertErrorCode.CONFLICT, {
+        message:
+          'The document type of an academic standard is fixed. Create another standard for a different type.',
+      });
+    }
     if (before.status === StandardStatus.ARCHIVED) {
       throw new AppError(PalCertErrorCode.STANDARD_ARCHIVED, {
         message: 'This standard is archived. Restore it before editing.',
@@ -406,7 +417,7 @@ function notFound(): AppError {
 }
 
 function assertCodeShape(code: string): void {
-  if (!isValidStandardCode(code)) {
+  if (!isValidStandardCode(code) || (code.startsWith('ACAD1.') && !academicPath(code).length)) {
     throw new AppError(PalCertErrorCode.VALIDATION_FAILED, {
       message:
         'code must be UPPERCASE, starting with a letter, with dots, underscores or hyphens ' +

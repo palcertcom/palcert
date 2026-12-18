@@ -80,6 +80,21 @@ export class OrganizationScopedParamDto {
   organizationId!: string;
 }
 
+export class ResolveAcademicDto {
+  @IsUUID('4') documentTypeId!: string;
+  @Upper() @IsString() @MaxLength(STANDARD_CODE_MAX_LENGTH) code!: string;
+}
+
+export class DeriveAcademicDto extends ResolveAcademicDto {
+  @IsUUID('4') sourceVersionId!: string;
+  @Trimmed() @IsString() @MinLength(2) @MaxLength(200) nameEn!: string;
+  @Trimmed() @IsString() @MinLength(2) @MaxLength(200) nameAr!: string;
+  @Trimmed() @IsString() @MinLength(1) @MaxLength(VERSION_LABEL_MAX_LENGTH) versionLabel!: string;
+  @Upper() @IsString() @MinLength(1) @MaxLength(RULE_CODE_MAX_LENGTH) ruleCode!: string;
+  @IsNumber({ allowInfinity: false, allowNaN: false }) value!: number;
+  @Trimmed() @IsString() @MinLength(1) @MaxLength(500) reference!: string;
+}
+
 export class DocumentTypeParamDto extends OrganizationScopedParamDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID('4')

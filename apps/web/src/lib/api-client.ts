@@ -1,6 +1,7 @@
 'use client';
 
 import type {
+  AcademicMatch,
   SmartFixAIPlanning,
   StandardImportPreviewView,
   StandardImportProvenanceView,
@@ -585,6 +586,29 @@ function ifMatch(revision: number): { headers: Record<string, string> } {
 }
 
 export const standardsApi = {
+  resolveAcademic: (organizationId: string, body: { documentTypeId: string; code: string }) =>
+    apiRequest<{ match: AcademicMatch | null }>(
+      `/organizations/${organizationId}/standards/academic/resolve`,
+      { method: 'POST', body },
+    ),
+  deriveAcademic: (
+    organizationId: string,
+    body: {
+      documentTypeId: string;
+      code: string;
+      sourceVersionId: string;
+      nameEn: string;
+      nameAr: string;
+      versionLabel: string;
+      ruleCode: string;
+      value: number;
+      reference: string;
+    },
+  ) =>
+    apiRequest<{ standardId: string; versionId: string }>(
+      `/organizations/${organizationId}/standards/academic/derive`,
+      { method: 'POST', body },
+    ),
   ruleSchema: () => apiRequest<RuleSchemaResponse>('/standards/rule-schema'),
 
   // --- document types ------------------------------------------------------

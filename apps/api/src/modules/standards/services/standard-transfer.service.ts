@@ -10,6 +10,7 @@ import {
   StandardVersionStatus,
   VERSION_LABEL_MAX_LENGTH,
   buildPortableStandardPackage,
+  academicPath,
   isValidStandardCode,
   portableStandardFileName,
   readPortableStandardPackage,
@@ -369,7 +370,7 @@ export class StandardTransferService {
     const nameEn = (input.nameEn ?? pkg.standard.nameEn).trim();
     const nameAr = (input.nameAr ?? pkg.standard.nameAr).trim();
     if (creating) {
-      if (!isValidStandardCode(code)) {
+      if (!isValidStandardCode(code) || (code.startsWith('ACAD1.') && !academicPath(code).length)) {
         throw validation('code', 'That is not a valid standard code, e.g. IUG.THESIS.FORMAT.');
       }
       for (const [field, value] of [

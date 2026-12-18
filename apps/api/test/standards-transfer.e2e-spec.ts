@@ -56,6 +56,169 @@ describe('Standard export and import (e2e)', () => {
     orgB = await createTenant(context, 'Al-Aqsa University', 'registrar@alaqsa.test');
   });
 
+  it('isolates two live policies, pins a program override and round-trips all rules', async () => {
+    const root = 'ACAD1.FORMAT.EN.MASTER';
+    const target = root + '.ENG.CSE';
+    const ref = 'Faculty decision 12';
+    const seed = async (org: TenantFixture, minimum: number) => {
+      const {
+        owner: { client },
+        organizationId: id,
+      } = org;
+      const type = await createDocumentType(client, id);
+      const std = await createStandard(client, id, type.id, { code: root });
+      const draft = await createVersion(client, id, std.id);
+      const first = await addRule(
+        client,
+        id,
+        std.id,
+        draft.id,
+        draft.revision,
+        validRule({
+          ruleCode: 'AR.MIN',
+          category: 'ABSTRACT',
+          scope: {
+            kind: 'SECTION',
+            sectionKey: 'THESIS_EN_ABSTRACT_AR',
+            property: 'abstractWordCount',
+          },
+          unit: 'WORDS',
+          expected: { type: 'NUMBER', number: minimum },
+          tolerance: undefined,
+          autofix: 'NONE',
+          titleEn: 'Arabic abstract minimum',
+          titleAr: 'الحد الأدنى للملخص العربي',
+        }),
+      );
+      await addRule(
+        client,
+        id,
+        std.id,
+        draft.id,
+        first.revision,
+        validRule({ autofix: 'NONE', displayOrder: 2 }),
+      );
+      expect((await publishVersion(client, id, std.id, draft.id)).status).toBe(200);
+      return {
+        documentTypeId: type.id,
+        versionId: draft.id,
+        standardId: std.id,
+        api: standardsBase(id),
+        client,
+      };
+    };
+    const [a, b] = await Promise.all([seed(orgA, 200), seed(orgB, 150)]);
+    const resolve = (org: typeof a, code: string, documentTypeId = org.documentTypeId) =>
+      org.client.post(org.api + '/academic/resolve', { documentTypeId, code });
+    const [one, two] = await Promise.all([resolve(a, target), resolve(b, target)]);
+    expect(one.body.match.versionId).toBe(a.versionId);
+    expect(two.body.match.versionId).toBe(b.versionId);
+    for (const [result, number] of [
+      [one, 200],
+      [two, 150],
+    ] as const) {
+      expect(result.body.match.rules).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ ruleCode: 'AR.MIN', expected: { type: 'NUMBER', number } }),
+        ]),
+      );
+    }
+    expect((await resolve(a, target, b.documentTypeId)).body.match).toBeNull();
+    expect((await resolve(a, root.replace('.EN.', '.AR.'))).body.match).toBeNull();
+    const input = {
+      documentTypeId: a.documentTypeId,
+      sourceVersionId: a.versionId,
+      code: target,
+      ruleCode: 'AR.MIN',
+      value: 230,
+      reference: ref,
+      nameEn: 'Computer engineering',
+      nameAr: 'هندسة الحاسوب',
+      versionLabel: '1.0',
+    };
+    const route = a.api + '/academic/derive';
+    expect((await a.client.post(route, { ...input, sourceVersionId: b.versionId })).status).toBe(
+      409,
+    );
+    const created = await a.client.post(route, input);
+    expect(created.status).toBe(201);
+    expect((await resolve(a, target)).body.match.versionId).toBe(a.versionId);
+    const child = created.body;
+    expect(
+      (await publishVersion(a.client, orgA.organizationId, child.standardId, child.versionId))
+        .status,
+    ).toBe(200);
+    const applied = await resolve(a, target);
+    expect(applied.body.match.versionId).toBe(child.versionId);
+    expect(applied.body.match.rules).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          ruleCode: 'AR.MIN',
+          expected: { type: 'NUMBER', number: 230 },
+          originReference: ref,
+        }),
+        expect.objectContaining({
+          ruleCode: 'MARGIN.TOP.MIN',
+          expected: { type: 'NUMBER', number: 25 },
+        }),
+      ]),
+    );
+    expect((await resolve(a, root + '.ENG.OTHER')).body.match).toEqual(one.body.match);
+    expect((await resolve(b, target)).body.match).toEqual(two.body.match);
+    const text = await exportA(child.standardId, child.versionId);
+    const pre = await preview(b.client, orgB.organizationId, text);
+    expect(pre.status).toBe(200);
+    const imported = await importInto(b.client, orgB.organizationId, {
+      package: text,
+      packageHash: pre.body.packageHash,
+      mode: 'NEW_STANDARD',
+      documentTypeId: b.documentTypeId,
+      versionLabel: '1.0',
+    });
+    expect(imported.status).toBe(201);
+    const again = await b.client.get(
+      exportUrl(orgB.organizationId, imported.body.standardId, imported.body.versionId),
+    );
+    expect(JSON.parse(again.text).rules).toEqual(JSON.parse(text).rules);
+    expect(JSON.parse(again.text).standard.code).toBe(target);
+    expect((await resolve(b, target)).body.match.versionId).toBe(b.versionId);
+    const next = await createVersion(a.client, orgA.organizationId, child.standardId, '2.0');
+    const first = await addRule(
+      a.client,
+      orgA.organizationId,
+      child.standardId,
+      next.id,
+      next.revision,
+      validRule({ autofix: 'NONE' }),
+    );
+    await addRule(
+      a.client,
+      orgA.organizationId,
+      child.standardId,
+      next.id,
+      first.revision,
+      validRule({
+        ruleCode: 'MARGIN.TOP.MAX',
+        operator: 'LESS_THAN_OR_EQUAL',
+        expected: { type: 'NUMBER', number: 20 },
+        autofix: 'NONE',
+      }),
+    );
+    const check = await a.client.get(
+      a.api + '/' + child.standardId + '/versions/' + next.id + '/validation',
+    );
+    expect(check.body.valid).toBe(false);
+    expect(check.body.issues[0].code).toBe('RULE_CONFLICT');
+    expect(
+      (
+        await publishVersion(a.client, orgA.organizationId, child.standardId, next.id, {
+          replacesVersionId: child.versionId,
+        })
+      ).status,
+    ).toBe(422);
+    expect((await resolve(a, target)).body.match.versionId).toBe(child.versionId);
+  });
+
   const MARGINS: Array<[string, string, number, string]> = [
     ['MARGINS.TOP', 'marginTop', 3, 'الهامش العلوي'],
     ['MARGINS.BOTTOM', 'marginBottom', 3, 'الهامش السفلي'],

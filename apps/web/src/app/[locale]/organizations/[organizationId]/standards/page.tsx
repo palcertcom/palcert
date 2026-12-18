@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { AcademicStandards } from '@/components/academic-standards';
 import { FormError, FormSuccess } from '@/components/auth-form';
 import { DataTable, type DataColumn } from '@/components/ui/data-table';
 import { PageHeader } from '@/components/ui/page-header';
@@ -178,6 +179,17 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
 
       {error !== null && <FormError message={error} />}
       {notice !== null && <FormSuccess message={notice} />}
+
+      {canCreate && !creating && (
+        <AcademicStandards
+          key={organizationId}
+          locale={locale}
+          organizationId={organizationId}
+          types={documentTypes}
+          canDerive={canImport}
+          onCreated={() => void load()}
+        />
+      )}
 
       {canCreate && creating && (
         <section className="pc-card pc-form-card" aria-labelledby="new-standard-heading">
