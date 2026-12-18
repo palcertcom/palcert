@@ -346,10 +346,10 @@ export function AcademicStandards({
                 pending ||
                 Boolean(
                   match &&
-                    (!choice ||
-                      !value ||
-                      (current?.expected.type === 'NUMBER' &&
-                        current.expected.number === Number(value))),
+                  (!choice ||
+                    !value ||
+                    (current?.expected.type === 'NUMBER' &&
+                      current.expected.number === Number(value))),
                 )
               }
             >
