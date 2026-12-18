@@ -12,6 +12,12 @@ COPY services/document-engine/app ./app
 RUN pip install --prefix=/install .
 
 FROM base AS runtime
+# Refresh only the affected installed packages for each new commit.
+ARG APP_COMMIT=""
+RUN apt-get -o APT::Update::Error-Mode=any update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --only-upgrade --no-install-recommends \
+      libc-bin libc6 libssl3t64 libzstd1 login.defs openssl openssl-provider-legacy passwd \
+ && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system palcert && useradd --system --gid palcert palcert
 COPY --from=build /install /usr/local
 COPY --from=build --chown=palcert:palcert /srv/app ./app
@@ -51,7 +57,6 @@ RUN rm -rf /usr/local/lib/python3.11/site-packages/setuptools \
 # `palcert_build_info` metric and its log lines report (Phase 20 Checkpoint 3);
 # an empty value reads as "unknown", which is honest, rather than as a
 # fabricated commit.
-ARG APP_COMMIT=""
 ARG APP_BUILT_AT=""
 ARG APP_VERSION="0.1.0"
 ENV DOC_ENGINE_COMMIT=${APP_COMMIT}
