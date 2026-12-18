@@ -403,13 +403,33 @@ describe('unapproved citation shapes stay undiscoverable', () => {
   });
 });
 
-describe('the rest of the registry is untouched', () => {
+describe('closed element types and legacy registry support', () => {
   it('keeps every Phase 13 row free of element types', () => {
     const declared = PROPERTY_SUPPORT.filter((entry) => entry.elementTypes !== undefined);
-    expect(declared.map((entry) => entry.name).sort()).toEqual([
-      'citationTargetResolved',
-      'nativeSourceResolved',
-    ]);
+    const expected = {
+      citationTargetResolved: ['CITATION'],
+      nativeSourceResolved: ['CITATION'],
+      captionPosition: ['TABLE', 'FIGURE'],
+      captionChapterMatches: ['TABLE', 'FIGURE'],
+      referenceStartPage: ['PARAGRAPH', 'HEADING', 'CAPTION'],
+      referenceEndPage: ['PARAGRAPH', 'HEADING', 'CAPTION'],
+      referenceTop: ['PARAGRAPH', 'HEADING', 'CAPTION'],
+    };
+    expect(declared.map((entry) => entry.name).sort()).toEqual(Object.keys(expected).sort());
+    for (const [property, types] of Object.entries(expected)) {
+      expect(propertySupportEntry(property)?.elementTypes).toEqual(types);
+      for (const type of [
+        'CITATION',
+        'REFERENCE_ENTRY',
+        'TABLE',
+        'FIGURE',
+        'PARAGRAPH',
+        'HEADING',
+        'CAPTION',
+      ]) {
+        expect(propertySupportsElementType(property, type)).toBe(types.includes(type));
+      }
+    }
   });
 
   it.each([
