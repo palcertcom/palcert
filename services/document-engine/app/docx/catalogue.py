@@ -87,6 +87,24 @@ _BLOCK_ELEMENTS = (
 
 #: Every property, in one list. Order is irrelevant; the name is the key.
 PROPERTIES: tuple[PropertyDefinition, ...] = (
+    PropertyDefinition(
+        name="abstractPresent",
+        scopes=("SECTION",),
+        value_kind=ValueKind.BOOLEAN,
+        unit=None,
+        exactness=Exactness.DERIVED,
+        ooxml_source="Bilingual front matter in the final main story",
+        coverage_note="Requires explicit boundaries; compare with true, not EXISTS.",
+    ),
+    PropertyDefinition(
+        name="abstractWordCount",
+        scopes=("SECTION",),
+        value_kind=ValueKind.NUMBER,
+        unit=Unit.WORDS,
+        exactness=Exactness.DERIVED,
+        ooxml_source="Visible text between the abstract title and its exclusive end",
+        coverage_note="No number for unbounded, missing, or unresolved sections.",
+    ),
     # --- typography ------------------------------------------------------
     PropertyDefinition(
         name="fontFamily",

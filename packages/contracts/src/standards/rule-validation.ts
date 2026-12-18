@@ -482,6 +482,63 @@ export function validateRuleDefinition(
   }
 
   validateScope(issues, rule.scope);
+  // A false presence fact still exists. EXISTS would turn a missing abstract
+  // into a pass. Keep these section-only measurements read-only on import too.
+  const abstractProperty = propertyOf(rule);
+  if (abstractProperty === 'abstractPresent' || abstractProperty === 'abstractWordCount') {
+    if (
+      rule.scope?.kind !== 'SECTION' ||
+      !/^THESIS_(AR|EN)_ABSTRACT_(AR|EN)$/.test(rule.scope.sectionKey)
+    ) {
+      issues.push({
+        path: 'scope.sectionKey',
+        code: 'INVALID',
+        message: 'Select the thesis and abstract languages.',
+      });
+    }
+    if (rule.evaluationMode !== RuleEvaluationMode.DETERMINISTIC) {
+      issues.push({
+        path: 'evaluationMode',
+        code: 'INVALID',
+        message: 'Abstract measurements require direct evaluation.',
+      });
+    }
+    if (rule.autofix !== RuleAutofixCapability.NONE) {
+      issues.push({ path: 'autofix', code: 'INVALID', message: 'Abstract checks are read-only.' });
+    }
+    if (abstractProperty === 'abstractPresent') {
+      if (
+        rule.operator !== 'EQUALS' ||
+        rule.expected?.type !== 'BOOLEAN' ||
+        rule.expected.boolean !== true
+      ) {
+        issues.push({
+          path: 'operator',
+          code: 'INVALID',
+          message: 'Check abstract presence with EQUALS true.',
+        });
+      }
+    } else {
+      if (rule.unit !== 'WORDS') {
+        issues.push({
+          path: 'unit',
+          code: 'INVALID',
+          message: 'Abstract length must be measured in WORDS.',
+        });
+      }
+      if (
+        rule.expected?.type !== 'NUMBER' ||
+        !Number.isSafeInteger(rule.expected.number) ||
+        rule.expected.number < 0
+      ) {
+        issues.push({
+          path: 'expected.number',
+          code: 'INVALID',
+          message: 'Enter a nonnegative integer word count.',
+        });
+      }
+    }
+  }
   validateExpected(issues, rule.expected);
 
   const operator = rule.operator;

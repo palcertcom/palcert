@@ -223,6 +223,8 @@ class ParagraphNode:
     #: Retained text, bounded and kept only for the reasons documented in the
     #: privacy policy (§72).
     text: str
+    # Internal only. Cached TOC results can span many paragraphs.
+    in_toc: bool = False
 
     @property
     def visible_text(self) -> str:

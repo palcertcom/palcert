@@ -509,3 +509,49 @@ describe('RuleList', () => {
     expect(screen.getByText('قاعدة A.ONE')).toBeInTheDocument();
   });
 });
+
+describe('DOCX bilingual abstracts', () => {
+  it.each(['ar', 'en'] as const)(
+    'scopes the word limit without carrying it into another profile (%s)',
+    (locale) => {
+      const labels = getStandardsMessages(locale);
+      const { onSubmit } = renderBuilder({ messages: labels });
+      fireEvent.change(screen.getByLabelText(labels.scopeKind), { target: { value: 'SECTION' } });
+      const select = screen.getByRole('combobox', { name: labels.abstractPreset });
+      fireEvent.change(select, { target: { value: 'THESIS_EN_ABSTRACT_AR/abstractWordCount' } });
+      fireEvent.change(screen.getByLabelText(labels.expectedValue), { target: { value: '200' } });
+      fireEvent.click(screen.getByRole('button', { name: labels.save }));
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          category: 'ABSTRACT',
+          evaluationMode: 'DETERMINISTIC',
+          autofix: 'NONE',
+          scope: {
+            kind: 'SECTION',
+            sectionKey: 'THESIS_EN_ABSTRACT_AR',
+            property: 'abstractWordCount',
+          },
+          operator: 'GREATER_THAN_OR_EQUAL',
+          expected: { type: 'NUMBER', number: 200 },
+          unit: 'WORDS',
+        }),
+      );
+      fireEvent.change(select, { target: { value: 'THESIS_AR_ABSTRACT_EN/abstractPresent' } });
+      fireEvent.click(screen.getByRole('button', { name: labels.save }));
+      expect(onSubmit).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          scope: {
+            kind: 'SECTION',
+            sectionKey: 'THESIS_AR_ABSTRACT_EN',
+            property: 'abstractPresent',
+          },
+          operator: 'EQUALS',
+          expected: { type: 'BOOLEAN', boolean: true },
+        }),
+      );
+      expect(onSubmit.mock.calls[1]?.[0]).not.toHaveProperty('unit');
+      fireEvent.change(select, { target: { value: 'THESIS_AR_ABSTRACT_EN/abstractWordCount' } });
+      expect(screen.getByLabelText(labels.expectedValue)).toHaveValue(null);
+    },
+  );
+});

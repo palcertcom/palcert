@@ -47,11 +47,13 @@ export const DOCX_ANALYZER_NAME = 'palcert-docx';
  * visible evidence, independently for family and size. Analyses with the old
  * global theme-warning coverage must not be reused for a new check.
  *
+ * '7' measures bounded bilingual abstracts. Older analyses lack these sections.
+ *
  * It has to move in lockstep with the engine's own constant, and the worker
  * enforces that rather than trusting it — an analysis whose row says one
  * version and whose artifact says another is refused rather than stored.
  */
-export const DOCX_ANALYZER_VERSION = '6';
+export const DOCX_ANALYZER_VERSION = '7';
 export const PDF_ANALYZER_NAME = 'palcert-pdf';
 /**
  * Phase 18 moved this five times. '2.0.0' read the citation evidence a tagged

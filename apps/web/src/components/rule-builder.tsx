@@ -425,16 +425,61 @@ export function RuleBuilder({
         </Field>
 
         {draft.scopeKind === 'SECTION' && (
-          <Field label={messages.sectionKey} name="scope.sectionKey" issues={issuesByPath}>
-            {(control) => (
-              <input
-                {...control}
-                value={draft.sectionKey}
-                onChange={(event) => set('sectionKey', event.target.value.toUpperCase())}
-                placeholder="ABSTRACT"
-              />
-            )}
-          </Field>
+          <>
+            <label>
+              {messages.abstractPreset}
+              <select
+                value={draft.sectionKey + '/' + draft.property}
+                onChange={(event) => {
+                  if (!event.target.value) {
+                    setDraft((previous) => ({ ...previous, sectionKey: '', property: '' }));
+                    return;
+                  }
+                  const [sectionKey, property] = event.target.value.split('/');
+                  if (!sectionKey || !property) return;
+                  const count = property === 'abstractWordCount';
+                  setDraft((previous) => ({
+                    ...previous,
+                    sectionKey,
+                    property,
+                    category: 'ABSTRACT',
+                    evaluationMode: 'DETERMINISTIC',
+                    autofix: 'NONE',
+                    operator: count ? 'GREATER_THAN_OR_EQUAL' : 'EQUALS',
+                    valueType: count ? 'NUMBER' : 'BOOLEAN',
+                    booleanValue: 'true',
+                    numberValue: '',
+                    unit: count ? 'WORDS' : '',
+                    tolerance: '',
+                  }));
+                }}
+              >
+                <option value="">{messages.abstractManual}</option>
+                {Object.entries({
+                  THESIS_EN_ABSTRACT_AR: messages.englishThesisArabic,
+                  THESIS_EN_ABSTRACT_EN: messages.englishThesisEnglish,
+                  THESIS_AR_ABSTRACT_AR: messages.arabicThesisArabic,
+                  THESIS_AR_ABSTRACT_EN: messages.arabicThesisEnglish,
+                }).map(([key, label]) => (
+                  <optgroup key={key} label={label}>
+                    <option value={key + '/abstractPresent'}>{messages.abstractPresence}</option>
+                    <option value={key + '/abstractWordCount'}>{messages.abstractMinimum}</option>
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+            <p className="pc-hint">{messages.abstractInfo}</p>
+            <Field label={messages.sectionKey} name="scope.sectionKey" issues={issuesByPath}>
+              {(control) => (
+                <input
+                  {...control}
+                  value={draft.sectionKey}
+                  onChange={(event) => set('sectionKey', event.target.value.toUpperCase())}
+                  placeholder="ABSTRACT"
+                />
+              )}
+            </Field>
+          </>
         )}
 
         {draft.scopeKind === 'ELEMENT' && (

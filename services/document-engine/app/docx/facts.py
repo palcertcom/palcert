@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any
 
+from app.docx.abstracts import measure_abstracts
 from app.docx.catalogue import is_documented
 from app.docx.citations.projector import citation_coverage_entries, project_citation_facts
 from app.docx.limits import AnalyzerLimits, ResourceLimitExceededError
@@ -422,13 +423,48 @@ def build_fact_set(
     _metadata_facts(builder, model)
     project_citation_facts(builder, citation_analysis)
 
+    coverage = build_coverage(model, warnings, citation_analysis)
+    for section in measure_abstracts(model, warnings):
+        scope = {"kind": "SECTION", "sectionKey": section.key}
+        location = None
+        note = section.reason
+        if section.heading and section.end:
+            location = _location(section.heading.node_id, section.heading.path)
+            location["sectionKey"] = section.key
+            note += f" start={section.heading.node_id} endExclusive={section.end.node_id}"
+        for prop, known in (
+            ("abstractPresent", section.present is not None),
+            ("abstractWordCount", section.words is not None),
+        ):
+            coverage.append(
+                {
+                    **scope,
+                    "property": prop,
+                    "status": "COMPLETE" if known else "UNAVAILABLE",
+                    "note": note,
+                }
+            )
+        if section.present is not None:
+            builder.add(
+                {**scope, "property": "abstractPresent"},
+                _boolean(section.present),
+                location=location,
+            )
+        if section.words is not None:
+            builder.add(
+                {**scope, "property": "abstractWordCount"},
+                _number(section.words),
+                unit=Unit.WORDS,
+                location=location,
+            )
+
     facts = sorted(builder.facts, key=_fact_sort_key)
 
     return {
         "factSchemaVersion": fact_schema_version,
         "documentId": document_id,
         "extractor": {"name": extractor_name, "version": extractor_version},
-        "coverage": build_coverage(model, warnings, citation_analysis),
+        "coverage": coverage,
         "facts": facts,
     }
 

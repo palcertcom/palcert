@@ -67,7 +67,8 @@ ANALYZER_NAME = "palcert-docx"
 #: Version 6 resolves supplemental theme fonts using themeFontLang and scopes
 #: font coverage to visible evidence, independently for family and size.
 #: Old global PARTIAL coverage and unresolved overrides must not be reused.
-ANALYZER_VERSION = "6"
+#: Version 7 adds bounded bilingual abstract measurements and their coverage.
+ANALYZER_VERSION = "7"
 
 #: The *envelope's* version, which is not the structural model's.
 #:

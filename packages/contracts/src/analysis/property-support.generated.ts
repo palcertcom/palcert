@@ -41,6 +41,34 @@ export const DOCUMENT_PROPERTY_SUPPORT_REGISTRY = {
   ],
   properties: [
     {
+      name: 'abstractPresent',
+      scopes: ['SECTION'],
+      valueKind: 'BOOLEAN',
+      unit: null,
+      docx: {
+        support: 'DERIVED',
+        note: 'Nonempty bounded abstract; compare with true, not EXISTS',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'DOCX front matter only',
+      },
+    },
+    {
+      name: 'abstractWordCount',
+      scopes: ['SECTION'],
+      valueKind: 'NUMBER',
+      unit: 'WORDS',
+      docx: {
+        support: 'DERIVED',
+        note: 'Visible paragraph words in a bounded bilingual abstract; no page inference',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'DOCX front matter only',
+      },
+    },
+    {
       name: 'activeContentPresent',
       scopes: ['DOCUMENT'],
       valueKind: 'BOOLEAN',
