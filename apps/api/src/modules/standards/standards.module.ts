@@ -11,6 +11,7 @@ import { RuleService } from './services/rule.service';
 import { StandardHasherService } from './services/standard-hasher.service';
 import { StandardService } from './services/standard.service';
 import { StandardVersionService } from './services/standard-version.service';
+import { AcademicStandardService } from './services/academic-standard.service';
 import { StandardTransferService } from './services/standard-transfer.service';
 import { StandardTransferController } from './standard-transfer.controller';
 
@@ -38,6 +39,7 @@ import { StandardTransferController } from './standard-transfer.controller';
     RuleService,
     StandardHasherService,
     StandardTransferService,
+    AcademicStandardService,
   ],
   exports: [StandardService, StandardVersionService, RuleService, StandardHasherService],
 })

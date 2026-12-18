@@ -14,11 +14,14 @@ import {
 } from '../organizations/decorators/tenant.decorators';
 import type { TenantContext } from '../organizations/tenant-context';
 import {
+  DeriveAcademicDto,
+  ResolveAcademicDto,
   ImportStandardDto,
   OrganizationScopedParamDto,
   PreviewStandardImportDto,
   StandardVersionParamDto,
 } from './dto/standards.dto';
+import { AcademicStandardService } from './services/academic-standard.service';
 import { StandardTransferService } from './services/standard-transfer.service';
 
 function contextOf(request: AuthenticatedRequest): {
@@ -41,7 +44,45 @@ function contextOf(request: AuthenticatedRequest): {
 @ApiCookieAuth()
 @Controller('organizations/:organizationId/standards')
 export class StandardTransferController {
-  constructor(private readonly transfer: StandardTransferService) {}
+  constructor(
+    private readonly transfer: StandardTransferService,
+    private readonly academic: AcademicStandardService,
+  ) {}
+
+  @Post('academic/resolve')
+  @OrganizationScoped()
+  @RequireOrganizationPermissions(Permission.STANDARD_READ)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Resolve a current academic standard for this organization and document type',
+  })
+  async resolveAcademic(
+    @Param() _params: OrganizationScopedParamDto,
+    @Body() dto: ResolveAcademicDto,
+    @Tenant() tenant: TenantContext,
+  ) {
+    return this.academic.resolve(tenant, dto);
+  }
+
+  @Post('academic/derive')
+  @OrganizationScoped()
+  @RequireOrganizationPermissions(
+    Permission.STANDARD_READ,
+    Permission.STANDARD_CREATE,
+    Permission.STANDARD_VERSION_CREATE,
+    Permission.STANDARD_RULE_WRITE,
+  )
+  @ApiOperation({
+    summary: 'Create an independent faculty or program draft with a documented numeric override',
+  })
+  async deriveAcademic(
+    @Param() _params: OrganizationScopedParamDto,
+    @Body() dto: DeriveAcademicDto,
+    @Tenant() tenant: TenantContext,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.academic.derive(tenant, dto, contextOf(request));
+  }
 
   @Get(':standardId/versions/:versionId/export')
   @OrganizationScoped()
