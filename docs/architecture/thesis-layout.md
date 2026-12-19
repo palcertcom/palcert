@@ -320,11 +320,41 @@ applies across adjacent matching styles. Paired automatic gaps collapse
 between consecutive members of the same list at the same level.
 Empty paragraphs with explicitly hidden marks keep their locators. A table
 row may grow beyond its declared minimum. The current experimental estimates
-use 14 pt for positive automatic body gaps, 0.25 pt vertical table insets
-and regular face metrics for blank marks with known families.
-Other blank marks, previews and overlays retain reference estimates.
-These assumptions require comparison with independent documents. A matching
-page total alone cannot establish position accuracy or identical line wraps.
+use 14 pt for positive automatic body gaps, and 0.25 pt vertical table insets.
+
+The second calibration profile resolves the character direction, size and
+face of empty marks independently of paragraph direction. A regular face
+in the same family may estimate blank mark metrics when a variant is absent.
+The worker estimates clearance below an inline object from the mark descent.
+It preserves the first blank line at a leading manual break and checks
+natural width before compressing justified text onto one line. A page break
+immediately before an otherwise empty next-page section terminator shares
+its boundary. Both locators survive. Explicit final cell gaps remain inside
+cells. Tables with both horizontal edges explicitly set to `nil` on every
+cell use zero vertical border allowance. These estimates require independent
+comparison. Equal page counts cannot establish identical wraps or positions.
+
+### Conditional flow around missing list markers
+
+Use `--calibrate --probe-marker-space` only with an operator-selected, pinned
+policy. This separate local sensitivity test asks how the document would
+flow **if** every unresolved marker fitted its hanging indent and the adjacent
+text line. It requires a single private-use bullet, a tab suffix and a
+positive hanging indent within the specified leading margin. Only top-level
+body list items qualify. Missing body, cell or overlay fonts block the probe.
+
+The engine keeps the label in memory, reserves the tab width without drawing
+a glyph, and checks the remaining fonts and text as usual. It neither extracts
+fonts from a PDF nor converts a private character. Compare the reserved space
+with an independent reference after rendering. Confirming that space alone
+cannot validate the font, bullet shape or simulated weight.
+
+`markerSpaceProbe` has a distinct profile. Successful probes return
+`conditionalPages`, paragraph positions and reserved widths. The probe always
+keeps `candidatePages` null, `glyphsVerified` false and `docxEvidence` false.
+A missing unrelated glyph or a simulation mismatch withholds both positions
+and totals. The normal calibration and policy reports remain separate. No
+conditional result can be published as DOCX evidence.
 
 ## Regression evidence
 

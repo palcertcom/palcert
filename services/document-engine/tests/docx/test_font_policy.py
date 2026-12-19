@@ -513,3 +513,247 @@ def test_only_consecutive_members_of_same_list_share_automatic_gap(setup_case, s
     opts["source"].write_bytes(DocxBuilder(body=body + section_properties(), numbering=num).build())
     one, two = inspect_template(**opts, calibrate=True)["calibrationTrial"]["positions"]
     assert two["topPt"] - one["topPt"] == pytest.approx(gap, abs=0.001)
+
+
+def marker_probe_case(
+    setup_case, *, suffix="tab", symbol="\uf0d8", hanging=360, body_font=BASE, extra="", rtl=False
+):
+    from tests.docx.builder import W
+
+    num = (
+        f'<w:numbering xmlns:w="{W}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0">'
+        f'<w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="{symbol}"/><w:suff w:val="{suffix}"/>'
+        f'<w:pPr><w:ind w:left="720" w:hanging="{hanging}"/></w:pPr>'
+        f"<w:rPr>{fonts('Private symbol')}<w:b/></w:rPr></w:lvl></w:abstractNum>"
+        '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>'
+    )
+    prop = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' + (
+        "<w:bidi/>" if rtl else ""
+    )
+    body = p("A", section_properties(), font=BASE) + 2 * p("A", prop, font=body_font) + extra
+    opts = setup_case(body, dict(BOLD, family="Private symbol"))
+    opts["source"].write_bytes(DocxBuilder(body=body + section_properties(), numbering=num).build())
+    return opts
+
+
+@pytest.mark.parametrize("rtl", [True, False])
+def test_conditional_marker_flow_never_becomes_evidence(setup_case, rtl, monkeypatch):
+    opts = marker_probe_case(setup_case, rtl=rtl)
+    src = opts["source"].read_bytes()
+    with pytest.raises(ValueError, match="calibration"):
+        inspect_template(**opts, probe_marker_space=True)
+    ordinary = inspect_template(**opts, calibrate=True)
+    seen = []
+    real = fp._render
+
+    def observe(payload, *args):
+        for section in payload["sections"]:
+            for row in section["items"]:
+                if row.get("reserveMarker"):
+                    seen.append(
+                        (row["label"]["value"], row["label"]["font"], row["spans"][0]["value"])
+                    )
+        return real(payload, *args)
+
+    monkeypatch.setattr(fp, "_render", observe)
+    result = inspect_template(**opts, calibrate=True, probe_marker_space=True)
+    probe = result.pop("markerSpaceProbe")
+    assert ordinary == result
+    assert result["calibrationTrial"]["candidatePages"] is None
+    assert result["calibrationTrial"]["sectionProbe"]["blockedSections"] == [2]
+    assert probe["conditionalPages"] == 2 and probe["candidatePages"] is None
+    assert not probe["docxEvidence"] and not probe["glyphsVerified"]
+    assert probe["reason"] == "CONDITIONAL_ON_MARKER_FIT"
+    assert [p["page"] for p in probe["positions"]] == [1, 2, 2]
+    assert [r["widthPt"] for r in probe["reservations"]] == [18, 18]
+    assert seen == [("\uf0d8", "Private symbol", "A")] * 2
+    assert "\\uf0d8" not in json.dumps(probe)
+    assert opts["source"].read_bytes() == src
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"suffix": "space"},
+        {"suffix": "nothing"},
+        {"symbol": "*"},
+        {"hanging": 0},
+        {"hanging": 900},
+        {"body_font": "Private symbol"},
+        {"extra": p("A", font="Missing")},
+        {"extra": table(merged=cell(5000, 2, p("A", font="Unknown")))},
+    ],
+)
+def test_marker_probe_is_all_or_nothing(setup_case, options):
+    result = inspect_template(
+        **marker_probe_case(setup_case, **options), calibrate=True, probe_marker_space=True
+    )
+    probe = result["markerSpaceProbe"]
+    assert (
+        probe["conditionalPages"] is None and not probe["positions"] and not probe["reservations"]
+    )
+    assert not probe["docxEvidence"]
+
+
+def test_marker_space_never_bypasses_real_glyph_checks(setup_case):
+    result = inspect_template(
+        **marker_probe_case(setup_case, extra=p("Z", font=BASE)),
+        calibrate=True,
+        probe_marker_space=True,
+    )
+    probe = result["markerSpaceProbe"]
+    assert probe["reason"] == "LAYOUT_GLYPH_MISSING"
+    assert probe["conditionalPages"] is None and probe["positions"] == []
+
+
+@pytest.mark.parametrize(("rtl", "expected"), [(False, 12), (True, 18)])
+def test_empty_mark_direction_independent_of_paragraph(setup_case, rtl, expected):
+    mark = fonts(BASE).replace('szCs w:val="24"', 'szCs w:val="36"') + ("<w:rtl/>" if rtl else "")
+    blank = f"<w:p><w:pPr><w:bidi/><w:rPr>{mark}</w:rPr></w:pPr></w:p>"
+    one, two = inspect_template(**setup_case(blank + p("A", font=BASE)), calibrate=True)[
+        "calibrationTrial"
+    ]["positions"]
+    assert two["topPt"] - one["topPt"] == pytest.approx(expected, abs=0.001)
+
+
+@pytest.mark.parametrize(("terminator_text", "pages"), [(False, 2), (True, 3)])
+def test_adjacent_page_and_section_boundary_requires_empty_terminator(
+    setup_case, terminator_text, pages
+):
+    sep = f'<w:p><w:r><w:rPr>{fonts(BASE)}</w:rPr><w:br w:type="page"/></w:r></w:p>'
+    section = section_properties()
+    terminal = (
+        p("A", section, font=BASE)
+        if terminator_text
+        else f"<w:p><w:pPr><w:rPr>{fonts(BASE)}</w:rPr>{section}</w:pPr></w:p>"
+    )
+    opts = setup_case(p("A", font=BASE) + sep + terminal + p("A", font=BASE))
+    trial = inspect_template(**opts, calibrate=True)["calibrationTrial"]
+    assert len(trial["positions"]) == 4 and trial["candidatePages"] == pages
+    assert trial["positions"][-1]["page"] == pages
+
+
+def test_standalone_break_and_different_text_face_size(setup_case):
+    first = fonts(BASE).replace('"24"', '"40"')
+    body = f"<w:p><w:r><w:rPr>{first}</w:rPr><w:br/></w:r><w:r><w:rPr>{fonts(BASE)}</w:rPr><w:t>A</w:t></w:r></w:p>"
+    opts = setup_case(body + p("A", font=BASE))
+    one, two = inspect_template(**opts, calibrate=True)["calibrationTrial"]["positions"]
+    assert two["topPt"] - one["topPt"] == pytest.approx(32, abs=0.001)
+
+
+@pytest.mark.parametrize(("no_edges", "gap"), [(True, 18), (False, 18.5)])
+def test_explicit_end_spacing_in_cells(setup_case, no_edges, gap):
+    props = (
+        '<w:tcBorders><w:top w:val="nil"/><w:bottom w:val="nil"/></w:tcBorders>' if no_edges else ""
+    )
+    body = p("A", '<w:spacing w:after="120"/>', font=BASE)
+    grid = table(
+        merged=cell(5000, 2, body, extra=props),
+        lower=cell(1667, body=body, extra=props) + cell(3333, body=body, extra=props),
+    )
+    trial = inspect_template(**setup_case(grid), calibrate=True)["calibrationTrial"]
+    one, two, _ = trial["positions"]
+    assert two["topPt"] - one["topPt"] == pytest.approx(gap, abs=0.001)
+
+
+def test_trial_start_gap_accounts_for_previous_section(setup_case):
+    first = p("A", '<w:spacing w:after="200"/>' + section_properties(), font=BASE)
+    blank = f'<w:p><w:pPr><w:spacing w:before="100" w:beforeAutospacing="1"/><w:rPr>{fonts(BASE)}</w:rPr></w:pPr></w:p>'
+    trial = inspect_template(**setup_case(first + blank + p("A", font=BASE)), calibrate=True)[
+        "calibrationTrial"
+    ]
+    one, two, three = trial["positions"]
+    assert [p["page"] for p in trial["positions"]] == [1, 2, 2]
+    assert two["topPt"] - one["topPt"] == pytest.approx(4, abs=0.001)
+    assert three["topPt"] - two["topPt"] == pytest.approx(12, abs=0.001)
+
+
+def test_rtl_punctuation_with_whitespace_keeps_latin_text(setup_case, monkeypatch):
+    from app.docx.calibration import trial_model
+
+    seen = []
+    original = fp.prepare_layout
+
+    def inspect(model, *args):
+        if not seen:
+            candidate = trial_model(model)
+            before = model.paragraphs[0].runs[0]
+            after = candidate.paragraphs[0].runs[0]
+            assert before.text == after.text
+            offset = 0
+            for s in after.segments:
+                seen.append((after.text[offset : offset + s.length], s.font_family))
+                offset += s.length
+        return original(model, *args)
+
+    monkeypatch.setattr(fp, "prepare_layout", inspect)
+    props = '<w:rFonts w:ascii="Latin" w:hAnsi="Latin" w:cs="Arabic"/><w:rtl/><w:sz w:val="90"/><w:szCs w:val="30"/>'
+    inspect_template(**setup_case(paragraph(" (مثال) ABC", run_properties=props)), calibrate=True)
+    assert (" (", "Arabic") in seen and any(
+        "ABC" in value and face == "Latin" for value, face in seen
+    )
+
+
+def test_marker_probe_no_exception_needed_when_all_faces_exist(setup_case):
+    probe = inspect_template(
+        **setup_case(p("A", font=BASE)), calibrate=True, probe_marker_space=True
+    )["markerSpaceProbe"]
+    assert probe["reason"] == "MARKER_PROBE_INELIGIBLE"
+    assert probe["conditionalPages"] is None and not probe["positions"]
+
+
+def test_probe_policy_cannot_be_called_in_regular_mode(tmp_path):
+    with pytest.raises(ValueError, match="calibration"):
+        fp.policy_trial(
+            None,
+            None,
+            tmp_path,
+            select(registry(profile(BOLD))),
+            Layout("none"),
+            Layout("none"),
+            names=False,
+            probe_marker_space=True,
+        )
+
+
+@pytest.mark.parametrize("rtl", [False, True])
+def test_space_probe_against_a_renderable_private_bullet(setup_case, rtl):
+    from fontTools.ttLib import TTFont
+
+    from tests.docx.builder import W
+
+    opts = setup_case(p("A", font=BASE))
+    # Put a synthetic private-use glyph in our own tiny test font.
+    file = opts["font_dir"] / "font.ttf"
+    with TTFont(file) as font:
+        for cmap in font["cmap"].tables:
+            if cmap.isUnicode():
+                cmap.cmap[0xF0D8] = "A"
+        font.save(file)
+    pin = font_pack_digest(opts["font_dir"])
+    numbering = (
+        f'<w:numbering xmlns:w="{W}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0">'
+        '<w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="\uf0d8"/><w:suff w:val="tab"/>'
+        '<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr>'
+        f"<w:rPr>{fonts(BASE)}<w:b/></w:rPr></w:lvl></w:abstractNum>"
+        '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>'
+    )
+    gap = '<w:spacing w:before="100" w:after="100" w:beforeAutospacing="1" w:afterAutospacing="1"/>'
+    props = (
+        gap
+        + '<w:contextualSpacing/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>'
+        + ("<w:bidi/>" if rtl else "")
+    )
+    blank = f"<w:p><w:pPr>{gap}<w:rPr>{fonts(BASE)}</w:rPr></w:pPr></w:p>"
+    body = (p("A " * 36, props, font=BASE) + blank) * 14
+    src = DocxBuilder(body=body + section_properties(height=7200), numbering=numbering).build()
+    opts["source"].write_bytes(src)
+    opts["font_policies"].write_bytes(registry(profile(pin=pin)))
+    probe = inspect_template(**opts, calibrate=True, probe_marker_space=True)["markerSpaceProbe"]
+    opts["font_policies"].write_bytes(registry(profile(BOLD, pin=pin)))
+    actual = inspect_template(**opts, calibrate=True)["calibrationTrial"]
+    assert actual["simulationGeometryMatches"] is True
+    assert actual["candidatePages"] == probe["conditionalPages"] > 1
+    assert len(probe["reservations"]) == 14
+    assert actual["positions"] == probe["positions"]
+    assert opts["source"].read_bytes() == src

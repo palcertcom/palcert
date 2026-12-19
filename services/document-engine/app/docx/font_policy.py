@@ -212,8 +212,12 @@ def policy_trial(
     *,
     names: bool,
     calibrate: bool = False,
+    probe_marker_space: bool = False,
 ) -> dict[str, Any]:
     """Render a separate payload. Measurements cannot enter cached document facts."""
+    if probe_marker_space and not calibrate:
+        raise ValueError("Marker spacing requires a calibration trial")
+    reservations: list[dict[str, Any]] = []
     installed = available_variants(reference_fonts(folder))
     plan: dict[Face, Resolution] = {}
     raw: Layout | None = None
@@ -233,6 +237,13 @@ def policy_trial(
                 unicodedata.category(c) == "Co" for c in span["value"]
             ):
                 plan[key] = Resolution(key, "UNAVAILABLE", None)
+        if probe_marker_space:
+            unresolved = [s for s in spans if plan[_key(s)].base is None]
+            if not unresolved or not calibration.reserve_markers(
+                data, nodes, unresolved, reservations
+            ):
+                return Layout("MARKER_PROBE_INELIGIBLE")
+            return run(data, nodes)
         if any(rule.base is None for rule in plan.values()):
             subset, selected = _probe_sections(data, nodes, plan, probe)
             if selected and subset["faces"]:
@@ -294,11 +305,25 @@ def policy_trial(
         "reason": measured.reason,
         "docxEvidence": False,
     }
+    if probe_marker_space:
+        # No glyph was tested. This is a conditional flow model only.
+        report.update(
+            {
+                "profile": "TAB_MARKER_SPACE_V1",
+                "conditionalPages": measured.pages,
+                "candidatePages": None,
+                "glyphsVerified": False,
+                "reason": "CONDITIONAL_ON_MARKER_FIT" if measured.pages else measured.reason,
+                "reservations": reservations if measured.pages else [],
+                "positions": positions if measured.pages else [],
+            }
+        )
+        return report
     if probe:
         probe["simulationGeometryMatches"] = report.pop("simulationGeometryMatches")
         report["sectionProbe"] = probe
     if calibrate:
-        report.update({"positions": positions, "profile": "LINE_BOX_TRIAL_V1"})
+        report.update({"positions": positions, "profile": "LINE_BOX_TRIAL_V2"})
         return report
     report["referencePackSha256"] = policy.reference_pack
     report["referenceCheck"] = (

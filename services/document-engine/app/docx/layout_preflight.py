@@ -166,7 +166,10 @@ def inspect_template(
     organization_id: str | None = None,
     standard_version_id: str | None = None,
     calibrate: bool = False,
+    probe_marker_space: bool = False,
 ) -> dict[str, Any]:
+    if probe_marker_space and not calibrate:
+        raise ValueError("Marker spacing requires calibration")
     if calibrate and not font_policies:
         raise ValueError("Calibration requires a pinned policy")
     if reference_font_dir is not None and not font_policies:
@@ -231,6 +234,18 @@ def inspect_template(
                     names=False,
                     calibrate=True,
                 )
+            if probe_marker_space:
+                result["markerSpaceProbe"] = policy_trial(
+                    model,
+                    warnings,
+                    font_dir.resolve(),
+                    policy,
+                    trial,
+                    reference,
+                    names=False,
+                    calibrate=True,
+                    probe_marker_space=True,
+                )
             if reference_font_dir is not None and policy.reference_pack != font_pack_digest(
                 reference_font_dir
             ):
@@ -280,6 +295,11 @@ def main() -> None:
         action="store_true",
         help="Report experimental paragraph positions separately from evidence",
     )
+    parser.add_argument(
+        "--probe-marker-space",
+        action="store_true",
+        help="Test flow conditional on private bullet fit without rendering the missing glyph",
+    )
     args = parser.parse_args()
     print(
         json.dumps(
@@ -288,6 +308,7 @@ def main() -> None:
                 args.preview,
                 names=args.font_names,
                 calibrate=args.calibrate,
+                probe_marker_space=args.probe_marker_space,
                 font_dir=args.font_dir,
                 expected_font_digest=args.font_sha256,
                 font_policies=args.font_policies,

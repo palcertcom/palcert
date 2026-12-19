@@ -239,7 +239,7 @@ class ParagraphNode:
     # when there is no text run. Never add a character to represent it.
     mark_half_points: int | None = None
     hidden_mark: bool = False
-    mark_family: str | None = None
+    mark_face: tuple[str, float, int, str] | None = None
     marker: EffectiveRunProperties | None = None
     default_tab_twips: int | None = None
     tab_stops: tuple[tuple[int, str], ...] = ()
@@ -259,6 +259,7 @@ class TableCellNode:
     paragraph_ids: tuple[str, ...]
     width_type: str = "dxa"
     vertical_merge: bool = False
+    no_horizontal_edges: bool = False
 
 
 @dataclass(frozen=True, slots=True)

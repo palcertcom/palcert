@@ -29,7 +29,10 @@
   }
 }
 #let line-content(p) = {
-  if p.label != none {
+  if "reserveMarker" in p {
+    // Test only the tab corridor. The original label stays in the payload.
+    box(width: p.hanging * 1pt, height: 0pt)
+  } else if p.label != none {
     let label = face(p.label, p.label.value)
     label
     if p.label.suffix == "space" { face(p.label, " ") }
@@ -37,7 +40,9 @@
       context { h(calc.max(0pt, p.hanging * 1pt - measure(label).width)) }
     }
   }
-  if not p.tabbed { piece(p.spans) }
+  if "emptyLine" in p {
+    piece(p.spans.slice(1))
+  } else if not p.tabbed { piece(p.spans) }
   else {
     context {
       let chunks = ((),)
@@ -73,6 +78,7 @@
 #let paragraph(p) = {
   set text(dir: if p.rtl {rtl} else {ltr}, size: p.size * 1pt, hyphenate: false)
   set text(top-edge: p.up * 1pt, bottom-edge: -p.down * 1pt) if "up" in p
+
   set par(leading: if "up" in p {p.at("interline", default: 0) * 1pt} else {p.leading * 1pt}, spacing: 0pt,
     justify: p.align == "both", first-line-indent: (amount: p.first * 1pt, all: true),
     hanging-indent: p.hanging * 1pt)
@@ -91,8 +97,21 @@
             }))
       }
     }
-    if p.id >= 0 { mark(p.id, "start") }
-    line-content(p)
+    if "emptyLine" in p {
+      block(height: p.emptyLine * 1pt, above: 0pt, below: 0pt, sticky: true,
+        breakable: false, mark(p.id, "start"))
+    } else if p.id >= 0 { mark(p.id, "start") }
+    if "up" in p and p.align == "both" and p.label == none and not p.tabbed and not p.spans.contains(none) {
+      layout(size => {
+        let content = line-content(p)
+        // Avoid fitting a naturally over-wide paragraph on one compressed line.
+        let compact = measure(content, width: size.width).height <= (p.up + p.down) * 1pt + 0.01pt
+        let tail = p.spans.last()
+        let allowance = if "value" in tail and tail.value.ends-with(" ") {measure(face(tail, " ")).width} else {0pt}
+        set par(linebreaks: "simple") if compact and measure(content).width > size.width + allowance
+        content
+      })
+    } else { line-content(p) }
     if p.id >= 0 { mark(p.id, "end") }
   })
 }
@@ -100,6 +119,7 @@
   set page(width: section.width * 1pt, height: section.height * 1pt,
     margin: (top: section.top * 1pt, bottom: section.bottom * 1pt,
              left: section.left * 1pt, right: section.right * 1pt))
+  if "initialGap" in section { v(section.initialGap * 1pt) }
   for p in section.items {
     if p.newpage { pagebreak() }
     if "hiddenMark" in p {
@@ -110,19 +130,24 @@
         block(height: p.reserve*1pt, above: 0pt, below: 0pt,
           breakable: false, mark(p.id, "start"))
       } else { mark(p.id, "start") }
-      pagebreak()
+      if "sectionBoundary" not in p { pagebreak() }
       mark(p.id, "end")
     } else if "cells" in p {
       // Direction places the first logical column on the correct side.
       set text(dir: if p.rtl {rtl} else {ltr})
       block(width: 100%, above: 0pt, below: 0pt,
         inset: (left: p.x * 1pt, right: p.tail * 1pt),
-        table(columns: p.widths.map(w => w * 1pt), inset: if "calibrate" in doc {(x: 3pt, y: 0.25pt)} else {3pt}, stroke: 0.5pt,
+        table(columns: p.widths.map(w => w * 1pt),
+          inset: if "calibrate" in doc {(x: 3pt, y: if "noHorizontalEdges" in p {0pt} else {0.25pt})} else {3pt},
+          stroke: if "noHorizontalEdges" in p {none} else {0.5pt},
         ..p.cells.map(cell => table.cell(colspan: cell.span, {
-          let body = { for para in cell.items { paragraph(para) } }
+          let body = {
+            for para in cell.items { paragraph(para) }
+            if "cellGap" in cell.items.last() { v(cell.items.last().cellGap * 1pt) }
+          }
           if "minimum" in cell {
             grid(columns: (1fr, 0pt), body,
-              box(width: 0pt, height: calc.max(0pt, cell.minimum * 1pt - 0.5pt)))
+              box(width: 0pt, height: calc.max(0pt, cell.minimum * 1pt - (if "noHorizontalEdges" in p {0pt} else {0.5pt}))))
           } else { body }
         }))))
     } else {

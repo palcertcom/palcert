@@ -816,25 +816,35 @@ def walk_paragraph(
             RenderedReferenceParagraph(locator=locator, text=text, revision=revision)
         )
 
-    mark_family = None
+    mark_face = None
     mark_size = None
     if not text:
-        mark = parse_run_properties(
-            paragraph.find(namespaces.qn("w:pPr") + "/" + namespaces.qn("w:rPr")), namespaces
-        )
+        mark = direct.mark_run
         bidi = effective.on_off.get("bidi")
         if not mark.style_id:
             sources = (mark, *(layer.run for layer in reversed(layers)))
-            slot = "cs" if bidi and bidi.value else "ascii"
-            for source in sources:
-                token = source.fonts.theme_for(slot)
-                if token:
-                    # Trial-only mark resolution may not change evidence diagnostics.
-                    mark_family = context.theme.resolve(token, WarningCollector(context.limits))
-                    break
-                mark_family = source.fonts.face_for(slot)
-                if mark_family:
-                    break
+            # Empty marks have their own character direction, independent of
+            # the paragraph alignment. Keep the original strict size below.
+            resolved = resolve_run_properties(
+                (*layers, PropertyLayer(PropertySource.DIRECT_FORMATTING, None, run=mark)),
+                context.theme,
+                WarningCollector(context.limits),
+            )
+            complex_script = any(
+                resolved.on_off[name].value for name in ("rtl", "cs") if name in resolved.on_off
+            )
+            slot = "cs" if complex_script else "ascii"
+            family = resolved.font_for_slot(slot)
+            size = resolved.size_for_slot(slot)
+            bold = resolved.toggle("bCs" if complex_script else "b")
+            italic = resolved.toggle("iCs" if complex_script else "i")
+            if family and size and 1 <= size.value <= 96 and len(family.value) <= 128:
+                mark_face = (
+                    family.value,
+                    float(size.value),
+                    700 if bold and bold.value else 400,
+                    "italic" if italic and italic.value else "normal",
+                )
             for source in sources:
                 mark_size = (
                     source.complex_size_half_points
@@ -883,7 +893,7 @@ def walk_paragraph(
         text=text,
         in_toc=walk.toc_in_paragraph,
         mark_half_points=mark_size,
-        mark_family=mark_family,
+        mark_face=mark_face,
         hidden_mark=direct.mark_run.toggles.get("vanish", False),
         marker=marker,
         default_tab_twips=context.settings.default_tab_twips,
@@ -1226,8 +1236,16 @@ def _walk_cell(
     grid_span = 1
     cell_unit = "dxa"
     vertical_merge = False
+    no_horizontal_edges = False
     width_twips: int | None = None
     if properties is not None:
+        edges = properties.find(namespaces.qn("w:tcBorders"))
+        if edges is not None:
+            no_horizontal_edges = all(
+                edges.find(namespaces.qn("w:" + side) + "[@" + namespaces.qn("w:val") + "='nil']")
+                is not None
+                for side in ("top", "bottom")
+            )
         span = properties.find(namespaces.qn("w:gridSpan"))
         if span is not None:
             grid_span = parse_int(span.get(namespaces.qn("w:val"))) or 0
@@ -1264,6 +1282,7 @@ def _walk_cell(
         width_twips=width_twips,
         width_type=cell_unit,
         vertical_merge=vertical_merge,
+        no_horizontal_edges=no_horizontal_edges,
         paragraph_ids=tuple(paragraph_ids),
     )
 

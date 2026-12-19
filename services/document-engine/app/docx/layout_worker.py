@@ -183,11 +183,14 @@ def _line_boxes(payload: dict[str, Any], external: dict[tuple[str, int, str], An
         return cache[key]
 
     def apply(row: dict[str, Any], last: bool) -> bool:
-        if "spans" not in row or row["boxWidth"] or "hiddenMark" in row:
+        if "spans" not in row or "hiddenMark" in row:
             return True
         metrics = []
         per_span = None in row["spans"] and row.get("lineMode", "AUTO") == "AUTO" and not last
+        visible_text = any(s and s.get("value", "").strip(" ") for s in row["spans"])
         for span in [row["label"], *row["spans"]]:
+            if row.get("reserveMarker") and span is row["label"]:
+                continue
             if span and "previewWidth" in span:
                 return True
             if not span or "value" not in span:
@@ -195,6 +198,13 @@ def _line_boxes(payload: dict[str, Any], external: dict[tuple[str, int, str], An
             key = (span["font"].casefold(), span["weight"], span["style"])
             if key not in external:
                 return False
+            if (
+                visible_text
+                and not per_span
+                and not span["value"].strip(" ")
+                and span is row["spans"][0]
+            ):
+                continue
             up, down = dimensions(key)
             metrics.append((up * span["size"], down * span["size"]))
             if per_span:
@@ -203,11 +213,22 @@ def _line_boxes(payload: dict[str, Any], external: dict[tuple[str, int, str], An
                 span["down"] = ((up + down) * row["lineValue"] - up) * span["size"]
         if not metrics:
             # Unknown paragraph marks retain the reference box, never a system font.
-            key = (row.get("markFamily", "").casefold(), 400, "normal")
+            key = (
+                row.get("markFamily", "").casefold(),
+                row.get("markWeight", 400),
+                row.get("markStyle", "normal"),
+            )
+            if key not in external and "markFamily" in row:
+                # Empty marks have no ink. A family metric is not glyph coverage.
+                key = (row["markFamily"].casefold(), 400, "normal")
             if not row["fixedHeight"] or key not in external:
                 return True
             up, down = dimensions(key)
-            metrics.append((up * row["size"], down * row["size"]))
+            size = row.get("markSize", row["size"])
+            if row["boxWidth"]:
+                row["fixedHeight"] += down * size
+                return True
+            metrics.append((up * size, down * size))
         ascent = max(a for a, _ in metrics)
         natural = ascent + max(b for _, b in metrics)
         value = row["lineValue"]
@@ -221,6 +242,14 @@ def _line_boxes(payload: dict[str, Any], external: dict[tuple[str, int, str], An
         )
         if not 0 < ascent <= natural <= 500 or not 0 < height <= 500:
             return False
+        if "leadingBreakFace" in row:
+            face = row["leadingBreakFace"]
+            key = (face["font"].casefold(), face["weight"], face["style"])
+            if key in external:
+                a, b = dimensions(key)
+                empty_height = (a + b) * face["size"]
+                if 0 < empty_height <= 500:
+                    row["emptyLine"] = empty_height
         if row["fixedHeight"]:
             row["fixedHeight"] = height
         else:
