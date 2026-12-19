@@ -567,6 +567,22 @@ describe('abstract measurements', () => {
       'expected.number',
     );
   });
+  it('separates rendered abstract pages from word thresholds', () => {
+    const pages = {
+      ...count,
+      scope: { ...section, property: 'abstractPageCount' },
+      unit: RuleUnit.PAGES,
+      operator: RuleOperator.LESS_THAN_OR_EQUAL,
+      expected: { type: 'NUMBER' as const, number: 1 },
+    };
+    expect(pathsOf(pages)).toEqual([]);
+    expect(pathsOf({ ...pages, unit: RuleUnit.WORDS })).toContain('unit');
+    for (const number of [0, -1, 1.5])
+      expect(pathsOf({ ...pages, expected: { type: 'NUMBER', number } })).toContain(
+        'expected.number',
+      );
+    expect(pathsOf({ ...pages, autofix: RuleAutofixCapability.SAFE })).toContain('autofix');
+  });
   it('keeps abstract checks direct and read-only', () => {
     expect(
       pathsOf({

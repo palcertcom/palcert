@@ -105,6 +105,17 @@ export function academicIssues(code: string, rules: readonly RuleDefinition[]): 
       );
     } else {
       const kind = rule.expected.type;
+      if (
+        [
+          'tableOfContentsPresent',
+          'listOfFiguresPresent',
+          'listOfTablesPresent',
+          'captionChapterMatches',
+        ].includes(property) &&
+        kind !== 'BOOLEAN'
+      ) {
+        report('expected', 'INCOMPATIBLE_VALUE', 'Compare the measured flag with true or false.');
+      }
       const value = entry.valueKind === 'ENUM' ? 'STRING' : entry.valueKind;
       if (
         kind !== 'NONE' &&
@@ -130,7 +141,9 @@ export function academicIssues(code: string, rules: readonly RuleDefinition[]): 
     }
     if (
       s.kind === 'SECTION' &&
-      (property === 'abstractPresent' || property === 'abstractWordCount') &&
+      (property === 'abstractPresent' ||
+        property === 'abstractWordCount' ||
+        property === 'abstractPageCount') &&
       !s.sectionKey.startsWith('THESIS_' + language + '_ABSTRACT_')
     ) {
       report(

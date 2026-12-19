@@ -1,0 +1,395 @@
+# Thesis structure and reference pagination
+
+DOCX analyzer 8 adds direct measurements to the [abstract](thesis-abstracts.md)
+and [academic standard](academic-standards.md) workflows. The analyzer and
+API cache identity move together. Reanalyze old submissions to collect this
+evidence. Existing published standards, source files, and stored reports stay
+unchanged.
+
+## Configure a standard
+
+1. Open a draft in the organization and choose a deterministic rule with
+   automatic changes disabled.
+2. For each bilingual abstract choose **Section**, select its language pair
+   and **Set maximum reference pages**, then enter the institution's ceiling.
+   The English abstract of an Arabic thesis uses `THESIS_AR_ABSTRACT_EN`.
+   The Arabic abstract of an English thesis uses `THESIS_EN_ABSTRACT_AR`.
+   Set word and presence rules separately.
+3. For structure select **Document** or **Element** and pick a measurement
+   from **Structure and reference layout (DOCX)**. Compare flags to boolean
+   values. Choose the heading level when appropriate. The standard owns all
+   thresholds.
+
+For example, a one-page rule fragment for the English abstract of an Arabic
+thesis can be expressed as follows.
+
+```json
+{
+  "scope": {
+    "kind": "SECTION",
+    "sectionKey": "THESIS_AR_ABSTRACT_EN",
+    "property": "abstractPageCount"
+  },
+  "evaluationMode": "DETERMINISTIC",
+  "autofix": "NONE",
+  "operator": "LESS_THAN_OR_EQUAL",
+  "expected": { "type": "NUMBER", "number": 1 },
+  "unit": "PAGES"
+}
+```
+
+## Evidence and interpretation
+
+| Scope                       | Property                                                                | Evidence                                                                                                                                                                                                                        |
+| --------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Document                    | `tableOfContentsPresent`, `listOfTablesPresent`, `listOfFiguresPresent` | Main-story Word index instructions distinguished by switches and styles. A figures-only list cannot prove contents.                                                                                                             |
+| Document                    | `indexLinkFieldCount`, `cachedIndexParagraphCount`                      | Counts nested PAGEREF or HYPERLINK instructions and visible result paragraphs. These counts do not verify bookmark destinations or the currency of printed numbers.                                                             |
+| Document                    | `thesisHeadingCount`                                                    | Visible outline headings outside tables and indexes.                                                                                                                                                                            |
+| Document                    | `bodyStyleParagraphCount`, `bibliographyStyleParagraphCount`            | Counts explicit BodyText, BodyFirst, BodyTextIndent or Bibliography style IDs outside tables and indexes. These counts describe markup, not scholarly completeness.                                                             |
+| Table, figure               | `captionPosition`, `captionChapterMatches`                              | BEFORE or AFTER in document order for an unambiguous adjacent caption. Compares its printed chapter prefix with an explicit level-one chapter heading. A floating drawing's visual position cannot be inferred from its anchor. |
+| Document                    | `referencePageCount`                                                    | Physical page count of the complete reference layout.                                                                                                                                                                           |
+| Paragraph, heading, caption | `referenceStartPage`, `referenceEndPage`, `referenceTop`                | Inclusive physical pages and first marker's vertical position in points, rounded to 0.001 pt.                                                                                                                                   |
+| Section                     | `abstractPageCount`                                                     | Inclusive span from the title to the last visible paragraph before the next verified section. A missing or ambiguous abstract supplies no numeric result.                                                                       |
+
+## Rendering contract
+
+REFERENCE_V1 is a reproducible PalCert rendering. Word and PDF can paginate
+differently. The ordinary OOXML page count and page number remain unavailable.
+Saved application statistics, cached page fields and last-rendered breaks never
+become measured physical pages.
+
+The analyzer hashes the incoming bytes before parsing and checks them again
+before returning. A bounded child process receives final-view paragraphs as
+JSON through a pipe. Only a fixed local Typst program is compiled. The program
+takes text as data, runs no manuscript code and never opens the original
+package. Temporary SVG pages and calibration glyphs remain in memory. Only
+coordinates or a reason code return. The API adds no manuscript excerpts to
+the new facts and never updates fields or writes a Word document.
+
+The pinned Typst wheel supplies the default fonts, including DejaVu Sans Mono.
+Host font discovery and automatic fallback are disabled. Each family, weight
+and style must exist. A calibration page checks bundled glyphs at the actual sizes.
+For external faces, the isolated worker checks the requested code points
+against the exact font and collection index using the pinned fontTools reader.
+This also covers fonts whose missing-glyph outline is empty. This change ships no proprietary fonts. A deployment that
+requires Times New Roman or Simplified Arabic needs licensed files in the
+immutable image's `app/docx/reference-fonts` directory and a matching new
+analyzer identity in both services. Never substitute another family to make
+a page rule pass.
+
+The profile supports explicit single-column geometry, resolved per-script
+font runs, paragraph direction and spacing, first-line and hanging indents,
+page and line breaks, next-page sections, and explicit table grids with
+consistent cell widths. Reference line leading is
+`(1.2 × line multiple − 0.75) × largest run size`. Tables use 3 pt insets and
+0.5 pt borders. Page geometry, text and formatting must fit the bounded
+profile. General Word compatibility is outside this definition.
+
+## Template layout
+
+A paragraph containing only a visible hard page break is a page separator.
+An empty paragraph consumes a fixed box of 1.2 times the resolved paragraph
+mark size times the line multiple. An unknown size blocks the measurement.
+A single standalone inline drawing reserves its explicit extent at 12,700
+EMU per point, including in a table cell with enough space. A drawing with
+explicit `wrapNone` does not displace the body. A legacy equation in its own run can
+reserve space alongside text if the inline preview matches the object ID
+and supplies both point dimensions. The worker never reads the embedded
+binary or infers the mathematics. It rejects ambiguous positioning and
+oversized previews. Only Word's note separators are exempt from the notes check.
+
+### Drawing placement
+
+A fixed text box must belong to a visible main-story anchor. The walker follows
+the same compatibility branch for the box and its drawing. An equivalent VML
+fallback contributes no extra paragraphs. Conflicting alternatives, orphaned
+content, linked boxes, rotation and automatic resizing prevent certification.
+Fixed horizontal boxes use the declared insets and a separate clipped flow.
+Their fonts and glyphs are checked. They contribute no body paragraph markers.
+A reference page count does not certify that every box is free of clipping.
+
+The worker accepts up to 64 supported anchors with explicit column and
+paragraph offsets. For square wrapping it combines the extent, effect bounds
+and text distances with measured paragraph coordinates. Blank spacers can
+clear a logo. An image on a dedicated page separator reserves its height.
+Text fully alongside an exclusion can flow in one unambiguous corridor.
+The worker recomputes indents from the originals for at most four passes.
+A split across the exclusion boundary, competing left and right corridors,
+an intersecting table or unstable pagination leaves the count unavailable.
+
+### Paragraphs and lists
+
+The profile accepts leading and trailing hard page breaks, explicit exact
+and minimum line spacing within the reference limits, and blank paragraph
+marks down to 1 pt. For horizontal tabs the renderer measures successive
+text fragments with the specified faces, explicit stops and the document's
+default interval. Unsupported stops and mixed tab and manual line breaks
+prevent a count. Single-level decimal, Latin letter and single-character
+bullet labels use their own resolved font and numbering instance. The
+font inventory includes those labels even if the body never uses that face.
+Labels exist only in the temporary layout input. The engine neither writes
+them into the document nor exposes them in a report.
+
+### Independent pagination
+
+The body rectangle excludes the reserved bottom margin. It can accommodate
+a short PAGE footer or an empty footer with at least 36 pt between the footer
+distance and the bottom margin. The profile does not render the footer or
+certify its printed value. Missing references and nontrivial footer content
+block this profile.
+
+An abstract can be measured on its own if both edges are forced by
+`pageBreakBefore` or a dedicated page separator. The separator closing the
+interval is outside the measurement. Anchors and equations must have known
+owners outside the interval, and a conditional table elsewhere cannot
+supply or change the abstract's formatting. The coverage note marks this
+result relative. No absolute positions are emitted for it. Template prompts
+do not qualify as completed abstracts. An unavailable rendering, unsupported
+glyph, timeout or ambiguous boundary leaves affected rules INDETERMINATE.
+Independent checks continue without asking for a human verdict.
+
+## Table measurements
+
+The grid accepts consistent absolute widths or percentages expressed in
+fiftieths of one percent. Percentage totals allow one unit of rounding.
+A complete unmerged row must determine the proportions. Every horizontal
+span must match the combined columns it covers. Logical column order is
+preserved for right-to-left grids. Vertical merges, unknown widths,
+floating tables and cells too small for their drawings remain unsupported.
+A table or standalone picture may use the page margins if its declared width,
+alignment and offset keep it within the physical sheet. The engine preserves
+the declared width and rejects an off-sheet placement.
+
+Explicit table look flags can activate first or last row and column emphasis
+and row spacing. A corner gets one combined style layer. Paragraph,
+character and direct formatting keep their precedence. Unsupported variants
+keep the affected table checks partial.
+
+## Read-only template diagnostics
+
+From `services/document-engine`, run the following command on a local
+template in the installed engine environment.
+
+```sh
+python -m app.docx.layout_preflight template.docx
+```
+
+This reports the source digest, layout result, structure counts, warning
+codes and missing font variants. Add `--font-names` locally for up to 64 missing
+family, weight and style combinations. Treat that metadata as private. The
+inventory checks availability across visible runs, including other stories.
+A complete inventory alone cannot establish glyph coverage or pagination.
+
+The `tableWidths` array compares each preferred width with its section's
+single-column body width in points. `DECLARED` is an absolute preference,
+`PERCENT` is relative to the available body, and `GRID_HINT` is the stored
+grid of an automatic table. A positive difference does not prove a printed
+margin violation. The reference renderer does not resize the document.
+
+### Testing an institution's fonts
+
+Run a separate trial only with trusted, licensed files in a private local
+directory. No service request or DOCX field can select this directory.
+
+```sh
+python -m app.docx.layout_preflight template.docx --font-dir /private/approved-fonts
+```
+
+The trial uses the candidate directory plus bundled faces. The flat directory
+can contain up to 64 TTF, OTF or TTC files, 32 MiB per file, 128 MiB in total.
+Symbolic links, unreadable files and duplicate variants are rejected.
+Repeat with `--font-sha256` and the reported `fontTrial.sha256` to verify the
+same file names and contents. The trial checks the digest again after
+rendering. Its results stay separate from the installed profile's verdict.
+A successful trial does not install fonts, change the cache identity or
+qualify a document for approval. Keep licensed files out of version control.
+
+An optional `--preview preview.pdf` measures a separate PDF with the isolated
+PDF worker. It never opens the DOCX in office software, never generates a PDF,
+and never transfers a PDF count to a DOCX rule. Even two identical PDF counts
+cannot establish which fonts or source produced them. The supplied PDF can
+be unrelated. The source DOCX is read again to check its digest before
+returning. The command accepts local DOCX files up to 64 MiB.
+
+### Organization and standard font profiles
+
+The document analysis is shared across standards. An operator can apply
+a separate font profile for one exact organization and standard version in
+the document engine. The profile has no defaults across tenants or versions.
+It cannot rewrite a thesis, alter declared font facts or populate the shared
+analysis cache. Neither the uploaded document nor a service request supplies
+the registry, font paths or scope. Use the organization and version IDs from
+the trusted check record. No policy is activated automatically.
+
+Run the strict font trial first. Create a private JSON registry using the
+reported pack digest and the site's approved mappings. These example IDs,
+digest and families are placeholders.
+
+```json
+{
+  "version": 1,
+  "profiles": [
+    {
+      "organizationId": "org-example",
+      "standardVersionId": "thesis-v3",
+      "fontPackSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "rules": [
+        {
+          "family": "Original Serif",
+          "weight": 400,
+          "style": "normal",
+          "mode": "SUBSTITUTE",
+          "useFamily": "Approved Serif"
+        },
+        {
+          "family": "Display Arabic",
+          "weight": 400,
+          "style": "italic",
+          "mode": "SIMULATE_ITALIC"
+        },
+        {
+          "family": "List Symbols",
+          "weight": 700,
+          "style": "normal",
+          "mode": "SIMULATE_BOLD"
+        }
+      ]
+    }
+  ]
+}
+```
+
+```sh
+python -m app.docx.layout_preflight template.docx \
+  --font-dir /private/approved-fonts --font-policies /private/profiles.json \
+  --organization-id org-example --standard-version-id thesis-v3
+```
+
+The registry is limited to 256 KiB, 128 profiles and 64 rules per profile.
+Duplicate keys, duplicate scopes, duplicate source faces, wildcards, missing
+scope and mismatched digests fail closed. Exact matches take precedence.
+Substitution takes one explicit step, preserving weight and style. A private
+symbol cannot cross families. A symbol-only face needs the exact original
+code in its Microsoft Symbol map. The worker never changes code points.
+Simulation requires the same family's regular face. It applies a 12-degree
+slant or a 0.025 em stroke to ink in memory, without modifying the font.
+For synthetic ink, a control render with the same underlying faces must
+agree on page count and all paragraph start and end page and vertical
+coordinates. A difference blocks the candidate count.
+
+The `fontPolicyTrial` report records the profile and pack digests and counts
+the requested faces by resolution mode. Add `--font-names` only for local
+diagnosis to see requested and physical faces. If a font is unavailable,
+`sectionProbe` identifies blocked sections (one-based) and tests complete
+sections separately. This probe never produces a whole-document count.
+
+The independent comparison uses the installed exact profile by default.
+For a different exact pack, add its digest as `referencePackSha256` on the
+profile and pass `--reference-font-dir`. Both must be present together.
+The reference is always rendered from the same source without mappings or
+simulation. `referenceCheck` is `MATCH`, `DIFFERENT` or `INDETERMINATE`.
+Only a match can populate `confirmedPages`. Equality of totals alone is
+insufficient. A match applies only to this document and reference profile.
+It cannot certify equivalence to Word or prove that all glyphs fit a box.
+Neither `candidatePages` nor `confirmedPages` is published as a shared DOCX
+fact or an approval. `docxEvidence` stays false on the local report.
+
+## Optional line box calibration
+
+Add `--calibrate` to the local scoped policy command to request
+`calibrationTrial` alongside the unchanged strict and policy results.
+The experiment uses the selected private pack, with no system fonts.
+It never reads a PDF to place a paragraph. An independent PDF supplied
+with `--preview` stays separate. Compare positions only after rendering.
+
+Each position contains a structural node ID, a one-based section and the
+top of the paragraph in points from the physical page edge. Complete trials
+give one-based start and end pages. If any section is blocked, there is no
+total. The remaining sections use `relativePage` and `relativeEndPage` from
+the first measured paragraph of each section. Missing glyphs and simulation
+drift withhold positions. The output contains no paragraph text. The trial
+cannot confirm pages, populate the shared fact set or change a verdict.
+
+The candidate uses physical horizontal-header ascent, descent and line gap
+per em for text lines, distinguishes exact and minimum spacing, and applies
+the complex-script font to punctuation in explicitly RTL runs containing
+complex script. Manual line breaks can use distinct face heights. A tab
+alone occupies a line. At the end of a section the multiple adds space
+between lines without forcing extra trailing clearance. Contextual spacing
+applies across adjacent matching styles. Paired automatic gaps collapse
+between consecutive members of the same list at the same level.
+Empty paragraphs with explicitly hidden marks keep their locators. A table
+row may grow beyond its declared minimum. The current experimental estimates
+use 14 pt for positive automatic body gaps, and 0.25 pt vertical table insets.
+
+The second calibration profile resolves the character direction, size and
+face of empty marks independently of paragraph direction. A regular face
+in the same family may estimate blank mark metrics when a variant is absent.
+For the second profile the worker estimated clearance below an inline object from the mark descent.
+It preserves the first blank line at a leading manual break and checks
+natural width before compressing justified text onto one line. A page break
+immediately before an otherwise empty next-page section terminator shares
+its boundary. Both locators survive. Explicit final cell gaps remain inside
+cells. Tables with both horizontal edges explicitly set to `nil` on every
+cell use zero vertical border allowance. These estimates require independent
+comparison. Equal page counts cannot establish identical wraps or positions.
+
+### Third calibration profile
+
+`LINE_BOX_TRIAL_V3` and the conditional `TAB_MARKER_SPACE_V2` estimate
+extra leading below a standalone inline drawing from the mark's natural
+height times the excess over single spacing. The declared object height
+already occupies the line. Exact and minimum spacing retain the previous
+estimate. For single-spaced text with multiple font sizes, the trial
+uses each run's vertical metrics on its own wrapped lines. The separate
+section-end and manual-break handling remains in place.
+
+A single outer horizontal table border with a supported width uses its
+declared eighths of a point on the boundary row only. Direct table borders
+take precedence over the named table style. A cell override on that edge
+disables that estimate. Interior rows retain the previous allowance. In
+this approximation an explicit outside rule sits outside the content
+minimum. Complex border conflicts and style inheritance are not resolved.
+Only calibration consumes these dimensions. The estimates do not alter
+the shared evidence or determine whether a document passes.
+
+For independent comparison, keep both the position of the first matching
+text span and the highest matching span on that first baseline. A paragraph
+can begin with a smaller font than the line's tallest run. These two
+offsets answer different questions and must be reported separately.
+
+### Conditional flow around missing list markers
+
+Use `--calibrate --probe-marker-space` only with an operator-selected, pinned
+policy. This separate local sensitivity test asks how the document would
+flow **if** every unresolved marker fitted its hanging indent and the adjacent
+text line. It requires a single private-use bullet, a tab suffix and a
+positive hanging indent within the specified leading margin. Only top-level
+body list items qualify. Missing body, cell or overlay fonts block the probe.
+
+The engine keeps the label in memory, reserves the tab width without drawing
+a glyph, and checks the remaining fonts and text as usual. It neither extracts
+fonts from a PDF nor converts a private character. Compare the reserved space
+with an independent reference after rendering. Confirming that space alone
+cannot validate the font, bullet shape or simulated weight.
+
+`markerSpaceProbe` has a distinct profile. Successful probes return
+`conditionalPages`, paragraph positions and reserved widths. The probe always
+keeps `candidatePages` null, `glyphsVerified` false and `docxEvidence` false.
+A missing unrelated glyph or a simulation mismatch withholds both positions
+and totals. The normal calibration and policy reports remain separate. No
+conditional result can be published as DOCX evidence.
+
+## Regression evidence
+
+The synthetic fixtures in
+[the analyzer tests](../../services/document-engine/tests/docx/test_thesis_layout.py)
+[template tests](../../services/document-engine/tests/docx/test_template_layout.py)
+[complex layout tests](../../services/document-engine/tests/docx/test_complex_layout.py) and
+[font profile tests](../../services/document-engine/tests/docx/test_font_policy.py)
+cover both language orders, a 200-word abstract fitting one page and spanning
+two, natural wrapping, explicit breaks, stale page hints, missing fonts and
+glyphs, index switches, linked results, captions, table positions, reference
+styles, concurrent analysis and source integrity. Run the document engine
+tests and the contracts and web suites before proposing a release. No private
+templates are committed.
