@@ -238,6 +238,8 @@ class ParagraphNode:
     # Internal layout input. A paragraph mark has its own formatting, even
     # when there is no text run. Never add a character to represent it.
     mark_half_points: int | None = None
+    hidden_mark: bool = False
+    mark_family: str | None = None
     marker: EffectiveRunProperties | None = None
     default_tab_twips: int | None = None
     tab_stops: tuple[tuple[int, str], ...] = ()
@@ -265,6 +267,7 @@ class TableRowNode:
     index: int
     cells: tuple[TableCellNode, ...]
     is_header: bool
+    minimum_twips: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

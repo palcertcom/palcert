@@ -332,3 +332,184 @@ def test_missing_required_face_stays_protected_after_diagnostic(setup_case):
     assert report["fontPolicyTrial"]["candidatePages"] == 1
     assert not values(before, "referencePageCount")
     assert facts(body) == before
+
+
+def test_calibration_is_explicit_pinned_and_not_evidence(setup_case):
+    opts = setup_case(p("A", font=BASE) * 2)
+    source = opts["source"]
+    original = source.read_bytes()
+    with pytest.raises(ValueError, match="pinned"):
+        inspect_template(source, calibrate=True)
+    normal = inspect_template(**opts)
+    assert "calibrationTrial" not in normal
+    result = inspect_template(**opts, calibrate=True)
+    trial = result.pop("calibrationTrial")
+    assert result == normal and source.read_bytes() == original
+    assert trial["docxEvidence"] is False and "confirmedPages" not in trial
+    assert trial["candidatePages"] == 1
+    assert all(
+        set(r) == {"nodeId", "topPt", "section", "page", "endPage"} for r in trial["positions"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("spacing", "gap"),
+    [
+        ('w:line="240" w:lineRule="auto"', 12),
+        ('w:line="360" w:lineRule="auto"', 18),
+        ('w:line="400" w:lineRule="exact"', 20),
+        ('w:line="260" w:lineRule="exact"', 13),
+        ('w:line="320" w:lineRule="atLeast"', 16),
+        ('w:line="160" w:lineRule="atLeast"', 12),
+        ('w:after="100" w:afterAutospacing="1"', 26),
+        ('w:after="100" w:afterAutospacing="0"', 17),
+    ],
+)
+def test_calibration_single_line_box(setup_case, spacing, gap):
+    opts = setup_case(p("A", f"<w:spacing {spacing}/>", font=BASE) + p("A", font=BASE))
+    first, second = inspect_template(**opts, calibrate=True)["calibrationTrial"]["positions"]
+    assert second["topPt"] - first["topPt"] == pytest.approx(gap, abs=0.001)
+
+
+@pytest.mark.parametrize(
+    ("context", "hidden", "gap"),
+    [(False, False, 54), (True, False, 36), (True, True, 12), (False, True, 18)],
+)
+def test_blank_marks_and_adjacent_spacing_keep_every_locator(setup_case, context, hidden, gap):
+    settings = '<w:spacing w:after="120"/>' + ("<w:contextualSpacing/>" if context else "")
+    mark = fonts(BASE) + ("<w:vanish/>" if hidden else "")
+    blank = f"<w:p><w:pPr>{settings}<w:rPr>{mark}</w:rPr></w:pPr></w:p>"
+    opts = setup_case(p("A", settings, font=BASE) + blank * 2 + p("A", font=BASE))
+    positions = inspect_template(**opts, calibrate=True)["calibrationTrial"]["positions"]
+    assert len({v["nodeId"] for v in positions}) == 4
+    assert positions[-1]["topPt"] - positions[0]["topPt"] == pytest.approx(gap, abs=0.001)
+
+
+def test_calibration_only_complete_sections_have_relative_positions(setup_case):
+    opts = setup_case(
+        p("A", section_properties(), font=BASE)
+        + p("X", section_properties(), font="Missing")
+        + p("A", font=BASE)
+    )
+    trial = inspect_template(**opts, calibrate=True)["calibrationTrial"]
+    assert trial["candidatePages"] is None and trial["sectionProbe"]["blockedSections"] == [2]
+    assert [r["section"] for r in trial["positions"]] == [1, 3]
+    for r in trial["positions"]:
+        assert r["relativePage"] == r["relativeEndPage"] == 1
+        assert "page" not in r and "endPage" not in r
+
+
+def test_calibration_simulation_drift_discards_positions(setup_case, monkeypatch):
+    opts = setup_case(paragraph("A", run_properties=fonts(BASE) + "<w:b/>"), BOLD)
+    original = fp._render
+
+    def drift(data, *args):
+        if data.get("calibrate") and any(s.get("effect") for s in render_spans(data)):
+            return Layout("REFERENCE_V1", 1, {}, {}, "other")
+        return original(data, *args)
+
+    monkeypatch.setattr(fp, "_render", drift)
+    trial = inspect_template(**opts, calibrate=True)["calibrationTrial"]
+    assert trial["reason"] == "LAYOUT_SIMULATION_GEOMETRY_CHANGED"
+    assert trial["positions"] == [] and trial["candidatePages"] is None
+
+
+def test_calibration_minimum_row_height(setup_case):
+    body = p("A", font=BASE)
+    grid = table(merged=cell(5000, 2, body), lower=cell(1667, body=body) + cell(3333, body=body))
+    grid = grid.replace("<w:tr>", '<w:tr><w:trPr><w:trHeight w:val="800"/></w:trPr>', 1)
+    trial = inspect_template(**setup_case(grid), calibrate=True)["calibrationTrial"]
+    one, two, three = trial["positions"]
+    assert two["topPt"] == three["topPt"]
+    assert two["topPt"] - one["topPt"] == pytest.approx(40, abs=0.001)
+
+
+def test_calibration_rtl_punctuation_preserves_original_model(tmp_path):
+    from app.docx.calibration import trial_model
+    from app.docx.document import read_document
+    from app.docx.limits import AnalyzerLimits
+    from app.docx.package import DocxPackage
+    from app.docx.warnings import WarningCollector
+
+    text = "عنوان: ABC"
+    rpr = '<w:rFonts w:ascii="Latin" w:hAnsi="Latin" w:cs="Arabic"/><w:rtl/><w:sz w:val="90"/><w:szCs w:val="30"/>'
+    body = paragraph(text[:6], run_properties=rpr) + paragraph(text[7:], run_properties=rpr)
+    path = tmp_path / "trial.docx"
+    path.write_bytes(DocxBuilder(body=body + section_properties()).build())
+    limits = AnalyzerLimits.default()
+    warnings = WarningCollector(limits)
+    with path.open("rb") as stream:
+        package = DocxPackage.open(stream, limits, warnings)
+        try:
+            source = read_document(package, limits, warnings).model
+        finally:
+            package.close()
+    candidate = trial_model(source)
+    assert [p.visible_text for p in candidate.paragraphs] == [
+        p.visible_text for p in source.paragraphs
+    ]
+    assert source.paragraphs[0].runs[0].segments[-1].font_size_points == 45
+    end = candidate.paragraphs[0].runs[0].segments[-1]
+    assert end.font_size_points == 15 and end.font_family == "Arabic"
+    assert source.paragraphs[1] == candidate.paragraphs[1]
+
+
+def test_calibration_respects_strict_spacing_bounds(setup_case):
+    opts = setup_case(p("A", '<w:spacing w:line="200" w:lineRule="exact"/>', font=BASE))
+    trial = inspect_template(**opts, calibrate=True)["calibrationTrial"]
+    assert trial["reason"] == "LAYOUT_SPACING_UNSUPPORTED" and trial["positions"] == []
+
+
+def test_calibration_requires_external_metrics_for_text(setup_case):
+    opts = setup_case(p("A", font=FONT))
+    report = inspect_template(**opts, calibrate=True)
+    assert report["fontPolicyTrial"]["candidatePages"] == 1
+    trial = report["calibrationTrial"]
+    assert trial["reason"] == "LAYOUT_METRICS_UNAVAILABLE" and trial["positions"] == []
+
+
+def test_calibration_manual_break_uses_each_lines_own_size(setup_case):
+    first = fonts(BASE).replace('"24"', '"40"')
+    body = f"<w:p><w:r><w:rPr>{first}</w:rPr><w:t>A</w:t><w:br/></w:r><w:r><w:rPr>{fonts(BASE)}</w:rPr><w:t>A</w:t></w:r></w:p>"
+    opts = setup_case(body + p("A", font=BASE))
+    one, two = inspect_template(**opts, calibrate=True)["calibrationTrial"]["positions"]
+    assert two["topPt"] - one["topPt"] == pytest.approx(32, abs=0.001)
+
+
+def test_calibration_tab_only_consumes_a_line(setup_case):
+    from tests.docx.builder import settings_part
+
+    body = f"<w:p><w:r><w:rPr>{fonts(BASE)}</w:rPr><w:tab/></w:r></w:p>" + p("A", font=BASE)
+    opts = setup_case(body)
+    opts["source"].write_bytes(
+        DocxBuilder(
+            body=body + section_properties(),
+            settings=settings_part('<w:defaultTabStop w:val="720"/>'),
+        ).build()
+    )
+    one, two = inspect_template(**opts, calibrate=True)["calibrationTrial"]["positions"]
+    assert two["topPt"] - one["topPt"] == pytest.approx(12, abs=0.001)
+
+
+@pytest.mark.parametrize(("same_list", "gap"), [(True, 12), (False, 26)])
+def test_only_consecutive_members_of_same_list_share_automatic_gap(setup_case, same_list, gap):
+    from tests.docx.builder import W
+
+    num = (
+        f'<w:numbering xmlns:w="{W}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0">'
+        '<w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="A"/><w:suff w:val="space"/>'
+        '<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr>'
+        f"<w:rPr>{fonts(BASE)}</w:rPr></w:lvl></w:abstractNum>"
+        '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>'
+        '<w:num w:numId="2"><w:abstractNumId w:val="0"/></w:num></w:numbering>'
+    )
+
+    def member(i):
+        prop = f'<w:numPr><w:ilvl w:val="0"/><w:numId w:val="{i}"/></w:numPr><w:spacing w:before="100" w:after="100" w:afterAutospacing="1" w:beforeAutospacing="1"/>'
+        return p("A", prop, font=BASE)
+
+    body = member(1) + member(1 if same_list else 2)
+    opts = setup_case(body)
+    opts["source"].write_bytes(DocxBuilder(body=body + section_properties(), numbering=num).build())
+    one, two = inspect_template(**opts, calibrate=True)["calibrationTrial"]["positions"]
+    assert two["topPt"] - one["topPt"] == pytest.approx(gap, abs=0.001)

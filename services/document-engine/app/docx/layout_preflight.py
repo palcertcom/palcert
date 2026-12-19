@@ -165,7 +165,10 @@ def inspect_template(
     reference_font_dir: Path | None = None,
     organization_id: str | None = None,
     standard_version_id: str | None = None,
+    calibrate: bool = False,
 ) -> dict[str, Any]:
+    if calibrate and not font_policies:
+        raise ValueError("Calibration requires a pinned policy")
     if reference_font_dir is not None and not font_policies:
         raise ValueError("A reference pack requires a pinned policy")
     scope = (font_policies, organization_id, standard_version_id)
@@ -217,6 +220,17 @@ def inspect_template(
             result["fontPolicyTrial"] = policy_trial(
                 model, warnings, font_dir.resolve(), policy, trial, reference, names=names
             )
+            if calibrate:
+                result["calibrationTrial"] = policy_trial(
+                    model,
+                    warnings,
+                    font_dir.resolve(),
+                    policy,
+                    trial,
+                    reference,
+                    names=False,
+                    calibrate=True,
+                )
             if reference_font_dir is not None and policy.reference_pack != font_pack_digest(
                 reference_font_dir
             ):
@@ -261,6 +275,11 @@ def main() -> None:
     parser.add_argument("--organization-id", help="Exact organization scope")
     parser.add_argument("--standard-version-id", help="Exact standard version scope")
     parser.add_argument("--reference-font-dir", type=Path, help="Pinned exact faces for comparison")
+    parser.add_argument(
+        "--calibrate",
+        action="store_true",
+        help="Report experimental paragraph positions separately from evidence",
+    )
     args = parser.parse_args()
     print(
         json.dumps(
@@ -268,6 +287,7 @@ def main() -> None:
                 args.source,
                 args.preview,
                 names=args.font_names,
+                calibrate=args.calibrate,
                 font_dir=args.font_dir,
                 expected_font_digest=args.font_sha256,
                 font_policies=args.font_policies,

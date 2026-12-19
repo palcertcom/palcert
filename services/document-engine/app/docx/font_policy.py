@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from app.docx import calibration
 from app.docx.layout_worker import available_variants, reference_fonts, render_spans
 from app.docx.model import ParagraphNode, StructuralModel
 from app.docx.reference_layout import Layout, _render, prepare_layout
@@ -210,6 +211,7 @@ def policy_trial(
     reference: Layout,
     *,
     names: bool,
+    calibrate: bool = False,
 ) -> dict[str, Any]:
     """Render a separate payload. Measurements cannot enter cached document facts."""
     installed = available_variants(reference_fonts(folder))
@@ -217,6 +219,7 @@ def policy_trial(
     raw: Layout | None = None
     control: Layout | None = None
     probe: dict[str, Any] = {}
+    positions: list[dict[str, Any]] = []
 
     def render(data: dict[str, Any], nodes: list[ParagraphNode]) -> Layout:
         for face in data["faces"]:
@@ -236,7 +239,7 @@ def policy_trial(
                 partial = run(subset, selected)
                 probe["reason"] = partial.reason
             return Layout("LAYOUT_FONT_UNAVAILABLE")
-        if all(rule.mode == "EXACT" for rule in plan.values()):
+        if not calibrate and all(rule.mode == "EXACT" for rule in plan.values()):
             return strict
         return run(data, nodes)
 
@@ -257,6 +260,8 @@ def policy_trial(
             if base:
                 faces[base, face["size"]] = {**_face(base), "size": face["size"]}
         data["faces"] = list(faces.values())
+        if calibrate:
+            calibration.annotate(data, nodes, model)
         if effects:
             control = _render(data, nodes, folder)
             if not control.pages:
@@ -268,9 +273,13 @@ def policy_trial(
             return raw
         if control and not _same_geometry(control, raw):
             return Layout("LAYOUT_SIMULATION_GEOMETRY_CHANGED")
+        if calibrate:
+            positions.extend(calibration.geometry(nodes, raw, partial=bool(probe)))
         return raw
 
-    measured = prepare_layout(model, warnings, render)
+    measured = prepare_layout(
+        calibration.trial_model(model) if calibrate else model, warnings, render
+    )
     counts = Counter(r.mode for r in plan.values())
     report: dict[str, Any] = {
         "organizationId": policy.organization,
@@ -288,6 +297,9 @@ def policy_trial(
     if probe:
         probe["simulationGeometryMatches"] = report.pop("simulationGeometryMatches")
         report["sectionProbe"] = probe
+    if calibrate:
+        report.update({"positions": positions, "profile": "LINE_BOX_TRIAL_V1"})
+        return report
     report["referencePackSha256"] = policy.reference_pack
     report["referenceCheck"] = (
         "INDETERMINATE"

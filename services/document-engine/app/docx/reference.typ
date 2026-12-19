@@ -4,6 +4,7 @@
   // Synthetic ink exists only in the scoped in-memory trial. The physical
   // family, weight, style and glyph coverage were checked independently.
   let effect = s.at("effect", default: none)
+  set text(top-edge: s.up * 1pt, bottom-edge: -s.down * 1pt) if "up" in s
   let ink = text(font: s.font, weight: s.weight, style: s.style,
     fallback: false, size: s.size * 1pt,
     stroke: if effect == "BOLD" { 0.025em + black } else { none }, value)
@@ -71,14 +72,15 @@
 }
 #let paragraph(p) = {
   set text(dir: if p.rtl {rtl} else {ltr}, size: p.size * 1pt, hyphenate: false)
-  set par(leading: p.leading * 1pt, spacing: 0pt,
+  set text(top-edge: p.up * 1pt, bottom-edge: -p.down * 1pt) if "up" in p
+  set par(leading: if "up" in p {p.at("interline", default: 0) * 1pt} else {p.leading * 1pt}, spacing: 0pt,
     justify: p.align == "both", first-line-indent: (amount: p.first * 1pt, all: true),
     hanging-indent: p.hanging * 1pt)
   set align(if p.align == "center" {center} else if p.align == "right" {right}
     else if p.align == "left" {left} else {start})
   block(width: 100%, above: p.before * 1pt, below: p.after * 1pt,
     height: if p.fixedHeight > 0 {p.fixedHeight * 1pt} else {auto},
-    sticky: p.sticky, breakable: not p.keep,
+    sticky: p.sticky, breakable: not p.keep and ("calibrate" not in doc or p.fixedHeight == 0),
     inset: (left: p.left * 1pt, right: p.right * 1pt), {
     if "overlays" in p {
       for o in p.overlays {
@@ -100,7 +102,10 @@
              left: section.left * 1pt, right: section.right * 1pt))
   for p in section.items {
     if p.newpage { pagebreak() }
-    if "separator" in p {
+    if "hiddenMark" in p {
+      mark(p.id, "start")
+      mark(p.id, "end")
+    } else if "separator" in p {
       if "reserve" in p {
         block(height: p.reserve*1pt, above: 0pt, below: 0pt,
           breakable: false, mark(p.id, "start"))
@@ -112,9 +117,13 @@
       set text(dir: if p.rtl {rtl} else {ltr})
       block(width: 100%, above: 0pt, below: 0pt,
         inset: (left: p.x * 1pt, right: p.tail * 1pt),
-        table(columns: p.widths.map(w => w * 1pt), inset: 3pt, stroke: 0.5pt,
+        table(columns: p.widths.map(w => w * 1pt), inset: if "calibrate" in doc {(x: 3pt, y: 0.25pt)} else {3pt}, stroke: 0.5pt,
         ..p.cells.map(cell => table.cell(colspan: cell.span, {
-          for para in cell.items { paragraph(para) }
+          let body = { for para in cell.items { paragraph(para) } }
+          if "minimum" in cell {
+            grid(columns: (1fr, 0pt), body,
+              box(width: 0pt, height: calc.max(0pt, cell.minimum * 1pt - 0.5pt)))
+          } else { body }
         }))))
     } else {
       paragraph(p)

@@ -294,6 +294,38 @@ It cannot certify equivalence to Word or prove that all glyphs fit a box.
 Neither `candidatePages` nor `confirmedPages` is published as a shared DOCX
 fact or an approval. `docxEvidence` stays false on the local report.
 
+## Optional line box calibration
+
+Add `--calibrate` to the local scoped policy command to request
+`calibrationTrial` alongside the unchanged strict and policy results.
+The experiment uses the selected private pack, with no system fonts.
+It never reads a PDF to place a paragraph. An independent PDF supplied
+with `--preview` stays separate. Compare positions only after rendering.
+
+Each position contains a structural node ID, a one-based section and the
+top of the paragraph in points from the physical page edge. Complete trials
+give one-based start and end pages. If any section is blocked, there is no
+total. The remaining sections use `relativePage` and `relativeEndPage` from
+the first measured paragraph of each section. Missing glyphs and simulation
+drift withhold positions. The output contains no paragraph text. The trial
+cannot confirm pages, populate the shared fact set or change a verdict.
+
+The candidate uses physical horizontal-header ascent, descent and line gap
+per em for text lines, distinguishes exact and minimum spacing, and applies
+the complex-script font to punctuation in explicitly RTL runs containing
+complex script. Manual line breaks can use distinct face heights. A tab
+alone occupies a line. At the end of a section the multiple adds space
+between lines without forcing extra trailing clearance. Contextual spacing
+applies across adjacent matching styles. Paired automatic gaps collapse
+between consecutive members of the same list at the same level.
+Empty paragraphs with explicitly hidden marks keep their locators. A table
+row may grow beyond its declared minimum. The current experimental estimates
+use 14 pt for positive automatic body gaps, 0.25 pt vertical table insets
+and regular face metrics for blank marks with known families.
+Other blank marks, previews and overlays retain reference estimates.
+These assumptions require comparison with independent documents. A matching
+page total alone cannot establish position accuracy or identical line wraps.
+
 ## Regression evidence
 
 The synthetic fixtures in

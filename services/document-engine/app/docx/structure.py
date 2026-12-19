@@ -816,6 +816,7 @@ def walk_paragraph(
             RenderedReferenceParagraph(locator=locator, text=text, revision=revision)
         )
 
+    mark_family = None
     mark_size = None
     if not text:
         mark = parse_run_properties(
@@ -823,7 +824,18 @@ def walk_paragraph(
         )
         bidi = effective.on_off.get("bidi")
         if not mark.style_id:
-            for source in (mark, *(layer.run for layer in reversed(layers))):
+            sources = (mark, *(layer.run for layer in reversed(layers)))
+            slot = "cs" if bidi and bidi.value else "ascii"
+            for source in sources:
+                token = source.fonts.theme_for(slot)
+                if token:
+                    # Trial-only mark resolution may not change evidence diagnostics.
+                    mark_family = context.theme.resolve(token, WarningCollector(context.limits))
+                    break
+                mark_family = source.fonts.face_for(slot)
+                if mark_family:
+                    break
+            for source in sources:
                 mark_size = (
                     source.complex_size_half_points
                     if bidi and bidi.value
@@ -871,6 +883,8 @@ def walk_paragraph(
         text=text,
         in_toc=walk.toc_in_paragraph,
         mark_half_points=mark_size,
+        mark_family=mark_family,
+        hidden_mark=direct.mark_run.toggles.get("vanish", False),
         marker=marker,
         default_tab_twips=context.settings.default_tab_twips,
         tab_stops=tuple(sorted(stops.items())),
@@ -1180,7 +1194,14 @@ def _walk_row(
         context.cell_condition = previous
 
     walk.path.pop()
-    return TableRowNode(locator=locator, index=index, cells=tuple(cells), is_header=is_header)
+    minimum = None
+    if properties is not None:
+        height = properties.find(namespaces.qn("w:trHeight"))
+        if height is not None and height.get(namespaces.qn("w:hRule")) in (None, "atLeast"):
+            minimum = parse_int(height.get(namespaces.qn("w:val")))
+    return TableRowNode(
+        locator=locator, index=index, cells=tuple(cells), is_header=is_header, minimum_twips=minimum
+    )
 
 
 def _walk_cell(

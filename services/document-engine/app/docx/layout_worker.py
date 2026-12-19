@@ -167,6 +167,80 @@ def _reflow(payload: dict[str, Any], marks: list[dict[str, Any]]) -> bool | None
     return changed
 
 
+def _line_boxes(payload: dict[str, Any], external: dict[tuple[str, int, str], Any]) -> bool:
+    """Read physical vertical metrics only in the isolated trial worker."""
+    from fontTools.ttLib import TTFont
+
+    cache: dict[tuple[str, int, str], tuple[float, float]] = {}
+
+    def dimensions(key: tuple[str, int, str]) -> tuple[float, float]:
+        if key not in cache:
+            face = external[key]
+            with TTFont(face.path, fontNumber=face.index, lazy=True) as font:
+                h = font["hhea"]
+                em = font["head"].unitsPerEm
+                cache[key] = ((h.ascent + h.lineGap) / em, -h.descent / em)
+        return cache[key]
+
+    def apply(row: dict[str, Any], last: bool) -> bool:
+        if "spans" not in row or row["boxWidth"] or "hiddenMark" in row:
+            return True
+        metrics = []
+        per_span = None in row["spans"] and row.get("lineMode", "AUTO") == "AUTO" and not last
+        for span in [row["label"], *row["spans"]]:
+            if span and "previewWidth" in span:
+                return True
+            if not span or "value" not in span:
+                continue
+            key = (span["font"].casefold(), span["weight"], span["style"])
+            if key not in external:
+                return False
+            up, down = dimensions(key)
+            metrics.append((up * span["size"], down * span["size"]))
+            if per_span:
+                # Manual breaks may separate a large heading from a smaller subtitle.
+                span["up"] = up * span["size"]
+                span["down"] = ((up + down) * row["lineValue"] - up) * span["size"]
+        if not metrics:
+            # Unknown paragraph marks retain the reference box, never a system font.
+            key = (row.get("markFamily", "").casefold(), 400, "normal")
+            if not row["fixedHeight"] or key not in external:
+                return True
+            up, down = dimensions(key)
+            metrics.append((up * row["size"], down * row["size"]))
+        ascent = max(a for a, _ in metrics)
+        natural = ascent + max(b for _, b in metrics)
+        value = row["lineValue"]
+        mode = row.get("lineMode", "AUTO")
+        height = (
+            value
+            if mode == "EXACT"
+            else max(natural, value)
+            if mode == "AT_LEAST"
+            else natural * value
+        )
+        if not 0 < ascent <= natural <= 500 or not 0 < height <= 500:
+            return False
+        if row["fixedHeight"]:
+            row["fixedHeight"] = height
+        else:
+            # Interline space is not a mandatory trailing line at a section boundary.
+            if last and mode == "AUTO" and height > natural:
+                row["interline"] = height - natural
+                height = natural
+            row["up"] = min(ascent, height)
+            row["down"] = height - row["up"]
+        return True
+
+    for section in payload["sections"]:
+        for item in section["items"]:
+            rows = [p for c in item["cells"] for p in c["items"]] if "cells" in item else [item]
+            for row in rows:
+                if not apply(row, row is section["items"][-1]):
+                    return False
+    return True
+
+
 def layout(data: str, trial: Path | None = None) -> dict[str, Any]:
     import typst
 
@@ -179,6 +253,10 @@ def layout(data: str, trial: Path | None = None) -> dict[str, Any]:
     if any((s["font"].casefold(), s["weight"], s["style"]) not in variants for s in faces):
         return {"reason": "LAYOUT_FONT_UNAVAILABLE"}
     external = {(f.family.casefold(), f.weight, f.style): f for f in fonts.fonts() if f.path}
+    if payload.get("calibrate") and (
+        not trial or not external or not _line_boxes(payload, external)
+    ):
+        return {"reason": "LAYOUT_METRICS_UNAVAILABLE"}
     if external:
         if not _external_glyphs(payload, external):
             return {"reason": "LAYOUT_GLYPH_MISSING"}
