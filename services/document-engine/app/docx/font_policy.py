@@ -39,6 +39,27 @@ class FontPolicy:
     digest: str
     reference_pack: str | None
 
+    def require_approved_rules(self) -> None:
+        """Only operator-scoped subsets of the phase 3 calibration exceptions."""
+        allowed = {
+            Resolution(("times", w, "normal"), "SUBSTITUTE", ("times new roman", w, "normal"))
+            for w in (400, 700)
+        }
+        allowed.update(
+            {
+                Resolution(
+                    ("wingdings", 700, "normal"), "REGULAR_BULLET", ("wingdings", 400, "normal")
+                ),
+                Resolution(
+                    ("simplified arabic", 400, "italic"),
+                    "SIMULATE_ITALIC",
+                    ("simplified arabic", 400, "normal"),
+                ),
+            }
+        )
+        if not set(self.rules) <= allowed:
+            raise ValueError("Unsupported phase 3 calibration rule")
+
     def resolve(self, face: Face, installed: set[Face]) -> Resolution:
         if face in installed:
             return Resolution(face, "EXACT", face)
@@ -233,6 +254,7 @@ def policy_trial(
     control: Layout | None = None
     probe: dict[str, Any] = {}
     positions: list[dict[str, Any]] = []
+    regular_markers: list[str] = []
 
     def render(data: dict[str, Any], nodes: list[ParagraphNode]) -> Layout:
         for face in data["faces"]:
@@ -242,20 +264,22 @@ def policy_trial(
         # Never relax the physical face for body text, a cell or an overlay.
         # If the requested face is shared with any other use, block the face.
         permitted = {
-            id(row["label"])
+            id(row["label"]): nodes[row["id"]].locator.node_id
             for section in data["sections"]
             for row in section["items"]
             if calibrate
             and row.get("label")
             and (numbering := nodes[row["id"]].numbering) is not None
             and numbering.number_format == "bullet"
-            and len(row["label"]["value"]) == 1
-            and unicodedata.category(row["label"]["value"]) == "Co"
+            and row["label"]["value"] == "\uf0d8"
         }
         for span in spans:
             key = _key(span)
-            if plan[key].mode == "REGULAR_BULLET" and id(span) not in permitted:
-                plan[key] = Resolution(key, "UNAVAILABLE", None)
+            if plan[key].mode == "REGULAR_BULLET":
+                if id(span) not in permitted:
+                    plan[key] = Resolution(key, "UNAVAILABLE", None)
+                else:
+                    regular_markers.append(permitted[id(span)])
             # Private-use codes have no portable meaning across font families.
             if plan[key].mode == "SUBSTITUTE" and any(
                 unicodedata.category(c) == "Co" for c in span["value"]
@@ -347,7 +371,13 @@ def policy_trial(
         probe["simulationGeometryMatches"] = report.pop("simulationGeometryMatches")
         report["sectionProbe"] = probe
     if calibrate:
-        report.update({"positions": positions, "profile": "LINE_BOX_TRIAL_V4"})
+        report.update(
+            {
+                "positions": positions,
+                "profile": "LINE_BOX_TRIAL_V4",
+                "regularMarkers": regular_markers,
+            }
+        )
         return report
     report["referencePackSha256"] = policy.reference_pack
     report["referenceCheck"] = (

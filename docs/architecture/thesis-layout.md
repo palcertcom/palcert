@@ -370,13 +370,71 @@ or overlays, and a hanging amount within the indent.
 For comparison with a reference that renders a bold request as regular
 symbol ink, an operator can replace `SIMULATE_BOLD` in the list-symbol
 example with `REGULAR_BULLET` in a separate pinned trial. The new rule
-applies only during calibration to a top-level private-use bullet. It
+applies only during calibration to a top-level U+F0D8 bullet. It
 requires the identical family and code point, a normal style, the 700
 request and an available 400 face. An exact face still wins. If any
 other span uses the requested face the exception is unavailable. No
 stroke is added. This comparison cannot confirm pages or change ordinary
 font requirements. Inspect ink and both coordinates independently because
 matching vertical measurements can conceal a horizontal displacement.
+
+### Approved phase 3 calibration
+
+Use `--approved-calibration` for local reference comparisons. The broader
+`--calibrate` experiments above remain diagnostic. Each approved registry
+profile can include any subset of these rules and no others.
+
+| Family            | Requested face    | Rule            | Physical face                        |
+| ----------------- | ----------------- | --------------- | ------------------------------------ |
+| Times             | 400 or 700 normal | SUBSTITUTE      | Times New Roman with the same weight |
+| Simplified Arabic | 400 italic        | SIMULATE_ITALIC | Same family, 400 normal              |
+| Wingdings         | 700 normal        | REGULAR_BULLET  | Same family, 400 normal, only U+F0D8 |
+
+Exact matches win. The approved mode rejects reserved marker space.
+Keep the original DOCX font requirements and ordinary page evidence
+independent. Repeat the comparison for every change of engine revision,
+institution, standard version, profile, font pack or document pair.
+
+Run the command first without `--review` to collect digests and node IDs.
+Supply a local review JSON file for the second step. The operator must
+confirm that the reference was exported in Word from the same saved DOCX.
+A matching page count alone cannot establish that relationship.
+
+```sh
+python -m app.docx.layout_preflight thesis.docx --preview thesis.pdf \
+  --font-dir /private/fonts --font-policies /private/profiles.json \
+  --organization-id ORG --standard-version-id VERSION \
+  --approved-calibration --review /private/observations.json
+```
+
+The [review model](../../services/document-engine/app/docx/calibration_review.py)
+defines the input. A [synthetic example](../../services/document-engine/tests/docx/test_calibration_review.py)
+exercises the inclusive limits. Keep inputs and outputs local. Record the
+two file digests, profile and pack digests, and check the following per pair.
+
+- Record each point once by node ID and one-based physical reference page.
+  Include chapter, abstract and index starts. Include at least one checkpoint
+  on every page. Omit the height on page-only landmarks.
+- Use 50 or more independent text measurements spanning the beginning,
+  middle and end. Use the highest matched span on the first baseline.
+  The nearest-rank 95th percentile of absolute differences must stay within
+  one point and the maximum within two points.
+- Key markers by paragraph ID. Include every regular bullet listed by the
+  trial. Each axis must be within half a point and the absolute ink area
+  change within five percent. Reject overlap.
+- Key boxes by the reported table and image IDs. Supply all four measured
+  edge differences in points. Each absolute difference must be at most one.
+- Confirm all critical starts, objects and content visually. Leave the
+  corresponding flag false when uncertain, when text is clipped, or when
+  anything is missing or overlaps. These flags are operator observations.
+  The command does not derive them from a PDF page count.
+
+The command runs the preflight twice, verifies source integrity and compares
+both outputs. Incomplete or conflicting observations require review. Invalid
+inputs stop the command. Neither status certifies a thesis or changes the
+result of a production check. Keep the four development examples separate
+from the eight independent validation examples across Arabic and English
+master's and doctoral work.
 
 ### Conditional flow around missing list markers
 

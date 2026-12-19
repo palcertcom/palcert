@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from app.docx.analyzer import verify_source_integrity
+from app.docx.calibration_review import Review, assess
 from app.docx.document import read_document
 from app.docx.font_policy import policy_trial, select_policy
 from app.docx.layout_worker import available_variants, reference_fonts
@@ -166,8 +167,13 @@ def inspect_template(
     organization_id: str | None = None,
     standard_version_id: str | None = None,
     calibrate: bool = False,
+    approved_calibration: bool = False,
     probe_marker_space: bool = False,
 ) -> dict[str, Any]:
+    if approved_calibration:
+        if probe_marker_space:
+            raise ValueError("Approved calibration cannot reserve missing markers")
+        calibrate = True
     if probe_marker_space and not calibrate:
         raise ValueError("Marker spacing requires calibration")
     if calibrate and not font_policies:
@@ -210,6 +216,8 @@ def inspect_template(
         inventory = _fonts(model, names, font_dir)
         trial = measure_layout(model, warnings, trial_fonts=font_dir.resolve())
         if policy:
+            if approved_calibration:
+                policy.require_approved_rules()
             reference = layout
             if reference_font_dir is not None:
                 if policy.reference_pack != font_pack_digest(reference_font_dir):
@@ -233,6 +241,14 @@ def inspect_template(
                     reference,
                     names=False,
                     calibrate=True,
+                )
+            if approved_calibration:
+                result["calibrationTrial"].update(
+                    policyScope="PHASE3_V1",
+                    objects={
+                        **{t.locator.node_id: "table" for t in model.tables},
+                        **{d.locator.node_id: "image" for d in model.drawings if d.relationship_id},
+                    },
                 )
             if probe_marker_space:
                 result["markerSpaceProbe"] = policy_trial(
@@ -279,6 +295,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("--preview", type=Path, help="Separate PDF, never proof of DOCX pagination")
+    parser.add_argument(
+        "--review", type=Path, help="Check independent observations against two approved runs"
+    )
     parser.add_argument("--font-names", action="store_true", help="Include up to 64 missing faces")
     parser.add_argument(
         "--font-dir", type=Path, help="Local trusted candidate fonts for a separate trial"
@@ -296,29 +315,40 @@ def main() -> None:
         help="Report experimental paragraph positions separately from evidence",
     )
     parser.add_argument(
+        "--approved-calibration",
+        action="store_true",
+        help="Calibrate using only approved phase 3 font rules in the pinned profile",
+    )
+    parser.add_argument(
         "--probe-marker-space",
         action="store_true",
         help="Test flow conditional on private bullet fit without rendering the missing glyph",
     )
     args = parser.parse_args()
-    print(
-        json.dumps(
-            inspect_template(
-                args.source,
-                args.preview,
-                names=args.font_names,
-                calibrate=args.calibrate,
-                probe_marker_space=args.probe_marker_space,
-                font_dir=args.font_dir,
-                expected_font_digest=args.font_sha256,
-                font_policies=args.font_policies,
-                reference_font_dir=args.reference_font_dir,
-                organization_id=args.organization_id,
-                standard_version_id=args.standard_version_id,
-            ),
-            sort_keys=True,
+    if args.review and not (args.approved_calibration and args.preview):
+        parser.error("--review requires --approved-calibration and --preview")
+
+    def run() -> dict[str, Any]:
+        return inspect_template(
+            args.source,
+            args.preview,
+            names=args.font_names,
+            calibrate=args.calibrate,
+            approved_calibration=args.approved_calibration,
+            probe_marker_space=args.probe_marker_space,
+            font_dir=args.font_dir,
+            expected_font_digest=args.font_sha256,
+            font_policies=args.font_policies,
+            reference_font_dir=args.reference_font_dir,
+            organization_id=args.organization_id,
+            standard_version_id=args.standard_version_id,
         )
-    )
+
+    result = run()
+    if args.review:
+        review = Review.model_validate_json(_read(args.review, 4 * 1024 * 1024))
+        result["calibrationReview"] = assess(result, run(), review)
+    print(json.dumps(result, sort_keys=True))
 
 
 if __name__ == "__main__":

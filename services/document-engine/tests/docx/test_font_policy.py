@@ -889,7 +889,9 @@ def test_regular_bullet_rejects_other_requests(options):
         select(registry(profile(dict(BOLD, mode="REGULAR_BULLET", **options))))
 
 
-@pytest.mark.parametrize("case", ["supported", "ordinary", "missing", "shared", "other"])
+@pytest.mark.parametrize(
+    "case", ["supported", "ordinary", "missing", "shared", "other", "unapproved"]
+)
 def test_regular_bullet_requires_private_label_only(setup_case, monkeypatch, case):
     from fontTools.ttLib import TTFont
 
@@ -902,7 +904,7 @@ def test_regular_bullet_requires_private_label_only(setup_case, monkeypatch, cas
         .mode
         == "EXACT"
     )
-    symbol = "A" if case == "ordinary" else "\uf0d9" if case == "missing" else "\uf0d8"
+    symbol = "A" if case == "ordinary" else "\uf0d9" if case == "unapproved" else "\uf0d8"
     props = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>'
     body = p("A", props, font=BASE)
     if case == "shared":
@@ -912,7 +914,9 @@ def test_regular_bullet_requires_private_label_only(setup_case, monkeypatch, cas
     with TTFont(font) as f:
         for cmap in f["cmap"].tables:
             if cmap.isUnicode():
-                cmap.cmap[0xF0D8] = "A"
+                if case != "missing":
+                    cmap.cmap[0xF0D8] = "A"
+                cmap.cmap[0xF0D9] = "A"
         f.save(font)
     pin = font_pack_digest(opts["font_dir"])
     opts["font_policies"].write_bytes(registry(profile(rule, pin=pin)))
@@ -949,3 +953,35 @@ def test_regular_bullet_requires_private_label_only(setup_case, monkeypatch, cas
         assert trial["reason"] == (
             "LAYOUT_GLYPH_MISSING" if case == "missing" else "LAYOUT_FONT_UNAVAILABLE"
         )
+
+
+def test_approved_exceptions_are_optional_and_scoped(setup_case):
+    times = dict(SUB, family="Times", useFamily="Times New Roman")
+    bullet = dict(BOLD, family="Wingdings", mode="REGULAR_BULLET")
+    italic = dict(ITALIC, family="Simplified Arabic")
+    select(
+        registry(profile(times, dict(times, weight=700), bullet, italic))
+    ).require_approved_rules()
+    opts = setup_case(p("A", font=BASE), times)
+    result = inspect_template(**opts, approved_calibration=True)
+    assert result["calibrationTrial"]["policyScope"] == "PHASE3_V1"
+    assert result["calibrationTrial"]["docxEvidence"] is False
+    assert "policyScope" not in inspect_template(**opts, calibrate=True)["calibrationTrial"]
+    with pytest.raises(ValueError, match="reserve"):
+        inspect_template(**opts, approved_calibration=True, probe_marker_space=True)
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        dict(SUB, family="Times", useFamily="Another"),
+        dict(SUB, family="Times", style="italic", useFamily="Times New Roman"),
+        dict(BOLD, family="Wingdings"),
+        dict(BOLD, family="Wingdings 2", mode="REGULAR_BULLET"),
+        ITALIC,
+        SUB,
+    ],
+)
+def test_approved_profile_rejects_even_unused_exceptions(setup_case, rule):
+    with pytest.raises(ValueError, match="Unsupported phase 3"):
+        inspect_template(**setup_case(p("A", font=BASE), rule), approved_calibration=True)
