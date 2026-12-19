@@ -14,6 +14,7 @@ from app.docx.document import read_document
 from app.docx.layout_worker import available_variants, reference_fonts
 from app.docx.limits import AnalyzerLimits
 from app.docx.model import StructuralModel
+from app.docx.nodes import Story
 from app.docx.package import DocxPackage
 from app.docx.reference_layout import layout_features, measure_layout, variant
 from app.docx.warnings import WarningCollector
@@ -21,8 +22,15 @@ from app.pdf.isolation import run_isolated
 from app.pdf.limits import PdfLimits
 
 
-def _fonts(model: StructuralModel, names: bool) -> dict[str, Any]:
-    installed = available_variants(reference_fonts())
+def _fonts(model: StructuralModel, names: bool, trial: Path | None = None) -> dict[str, Any]:
+    fonts = reference_fonts(trial)
+    installed = available_variants(fonts)
+    if trial:
+        loaded = {Path(f.path).resolve() for f in fonts.fonts() if f.path}
+        if loaded != {f.resolve() for f in trial.iterdir()} or len(installed) != len(
+            list(fonts.fonts())
+        ):
+            raise ValueError("Unreadable or ambiguous font faces")
     missing: set[tuple[str, int, str]] = set()
     unresolved = 0
     for para in model.paragraphs:
@@ -64,8 +72,88 @@ def _read(path: Path, limit: int) -> bytes:
     return data
 
 
+def font_pack_digest(folder: Path) -> str:
+    """An operator-supplied flat directory of trusted fonts, outside the package."""
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError("A local font directory is required")
+    files: list[tuple[str, str]] = []
+    total = 0
+    for f in folder.iterdir():
+        if (
+            len(files) >= 64
+            or f.is_symlink()
+            or not f.is_file()
+            or f.suffix.lower() not in {".ttf", ".otf", ".ttc"}
+        ):
+            raise ValueError("Unsupported font pack entry")
+        data = _read(f, 32 * 1024**2)
+        total += len(data)
+        if not data or total > 128 * 1024**2:
+            raise ValueError("Invalid font pack size")
+        files.append((f.name, hashlib.sha256(data).hexdigest()))
+    if not files:
+        raise ValueError("Empty font pack")
+    return hashlib.sha256(json.dumps(sorted(files), separators=(",", ":")).encode()).hexdigest()
+
+
+def _tables(model: StructuralModel) -> list[dict[str, Any]]:
+    """Compare preferred widths with the body. Do not infer final Word positions."""
+    sections = {
+        p.locator.node_id: p.section_index for p in model.paragraphs_in(Story.MAIN_DOCUMENT)
+    }
+    result = []
+    for i, t in enumerate(model.tables, 1):
+        record: dict[str, Any] = {"index": i, "basis": "UNKNOWN"}
+        result.append(record)
+        indices = {sections.get(k) for row in t.rows for c in row.cells for k in c.paragraph_ids}
+        if len(indices) != 1 or t.depth or t.floating:
+            continue
+        index = indices.pop()
+        if index is None or not 0 <= index < len(model.sections):
+            continue
+        s = model.sections[index].page_setup
+        if (
+            not s.width_twips
+            or s.margin_left_twips is None
+            or s.margin_right_twips is None
+            or min(s.margin_left_twips, s.margin_right_twips) < 0
+            or s.gutter_twips
+            or s.column_count not in (None, 1)
+        ):
+            continue
+        body = s.width_twips - s.margin_left_twips - s.margin_right_twips
+        if not 0 < body <= 40000:
+            continue
+        w = t.width_twips
+        if t.width_type == "pct" and w and 0 < w <= 5000:
+            basis, width = "PERCENT", body * w / 5000
+        elif t.width_type == "dxa" and w and 0 < w <= 40000:
+            basis, width = "DECLARED", float(w)
+        elif (
+            t.width_type == "auto"
+            and t.grid
+            and len(t.grid) == t.column_count
+            and all(0 < n <= 40000 for n in t.grid)
+        ):
+            basis, width = "GRID_HINT", float(sum(t.grid))
+        else:
+            continue
+        record.update(
+            basis=basis,
+            bodyPoints=body / 20,
+            widthPoints=width / 20,
+            excessPoints=round(max(width - body, 0) / 20, 5),
+        )
+    return result
+
+
 def inspect_template(
-    source: Path, preview: Path | None = None, *, names: bool = False
+    source: Path,
+    preview: Path | None = None,
+    *,
+    names: bool = False,
+    font_dir: Path | None = None,
+    expected_font_digest: str | None = None,
 ) -> dict[str, Any]:
     limits = AnalyzerLimits.default()
     warnings = WarningCollector(limits)
@@ -83,8 +171,26 @@ def inspect_template(
         "reason": layout.reason,
         "fontInventory": _fonts(model, names),
         "features": layout_features(model),
+        "tableWidths": _tables(model),
         "warnings": sorted({str(w.code) for w in warnings.all()}),
     }
+    if expected_font_digest is not None and font_dir is None:
+        raise ValueError("Font digest requires a candidate pack")
+    if font_dir is not None:
+        pack = font_pack_digest(font_dir)
+        if expected_font_digest is not None and expected_font_digest != pack:
+            raise ValueError("Font pack digest mismatch")
+        inventory = _fonts(model, names, font_dir)
+        trial = measure_layout(model, warnings, trial_fonts=font_dir.resolve())
+        if font_pack_digest(font_dir) != pack:
+            raise ValueError("Font pack changed during measurement")
+        result["fontTrial"] = {
+            "sha256": pack,
+            "fontInventory": inventory,
+            "pages": trial.pages,
+            "reason": trial.reason,
+            "docxEvidence": False,
+        }
     if preview is not None:
         # The PDF may be unrelated, outdated, or rendered with fallback fonts.
         # Analyze it separately. Its count must never enter a DOCX fact set.
@@ -106,10 +212,21 @@ def main() -> None:
     parser.add_argument("source", type=Path)
     parser.add_argument("--preview", type=Path, help="Separate PDF, never proof of DOCX pagination")
     parser.add_argument("--font-names", action="store_true", help="Include up to 64 missing faces")
+    parser.add_argument(
+        "--font-dir", type=Path, help="Local trusted candidate fonts for a separate trial"
+    )
+    parser.add_argument("--font-sha256", help="Require the trial pack to match this digest")
     args = parser.parse_args()
     print(
         json.dumps(
-            inspect_template(args.source, args.preview, names=args.font_names), sort_keys=True
+            inspect_template(
+                args.source,
+                args.preview,
+                names=args.font_names,
+                font_dir=args.font_dir,
+                expected_font_digest=args.font_sha256,
+            ),
+            sort_keys=True,
         )
     )
 

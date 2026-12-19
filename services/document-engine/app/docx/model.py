@@ -131,6 +131,7 @@ class DrawingNode:
     height_emu: int | None
     has_alternative_text: bool
     relationship_id: str | None
+    no_wrap: bool = False
 
     def to_json(self) -> dict[str, object]:
         payload: dict[str, object] = {
@@ -164,6 +165,7 @@ class EquationNode:
     legacy_class: str | None = None
     #: A legacy object's rendered picture is in the package.
     preview_available: bool = False
+    preview_points: tuple[float, float] | None = None
     #: False when PalCert knows an equation is here but cannot read its maths
     #: (a legacy object's native data is never parsed, let alone executed).
     semantics_available: bool = True
@@ -248,6 +250,8 @@ class TableCellNode:
     grid_span: int
     width_twips: int | None
     paragraph_ids: tuple[str, ...]
+    width_type: str = "dxa"
+    vertical_merge: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -272,6 +276,9 @@ class TableNode:
     #: True when the table's style carries conditional formatting that Phase 6
     #: does not resolve (§50).
     conditional_formatting_unresolved: bool
+    rtl: bool = False
+    grid: tuple[int, ...] = ()
+    floating: bool = False
 
     @property
     def row_count(self) -> int:

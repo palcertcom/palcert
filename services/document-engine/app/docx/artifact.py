@@ -291,7 +291,14 @@ def structural_model_json(model: StructuralModel, retain_text: bool = True) -> d
                                 "rowIndex": cell.row_index,
                                 "columnIndex": cell.column_index,
                                 "gridSpan": cell.grid_span,
-                                "widthTwips": cell.width_twips,
+                                "widthTwips": cell.width_twips
+                                if cell.width_type == "dxa"
+                                else None,
+                                **(
+                                    {"widthType": cell.width_type, "widthValue": cell.width_twips}
+                                    if cell.width_type != "dxa"
+                                    else {}
+                                ),
                                 "paragraphIds": list(cell.paragraph_ids),
                             }
                             for cell in row.cells

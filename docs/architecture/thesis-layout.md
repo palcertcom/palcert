@@ -68,8 +68,10 @@ the new facts and never updates fields or writes a Word document.
 
 The pinned Typst wheel supplies the default fonts, including DejaVu Sans Mono.
 Host font discovery and automatic fallback are disabled. Each family, weight
-and style must exist. A separate calibration page checks missing glyphs at
-the actual sizes. This change ships no proprietary fonts. A deployment that
+and style must exist. A calibration page checks bundled glyphs at the actual sizes.
+For external faces, the isolated worker checks the requested code points
+against the exact font and collection index using the pinned fontTools reader.
+This also covers fonts whose missing-glyph outline is empty. This change ships no proprietary fonts. A deployment that
 requires Times New Roman or Simplified Arabic needs licensed files in the
 immutable image's `app/docx/reference-fonts` directory and a matching new
 analyzer identity in both services. Never substitute another family to make
@@ -77,8 +79,8 @@ a page rule pass.
 
 The profile supports explicit single-column geometry, resolved per-script
 font runs, paragraph direction and spacing, first-line and hanging indents,
-page and line breaks, next-page sections, and simple rectangular tables with
-consistent explicit cell widths. Reference line leading is
+page and line breaks, next-page sections, and explicit table grids with
+consistent cell widths. Reference line leading is
 `(1.2 × line multiple − 0.75) × largest run size`. Tables use 3 pt insets and
 0.5 pt borders. Page geometry, text and formatting must fit the bounded
 profile. General Word compatibility is outside this definition.
@@ -89,9 +91,13 @@ A paragraph containing only a visible hard page break is a page separator.
 An empty paragraph consumes a fixed box of 1.2 times the resolved paragraph
 mark size times the line multiple. An unknown size blocks the measurement.
 A single standalone inline drawing reserves its explicit extent at 12,700
-EMU per point. No media is decoded. Text mixed with pictures, floating
-drawings, equations, text boxes, unsupported tables and headers can prevent
-a full count. Only Word's note separators are exempt from the notes check.
+EMU per point, including in a table cell with enough space. A drawing with
+explicit `wrapNone` does not displace the body. Other wrapping modes and text
+boxes can still prevent a full count. A legacy equation in its own run can
+reserve space alongside text if the inline preview matches the object ID
+and supplies both point dimensions. The worker never reads the embedded
+binary or infers the mathematics. It rejects ambiguous positioning and
+oversized previews. Only Word's note separators are exempt from the notes check.
 
 The body rectangle excludes the reserved bottom margin. It can accommodate
 a short PAGE footer or an empty footer with at least 36 pt between the footer
@@ -109,6 +115,21 @@ do not qualify as completed abstracts. An unavailable rendering, unsupported
 glyph, timeout or ambiguous boundary leaves affected rules INDETERMINATE.
 Independent checks continue without asking for a human verdict.
 
+## Table measurements
+
+The grid accepts consistent absolute widths or percentages expressed in
+fiftieths of one percent. Percentage totals allow one unit of rounding.
+A complete unmerged row must determine the proportions. Every horizontal
+span must match the combined columns it covers. Logical column order is
+preserved for right-to-left grids. Vertical merges, unknown widths,
+floating tables, cells too small for their drawings and widths beyond the
+body remain unsupported for full pagination. No table is scaled to pass.
+
+Explicit table look flags can activate first or last row and column emphasis
+and row spacing. A corner gets one combined style layer. Paragraph,
+character and direct formatting keep their precedence. Unsupported variants
+keep the affected table checks partial.
+
 ## Read-only template diagnostics
 
 From `services/document-engine`, run the following command on a local
@@ -124,6 +145,30 @@ family, weight and style combinations. Treat that metadata as private. The
 inventory checks availability across visible runs, including other stories.
 A complete inventory alone cannot establish glyph coverage or pagination.
 
+The `tableWidths` array compares each preferred width with its section's
+single-column body width in points. `DECLARED` is an absolute preference,
+`PERCENT` is relative to the available body, and `GRID_HINT` is the stored
+grid of an automatic table. A positive difference does not prove a printed
+margin violation. The reference renderer does not resize the document.
+
+### Testing an institution's fonts
+
+Run a separate trial only with trusted, licensed files in a private local
+directory. No service request or DOCX field can select this directory.
+
+```sh
+python -m app.docx.layout_preflight template.docx --font-dir /private/approved-fonts
+```
+
+The trial uses the candidate directory plus bundled faces. The flat directory
+can contain up to 64 TTF, OTF or TTC files, 32 MiB per file, 128 MiB in total.
+Symbolic links, unreadable files and duplicate variants are rejected.
+Repeat with `--font-sha256` and the reported `fontTrial.sha256` to verify the
+same file names and contents. The trial checks the digest again after
+rendering. Its results stay separate from the installed profile's verdict.
+A successful trial does not install fonts, change the cache identity or
+qualify a document for approval. Keep licensed files out of version control.
+
 An optional `--preview preview.pdf` measures a separate PDF with the isolated
 PDF worker. It never opens the DOCX in office software, never generates a PDF,
 and never transfers a PDF count to a DOCX rule. Even two identical PDF counts
@@ -135,7 +180,8 @@ returning. The command accepts local DOCX files up to 64 MiB.
 
 The synthetic fixtures in
 [the analyzer tests](../../services/document-engine/tests/docx/test_thesis_layout.py)
-and [template tests](../../services/document-engine/tests/docx/test_template_layout.py)
+[template tests](../../services/document-engine/tests/docx/test_template_layout.py) and
+[complex layout tests](../../services/document-engine/tests/docx/test_complex_layout.py)
 cover both language orders, a 200-word abstract fitting one page and spanning
 two, natural wrapping, explicit breaks, stale page hints, missing fonts and
 glyphs, index switches, linked results, captions, table positions, reference

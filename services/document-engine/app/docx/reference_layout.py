@@ -81,6 +81,7 @@ def _rows(
     index: int,
     faces: dict[tuple[Any, ...], dict[str, Any]],
     box: tuple[float, float] | None = None,
+    previews: dict[str, tuple[float, float]] | None = None,
 ) -> list[dict[str, Any]]:
     props = p.effective
     if p.numbering is not None:
@@ -90,7 +91,7 @@ def _rows(
         v = props.on_off.get(key)
         return bool(v and v.value)
 
-    if _page_separator(p):
+    if _page_separator(p) and not previews:
         if flag("pageBreakBefore"):
             raise _UnavailableError("LAYOUT_BREAK_AMBIGUOUS")
         return [{"id": index, "separator": True, "newpage": False}]
@@ -98,6 +99,10 @@ def _rows(
     sizes: list[float] = []
     for run in p.runs:
         if not run.visible:
+            continue
+        if previews and run.locator.node_id in previews:
+            width, height = previews[run.locator.node_id]
+            groups[-1].append({"previewWidth": width, "previewHeight": height})
             continue
         breaks = dict(run.breaks)
         offset = 0
@@ -137,6 +142,8 @@ def _rows(
         sizes.append(p.mark_half_points / 2)
     if box and not sizes:
         sizes.append(box[1])
+    if not sizes and previews:
+        raise _UnavailableError("LAYOUT_COMPLEX_OBJECT")
     if not sizes:
         raise _UnavailableError("LAYOUT_EMPTY_PARAGRAPH")
     size = max(sizes)
@@ -156,7 +163,9 @@ def _rows(
     hanging = float(props.hanging_indent_points.value) if props.hanging_indent_points else 0
     before = float(props.spacing_before_points.value) if props.spacing_before_points else 0
     after = float(props.spacing_after_points.value) if props.spacing_after_points else 0
-    if not all(0 <= n <= 500 for n in (before, after, first, hanging, left, right)):
+    if not all(0 <= n <= 500 for n in (before, after, first, hanging)) or not all(
+        -72 <= n <= 500 for n in (left, right)
+    ):
         raise _UnavailableError("LAYOUT_INDENT_UNSUPPORTED")
     rows = []
     for part, spans in enumerate(groups):
@@ -189,32 +198,91 @@ def _rows(
 def _table(
     table: TableNode, by_id: dict[str, list[dict[str, Any]]], available: float
 ) -> dict[str, Any]:
-    widths: list[float] = []
+    """Resolve the logical grid once. Percentages are fiftieths of one percent."""
+    error = "LAYOUT_TABLE_UNSUPPORTED"
+    n = table.column_count
+    if not 1 <= n <= 128 or table.floating or table.conditional_formatting_unresolved:
+        raise _UnavailableError(error)
+    if table.grid and (len(table.grid) != n or any(not 0 < w <= 40000 for w in table.grid)):
+        raise _UnavailableError(error)
+    kind, value = table.width_type, table.width_twips
+    if kind == "pct" and value and 0 < value <= 5000:
+        target = available * value / 5000
+    elif kind == "dxa" and value and 0 < value <= 40000:
+        target = value / 20
+    elif kind in (None, "auto") and not value:
+        target = None
+    else:
+        raise _UnavailableError(error)
+    if target and target > available + 0.000001:
+        raise _UnavailableError(error)
+    # A complete unmerged row supplies the actual column proportions. A
+    # merged row must agree with the sum of the columns it covers.
+    base = next(
+        (r for r in table.rows if len(r.cells) == n and all(c.grid_span == 1 for c in r.cells)),
+        None,
+    )
+    if base is None:
+        raise _UnavailableError(error)
+    units = {c.width_type for r in table.rows for c in r.cells}
+    if units not in ({"pct"}, {"dxa"}):
+        raise _UnavailableError(error)
+    percentage = "pct" in units
+    raw = [c.width_twips or 0 for c in base.cells]
+    total = sum(raw)
+    if any(not 0 < w <= 40000 for w in raw):
+        raise _UnavailableError(error)
+    if percentage:
+        if not target or abs(total - 5000) > 1:
+            raise _UnavailableError(error)
+        widths = [target * w / total for w in raw]
+    else:
+        if total > round(available * 20) or (target and abs(total - target * 20) > 1):
+            raise _UnavailableError(error)
+        widths = [w / 20 for w in raw]
+    if min(widths) < 18:
+        raise _UnavailableError(error)
     cells = []
     for row in table.rows:
-        current = []
+        start = 0
         for cell in row.cells:
-            if cell.grid_span != 1 or not cell.width_twips or cell.width_twips < 360:
-                raise _UnavailableError("LAYOUT_TABLE_UNSUPPORTED")
-            current.append(cell.width_twips / 20)
+            end = start + cell.grid_span
+            if (
+                not start < end <= n
+                or cell.vertical_merge
+                or not cell.width_twips
+                or abs(sum(raw[start:end]) - cell.width_twips) > (1 if percentage else 0)
+            ):
+                raise _UnavailableError(error)
+            inner = sum(widths[start:end]) - 6
             items = []
             for key in cell.paragraph_ids:
                 parts = by_id.get(key, [])
                 if len(parts) != 1 or parts[0]["newpage"]:
-                    raise _UnavailableError("LAYOUT_TABLE_UNSUPPORTED")
-                items.extend(parts)
+                    raise _UnavailableError(error)
+                part = parts[0]
+                if (
+                    min(part["left"], part["right"]) < 0
+                    or part["boxWidth"]
+                    + part["left"]
+                    + part["right"]
+                    + max(part["first"], part["hanging"])
+                    > inner
+                ):
+                    raise _UnavailableError(error)
+                items.append(part)
             if not items:
-                raise _UnavailableError("LAYOUT_TABLE_UNSUPPORTED")
-            cells.append(items)
-        if not current or (widths and widths != current) or sum(current) > available:
-            raise _UnavailableError("LAYOUT_TABLE_UNSUPPORTED")
-        widths = current
-    if not widths:
-        raise _UnavailableError("LAYOUT_TABLE_UNSUPPORTED")
-    return {"newpage": False, "widths": widths, "cells": cells}
+                raise _UnavailableError(error)
+            cells.append({"span": cell.grid_span, "items": items})
+            start = end
+        if start != n:
+            raise _UnavailableError(error)
+    return {"newpage": False, "widths": widths, "cells": cells, "rtl": table.rtl}
 
 
-def _render(data: dict[str, Any], nodes: list[ParagraphNode]) -> Layout:
+def _render(
+    data: dict[str, Any], nodes: list[ParagraphNode], trial_fonts: Path | None = None
+) -> Layout:
     payload = json.dumps(data, ensure_ascii=False).encode()
     if len(payload) > 4_000_000:
         return Layout("LAYOUT_LIMIT")
@@ -223,7 +291,7 @@ def _render(data: dict[str, Any], nodes: list[ParagraphNode]) -> Layout:
         # Fixed local executable and template. No arguments, paths or executable
         # code originate in the document. Suppress diagnostics containing text.
         proc = subprocess.run(  # noqa: S603
-            [sys.executable, str(worker)],
+            [sys.executable, str(worker)] + ([str(trial_fonts)] if trial_fonts else []),
             input=payload,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -343,6 +411,15 @@ def _inline_boxes(
     for d in model.drawings:
         key = _drawing_parent(d)
         if (
+            d.no_wrap
+            and key in parents
+            and d.width_emu
+            and d.height_emu
+            and 0 < d.width_emu <= 25_400_000
+            and 0 < d.height_emu <= 25_400_000
+        ):
+            continue
+        if (
             not key
             or key not in parents
             or key in boxes
@@ -356,7 +433,6 @@ def _inline_boxes(
         p = parents[key]
         if (
             p.visible_text
-            or p.in_table
             or p.in_toc
             or p.numbering
             or not any(r.visible and d.locator.path[:-1] == r.locator.path for r in p.runs)
@@ -364,6 +440,35 @@ def _inline_boxes(
             raise _UnavailableError("LAYOUT_COMPLEX_OBJECT")
         boxes[key] = (d.width_emu / 12700, d.height_emu / 12700)
     return boxes
+
+
+def _equation_previews(
+    model: StructuralModel, nodes: list[ParagraphNode]
+) -> dict[str, dict[str, tuple[float, float]]]:
+    if not model.equations:
+        return {}
+    owners = {
+        r.locator.node_id: p.locator.node_id
+        for p in nodes
+        if not p.in_table and not p.in_toc
+        for r in p.runs
+        if r.visible and not r.text
+    }
+    result: dict[str, dict[str, tuple[float, float]]] = {}
+    for eq in model.equations:
+        run_id = "/".join(eq.locator.path[:-1])
+        key = eq.paragraph_node_id
+        if (
+            not key
+            or owners.get(run_id) != key
+            or eq.display
+            or not eq.preview_points
+            or not eq.preview_available
+            or run_id in result.get(key, {})
+        ):
+            raise _UnavailableError("LAYOUT_COMPLEX_OBJECT")
+        result.setdefault(key, {})[run_id] = eq.preview_points
+    return result
 
 
 def layout_features(model: StructuralModel) -> dict[str, int]:
@@ -374,6 +479,11 @@ def layout_features(model: StructuralModel) -> dict[str, int]:
         "conditionalTables": sum(t.conditional_formatting_unresolved for t in model.tables),
         "drawings": len(model.drawings),
         "equations": len(model.equations),
+        "equationExtents": sum(e.preview_points is not None for e in model.equations),
+        "nonWrappingAnchors": sum(d.no_wrap for d in model.drawings),
+        "wrappingOrUnknownAnchors": sum(
+            d.placement == "anchor" and not d.no_wrap for d in model.drawings
+        ),
         "textboxParagraphs": len(model.paragraphs_in(Story.TEXTBOX)),
         "footerParagraphs": len(model.paragraphs_in(Story.FOOTER)),
         "bodyPageBreaks": sum(
@@ -387,7 +497,9 @@ def layout_features(model: StructuralModel) -> dict[str, int]:
     }
 
 
-def measure_layout(model: StructuralModel, warnings: WarningCollector) -> Layout:
+def measure_layout(
+    model: StructuralModel, warnings: WarningCollector, *, trial_fonts: Path | None = None
+) -> Layout:
     """Only the explicit, bounded single-column profile can supply page evidence."""
     if model.tables and warnings.has(WarningCode.TABLE_STYLE_CONDITIONAL_IGNORED):
         return Layout("LAYOUT_TABLE_UNSUPPORTED")
@@ -409,8 +521,7 @@ def measure_layout(model: StructuralModel, warnings: WarningCollector) -> Layout
     ):
         return Layout("LAYOUT_INCOMPLETE")
     if (
-        model.equations
-        or any(n.note_type not in {"separator", "continuationSeparator"} for n in model.notes)
+        any(n.note_type not in {"separator", "continuationSeparator"} for n in model.notes)
         or model.mirror_margins
         or any(t.depth or t.story != Story.MAIN_DOCUMENT for t in model.tables)
         or any(s.headers for s in model.sections)
@@ -434,11 +545,16 @@ def measure_layout(model: StructuralModel, warnings: WarningCollector) -> Layout
         pages = [_setup(s.page_setup) for s in model.sections]
         faces: dict[tuple[Any, ...], dict[str, Any]] = {}
         boxes = _inline_boxes(model, nodes)
+        previews = _equation_previews(model, nodes)
+        if boxes.keys() & previews.keys():
+            return Layout("LAYOUT_COMPLEX_OBJECT")
         by_id = {
-            p.locator.node_id: _rows(p, i, faces, boxes.get(p.locator.node_id))
+            p.locator.node_id: _rows(
+                p, i, faces, boxes.get(p.locator.node_id), previews.get(p.locator.node_id)
+            )
             for i, p in enumerate(nodes)
         }
-        if not 1 <= len(faces) <= 32:
+        if not 1 <= len(faces) <= 64:
             return Layout("LAYOUT_LIMIT")
         tables = {
             key: t
@@ -468,6 +584,20 @@ def measure_layout(model: StructuralModel, warnings: WarningCollector) -> Layout
                     continue
                 if not items:
                     row["newpage"] = False
+                if row["left"] < -page["left"] or row["right"] < -page["right"]:
+                    return Layout("LAYOUT_INDENT_UNSUPPORTED")
+                if any(
+                    w
+                    > page["width"]
+                    - page["left"]
+                    - page["right"]
+                    - row["left"]
+                    - row["right"]
+                    - max(row["first"], row["hanging"])
+                    or h > page["height"] - page["top"] - page["bottom"]
+                    for w, h in previews.get(key, {}).values()
+                ):
+                    return Layout("LAYOUT_GEOMETRY_UNKNOWN")
                 if (
                     row["left"] + row["right"] + max(row["first"], row["hanging"])
                     >= page["width"] - page["left"] - page["right"]
@@ -483,7 +613,7 @@ def measure_layout(model: StructuralModel, warnings: WarningCollector) -> Layout
                 items.append(row)
         if len(done) != len(model.tables) or not pages or any(not s["items"] for s in pages):
             return Layout("LAYOUT_INCOMPLETE")
-        return _render({"faces": list(faces.values()), "sections": pages}, nodes)
+        return _render({"faces": list(faces.values()), "sections": pages}, nodes, trial_fonts)
     except _UnavailableError as error:
         return Layout(str(error))
 

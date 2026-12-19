@@ -23,7 +23,8 @@ Three decisions are applied while walking rather than afterwards:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import re
+from dataclasses import dataclass, field, replace
 from xml.etree.ElementTree import Element
 
 from app.docx.citations.evidence import (
@@ -120,6 +121,7 @@ class WalkContext:
     deletions: int = 0
     moves: int = 0
     formatting_changes: int = 0
+    cell_condition: PropertyLayer | None = None
     #: Paragraph node ids produced by the current story, in document order.
     current_story_paragraphs: list[str] = field(default_factory=list)
 
@@ -199,6 +201,9 @@ def _style_layers(
                     paragraph=style.paragraph,
                 )
             )
+
+    if context.cell_condition is not None and context.cell_condition.style_id == table_style_id:
+        layers.append(context.cell_condition)
 
     effective_paragraph_style = paragraph_style_id or context.styles.default_style_ids.get(
         StyleType.PARAGRAPH
@@ -523,10 +528,17 @@ def _record_drawing(drawing: Element, context: WalkContext, walk: StoryWalk) -> 
     namespaces = context.namespaces
     placement = "inline"
     extent: Element | None = None
+    no_wrap = False
     for child in drawing:
         name = local_name(child.tag)
         if name in {"inline", "anchor"}:
             placement = name
+            wraps = [item.tag for item in child if local_name(item.tag).startswith("wrap")]
+            no_wrap = (
+                child.tag == namespaces.qn("wp:anchor")
+                and wraps == [namespaces.qn("wp:wrapNone")]
+                and len(drawing) == 1
+            )
             for grandchild in child:
                 if local_name(grandchild.tag) == "extent":
                     extent = grandchild
@@ -561,6 +573,7 @@ def _record_drawing(drawing: Element, context: WalkContext, walk: StoryWalk) -> 
             height_emu=parse_int(extent.get("cy")) if extent is not None else None,
             has_alternative_text=has_alt,
             relationship_id=relationship_id,
+            no_wrap=no_wrap,
         )
     )
     context.check_limits()
@@ -601,6 +614,37 @@ def _legacy_equation_class(element: Element) -> str | None:
     return None
 
 
+def _preview_points(element: Element, ns: Namespaces) -> tuple[float, float] | None:
+    """Use only an inline preview's explicit point dimensions. Never open OLE."""
+    shapes = element.findall(ns.qn("v:shape"))
+    objects = [c for c in element if local_name(c.tag) == "OLEObject"]
+    if len(shapes) != 1 or len(objects) != 1:
+        return None
+    shape, obj = shapes[0], objects[0]
+    if (
+        not shape.get("id")
+        or shape.get("id") != obj.get("ShapeID")
+        or obj.get("DrawAspect") != "Content"
+        or shape.find(ns.qn("v:imagedata")) is None
+    ):
+        return None
+    style = shape.get("style", "")
+    if len(style) > 128:
+        return None
+    dimensions = {}
+    for part in style.strip().rstrip(";").split(";"):
+        match = re.fullmatch(r"(width|height)\s*:\s*([0-9]{1,4}(?:\.[0-9]{1,4})?)pt", part.strip())
+        if not match:
+            return None
+        key, value = match.groups()
+        if key in dimensions or not 0 < float(value) <= 2000:
+            return None
+        dimensions[key] = float(value)
+    if len(dimensions) != 2:
+        return None
+    return dimensions["width"], dimensions["height"]
+
+
 def _record_legacy_equation(element: Element, context: WalkContext, walk: StoryWalk) -> None:
     legacy_class = _legacy_equation_class(element)
     preview = any(local_name(node.tag) == "imagedata" for node in element.iter())
@@ -614,6 +658,7 @@ def _record_legacy_equation(element: Element, context: WalkContext, walk: StoryW
             source_format=EQUATION_FORMAT_LEGACY_OLE,
             legacy_class=legacy_class,
             preview_available=preview,
+            preview_points=_preview_points(element, context.namespaces),
             semantics_available=False,
         )
     )
@@ -917,6 +962,59 @@ def _read_complex_field(
             walk.field_instruction += child.text or ""
 
 
+def _cell_variants(
+    context: WalkContext, style_id: str, props: Element | None
+) -> dict[str, PropertyLayer] | None:
+    ns = context.namespaces
+    chain = context.styles.chain(style_id, context.warnings, context.limits, StyleType.TABLE)
+    if not any(style.has_conditional_formatting for style in chain):
+        return {}
+    if not chain or any(style.has_conditional_formatting for style in chain[:-1]):
+        return None
+    conditions = chain[-1].conditions
+    look = props.find(ns.qn("w:tblLook")) if props is not None else None
+    if conditions is None or look is None:
+        return None
+    active = {}
+    for key, (run, para) in conditions.items():
+        if key.startswith("band"):
+            continue
+        flag = look.get(ns.qn("w:" + key.replace("Col", "Column")))
+        if flag not in ("0", "1", "true", "false", "on", "off"):
+            return None
+        if flag in ("1", "true", "on"):
+            active[key] = PropertyLayer(PropertySource.TABLE_STYLE, style_id, run, para)
+    return active
+
+
+def _cell_variant(
+    variants: dict[str, PropertyLayer],
+    first_row: bool,
+    last_row: bool,
+    first_col: bool,
+    last_col: bool,
+) -> PropertyLayer | None:
+    # The first cell of a header can match two regions. Apply their emphasis
+    # once as one style layer before paragraph, character and direct formatting.
+    result = None
+    for key, match in (
+        ("firstCol", first_col),
+        ("lastCol", last_col),
+        ("firstRow", first_row),
+        ("lastRow", last_row),
+    ):
+        if match and (layer := variants.get(key)):
+            result = (
+                layer
+                if result is None
+                else replace(
+                    layer,
+                    run=replace(layer.run, toggles={**result.run.toggles, **layer.run.toggles}),
+                )
+            )
+    return result
+
+
 def walk_table(
     table: Element,
     context: WalkContext,
@@ -930,11 +1028,8 @@ def walk_table(
     Nested tables are walked recursively and keep their own locators, so a
     paragraph in a table inside a table has an unambiguous address.
 
-    Conditional table-style formatting — first row, last row, banded rows and
-    columns — is **not** resolved (§50). The table style's base properties
-    apply; its ``w:tblStylePr`` variants do not. That is recorded as a warning
-    and drops the affected coverage to PARTIAL, because an honest partial
-    answer beats a confident wrong one.
+    Apply supported edge formatting only for explicit table look flags.
+    Unresolved variants still lower the affected coverage to PARTIAL.
     """
     namespaces = context.namespaces
     properties = table.find(namespaces.qn("w:tblPr"))
@@ -958,21 +1053,30 @@ def walk_table(
     if style_id:
         context.used_style_ids.add(style_id)
 
-    conditional_unresolved = False
-    if style_id:
-        table_style = context.styles.get(style_id)
-        if table_style is not None and table_style.has_conditional_formatting:
-            conditional_unresolved = True
-            context.warnings.add(WarningCode.TABLE_STYLE_CONDITIONAL_IGNORED, styleId=style_id)
+    variants = _cell_variants(context, style_id, properties) if style_id else {}
+    conditional_unresolved = variants is None
+    if conditional_unresolved:
+        context.warnings.add(WarningCode.TABLE_STYLE_CONDITIONAL_IGNORED, styleId=style_id or "")
 
     walk.path.push(KIND_TABLE)
     locator = build_locator(walk.story, walk.path.snapshot())
 
     rows: list[TableRowNode] = []
-    for row_element in _iter_content(table, context):
-        if local_name(row_element.tag) != "tr":
-            continue
-        rows.append(_walk_row(row_element, context, walk, len(rows), style_id, depth, revision))
+    elements = [e for e in _iter_content(table, context) if local_name(e.tag) == "tr"]
+    for i, row_element in enumerate(elements):
+        rows.append(
+            _walk_row(
+                row_element,
+                context,
+                walk,
+                i,
+                style_id,
+                depth,
+                revision,
+                variants or {},
+                i == len(elements) - 1,
+            )
+        )
 
     walk.path.pop()
 
@@ -986,6 +1090,16 @@ def walk_table(
         rows=tuple(rows),
         depth=depth,
         conditional_formatting_unresolved=conditional_unresolved,
+        rtl=properties is not None
+        and any(
+            e.get(namespaces.qn("w:val"), "1") in ("1", "true", "on")
+            for e in properties.findall(namespaces.qn("w:bidiVisual"))
+        ),
+        grid=tuple(
+            parse_int(c.get(namespaces.qn("w:w"))) or 0
+            for c in table.findall(namespaces.qn("w:tblGrid") + "/" + namespaces.qn("w:gridCol"))
+        ),
+        floating=properties is not None and properties.find(namespaces.qn("w:tblpPr")) is not None,
     )
     context.tables.append(node)
     context.check_limits()
@@ -1000,6 +1114,8 @@ def _walk_row(
     table_style_id: str | None,
     depth: int,
     revision: RevisionState,
+    variants: dict[str, PropertyLayer],
+    last_row: bool,
 ) -> TableRowNode:
     namespaces = context.namespaces
     walk.path.push(KIND_ROW)
@@ -1009,14 +1125,18 @@ def _walk_row(
     is_header = properties is not None and properties.find(namespaces.qn("w:tblHeader")) is not None
 
     cells: list[TableCellNode] = []
-    for cell_element in _iter_content(row, context):
-        if local_name(cell_element.tag) != "tc":
-            continue
-        cells.append(
-            _walk_cell(
-                cell_element, context, walk, index, len(cells), table_style_id, depth, revision
+    elements = [e for e in _iter_content(row, context) if local_name(e.tag) == "tc"]
+    previous = context.cell_condition
+    try:
+        for i, cell_element in enumerate(elements):
+            context.cell_condition = _cell_variant(
+                variants, index == 0, last_row, i == 0, i == len(elements) - 1
             )
-        )
+            cells.append(
+                _walk_cell(cell_element, context, walk, index, i, table_style_id, depth, revision)
+            )
+    finally:
+        context.cell_condition = previous
 
     walk.path.pop()
     return TableRowNode(locator=locator, index=index, cells=tuple(cells), is_header=is_header)
@@ -1042,13 +1162,19 @@ def _walk_cell(
 
     properties = cell.find(namespaces.qn("w:tcPr"))
     grid_span = 1
+    cell_unit = "dxa"
+    vertical_merge = False
     width_twips: int | None = None
     if properties is not None:
         span = properties.find(namespaces.qn("w:gridSpan"))
         if span is not None:
-            grid_span = parse_int(span.get(namespaces.qn("w:val"))) or 1
+            grid_span = parse_int(span.get(namespaces.qn("w:val"))) or 0
+        vertical_merge = any(
+            properties.find(namespaces.qn(name)) is not None for name in ("w:vMerge", "w:hMerge")
+        )
         width = properties.find(namespaces.qn("w:tcW"))
         if width is not None:
+            cell_unit = width.get(namespaces.qn("w:type"), "dxa")
             width_twips = parse_int(width.get(namespaces.qn("w:w")))
 
     paragraph_ids: list[str] = []
@@ -1074,6 +1200,8 @@ def _walk_cell(
         column_index=column_index,
         grid_span=grid_span,
         width_twips=width_twips,
+        width_type=cell_unit,
+        vertical_merge=vertical_merge,
         paragraph_ids=tuple(paragraph_ids),
     )
 

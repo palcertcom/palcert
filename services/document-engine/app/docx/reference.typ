@@ -4,6 +4,7 @@
   fallback: false, size: s.size * 1pt, value)
 // A separate non-document page supplies each exact face's missing glyph.
 #set page(width: 6000pt, height: 800pt, margin: 30pt)
+#box(width: 1pt, height: 1pt)
 #for s in doc.faces { face(s, "\u{10ffff}") }
 #let mark(n, edge) = context {
   let pos = here().position()
@@ -22,7 +23,10 @@
     inset: (left: p.left * 1pt, right: p.right * 1pt), {
     mark(p.id, "start")
     for s in p.spans {
-      if s == none { linebreak() } else { face(s, s.value) }
+      if s == none { linebreak() }
+      else if "previewWidth" in s {
+        box(width: s.previewWidth * 1pt, height: s.previewHeight * 1pt)
+      } else { face(s, s.value) }
     }
     mark(p.id, "end")
   })
@@ -38,8 +42,12 @@
       pagebreak()
       mark(p.id, "end")
     } else if "cells" in p {
+      // Direction places the first logical column on the correct side.
+      set text(dir: if p.rtl {rtl} else {ltr})
       table(columns: p.widths.map(w => w * 1pt), inset: 3pt, stroke: 0.5pt,
-        ..p.cells.map(cell => { for para in cell { paragraph(para) } }))
+        ..p.cells.map(cell => table.cell(colspan: cell.span, {
+          for para in cell.items { paragraph(para) }
+        })))
     } else { paragraph(p) }
   }
 }

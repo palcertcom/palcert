@@ -54,9 +54,9 @@ class Style:
     is_default: bool
     paragraph: RawParagraphProperties
     run: RawRunProperties
-    #: True when the style carries ``w:tblStylePr`` conditional formatting,
-    #: which Phase 6 does not resolve (§50).
     has_conditional_formatting: bool = False
+    # None marks an unsupported condition. An empty map has no text effects.
+    conditions: dict[str, tuple[RawRunProperties, RawParagraphProperties]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +193,55 @@ def _referenced_style(element: Element, namespaces: Namespaces, tag: str) -> str
     return value.strip() if value and value.strip() else None
 
 
+def _conditions(
+    element: Element,
+    ns: Namespaces,
+) -> dict[str, tuple[RawRunProperties, RawParagraphProperties]] | None:
+    """Limit table variants to explicit edge emphasis and row spacing.
+
+    Borders and shading have no impact on the fixed reference insets. Unknown
+    layout declarations keep the whole table partial.
+    """
+    result: dict[str, tuple[RawRunProperties, RawParagraphProperties]] = {}
+    for item in element.findall(ns.qn("w:tblStylePr")):
+        name = item.get(ns.qn("w:type"), "")
+        if (
+            name
+            not in {
+                "firstRow",
+                "firstCol",
+                "lastRow",
+                "lastCol",
+                "band1Horz",
+                "band2Horz",
+                "band1Vert",
+                "band2Vert",
+            }
+            or name in result
+        ):
+            return None
+        allowed = {
+            "rPr": ("b", "bCs", "i", "iCs"),
+            "pPr": ("spacing",),
+            "tblPr": (),
+            "tcPr": ("shd", "tcBorders"),
+        }
+        for group in item:
+            kind = next((key for key in allowed if group.tag == ns.qn("w:" + key)), None)
+            if kind is None or any(
+                prop.tag not in {ns.qn("w:" + tag) for tag in allowed[kind]} for prop in group
+            ):
+                return None
+        r = item.find(ns.qn("w:rPr"))
+        p = item.find(ns.qn("w:pPr"))
+        if (name.startswith("band") and r is not None) or (
+            not name.endswith("Row") and p is not None
+        ):
+            return None
+        result[name] = (parse_run_properties(r, ns), parse_paragraph_properties(p, ns))
+    return result
+
+
 def parse_styles(
     root: Element | None,
     namespaces: Namespaces,
@@ -258,6 +307,7 @@ def parse_styles(
             paragraph=parse_paragraph_properties(element.find(namespaces.qn("w:pPr")), namespaces),
             run=parse_run_properties(element.find(namespaces.qn("w:rPr")), namespaces),
             has_conditional_formatting=element.find(namespaces.qn("w:tblStylePr")) is not None,
+            conditions=_conditions(element, namespaces) if style_type == StyleType.TABLE else None,
         )
         styles[style_id] = style
         # The first default of each type wins, which is what Word does with a
