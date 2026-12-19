@@ -757,3 +757,81 @@ def test_space_probe_against_a_renderable_private_bullet(setup_case, rtl):
     assert len(probe["reservations"]) == 14
     assert actual["positions"] == probe["positions"]
     assert opts["source"].read_bytes() == src
+
+
+@pytest.mark.parametrize(("multiple", "extra"), [(240, 0), (276, 1.8), (360, 6), (480, 12)])
+def test_calibration_inline_drawing_adds_only_extra_leading(setup_case, multiple, extra):
+    from tests.docx.test_complex_layout import drawing
+
+    props = f'<w:spacing w:line="{multiple}" w:lineRule="auto"/><w:rPr>{fonts(BASE)}</w:rPr>'
+    image = f"<w:p><w:pPr>{props}</w:pPr>{drawing(500000)}</w:p>"
+    opts = setup_case(image + p("A", font=BASE))
+    plain = inspect_template(**opts)
+    report = inspect_template(**opts, calibrate=True)
+    trial = report.pop("calibrationTrial")
+    assert plain == report and not trial["docxEvidence"]
+    start, end = trial["positions"]
+    assert end["topPt"] - start["topPt"] == pytest.approx(300000 / 12700 + extra, abs=0.001)
+
+
+@pytest.mark.parametrize(
+    ("spacing", "gap"), [("", 32), ('<w:spacing w:line="440" w:lineRule="exact"/>', 44)]
+)
+def test_wrapped_line_does_not_inherit_first_runs_size(setup_case, spacing, gap):
+    large = fonts(BASE).replace('"24"', '"40"')
+    body = f'<w:p><w:pPr>{spacing}</w:pPr><w:r><w:rPr>{large}</w:rPr><w:t>A</w:t></w:r><w:r><w:rPr>{fonts(BASE)}</w:rPr><w:t xml:space="preserve"> A A A A A A A A A</w:t></w:r></w:p>'
+    body += p("A", font=BASE)
+    opts = setup_case(body)
+    opts["source"].write_bytes(DocxBuilder(body=body + section_properties(width=4800)).build())
+    start, end = inspect_template(**opts, calibrate=True)["calibrationTrial"]["positions"]
+    assert end["topPt"] - start["topPt"] == pytest.approx(gap, abs=0.001)
+
+
+@pytest.mark.parametrize(
+    ("source", "size", "top", "bottom"),
+    [
+        ("style", 8, 1, 1),
+        ("direct", 12, 1.5, 1.5),
+        ("override", 8, 0.25, 0.25),
+        ("cell", 8, 0.25, 1),
+        ("direct", 97, 0.25, 0.25),
+        ("direct", 1, 0.25, 0.25),
+    ],
+)
+def test_calibration_outer_rules_only_on_boundary_cells(setup_case, source, size, top, bottom):
+    from tests.docx.builder import style, styles_part
+
+    border = f'<w:tblBorders><w:top w:val="single" w:sz="{size}"/><w:bottom w:val="single" w:sz="{size}"/></w:tblBorders>'
+    prop = border if source == "direct" else '<w:tblStyle w:val="Sample"/>'
+    if source == "override":
+        prop += '<w:tblBorders><w:top w:val="nil"/></w:tblBorders>'
+    extra = '<w:tcBorders><w:top w:val="nil"/></w:tcBorders>' if source == "cell" else ""
+    text = p("A", font=BASE)
+    row = cell(1667, body=text) + cell(3333, body=text)
+    grid = table(props=prop, merged=cell(5000, 2, text, extra=extra), lower=row).replace(
+        "</w:tbl>", f"<w:tr>{row}</w:tr></w:tbl>"
+    )
+    opts = setup_case(grid + text)
+    styles = styles_part(
+        style("Sample", style_type="table", name="Sample", extra=f"<w:tblPr>{border}</w:tblPr>")
+    )
+    opts["source"].write_bytes(
+        DocxBuilder(body=grid + text + section_properties(), styles=styles).build()
+    )
+    a, b, c, d, e, f = inspect_template(**opts, calibrate=True)["calibrationTrial"]["positions"]
+    assert b["topPt"] == c["topPt"] and d["topPt"] == e["topPt"]
+    assert a["topPt"] == pytest.approx(72 + top)
+    assert b["topPt"] - a["topPt"] == pytest.approx(12.5)
+    assert d["topPt"] - b["topPt"] == pytest.approx(12.5)
+    assert f["topPt"] - d["topPt"] == pytest.approx(12 + bottom)
+
+
+def test_outer_rule_does_not_shrink_content_minimum(setup_case):
+    text = p("A", font=BASE)
+    prop = '<w:tblBorders><w:top w:val="single" w:sz="8"/></w:tblBorders>'
+    grid = table(
+        props=prop, merged=cell(5000, 2, text), lower=cell(1667, body=text) + cell(3333, body=text)
+    )
+    grid = grid.replace("<w:tr>", '<w:tr><w:trPr><w:trHeight w:val="800"/></w:trPr>', 1)
+    a, b, _ = inspect_template(**setup_case(grid), calibrate=True)["calibrationTrial"]["positions"]
+    assert b["topPt"] - a["topPt"] == pytest.approx(40.5)

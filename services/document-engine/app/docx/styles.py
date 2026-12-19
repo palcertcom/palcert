@@ -32,6 +32,7 @@ from app.docx.rawprops import (
     parse_paragraph_properties,
     parse_run_properties,
 )
+from app.docx.units import parse_int
 from app.docx.warnings import WarningCode, WarningCollector
 
 
@@ -55,6 +56,7 @@ class Style:
     paragraph: RawParagraphProperties
     run: RawRunProperties
     has_conditional_formatting: bool = False
+    outer_rules: tuple[int | None, int | None] = (None, None)
     # None marks an unsupported condition. An empty map has no text effects.
     conditions: dict[str, tuple[RawRunProperties, RawParagraphProperties]] | None = None
 
@@ -242,6 +244,21 @@ def _conditions(
     return result
 
 
+def outer_rules(properties: Element | None, ns: Namespaces) -> tuple[int | None, int | None]:
+    """Top and bottom single rules, in eighths of a point, for layout trials only."""
+
+    def width(side: str) -> int | None:
+        if properties is None:
+            return None
+        edge = properties.find(ns.qn("w:tblBorders") + "/" + ns.qn("w:" + side))
+        if edge is None or edge.get(ns.qn("w:val")) != "single":
+            return None
+        size = parse_int(edge.get(ns.qn("w:sz")))
+        return size if size is not None and 2 <= size <= 96 else None
+
+    return width("top"), width("bottom")
+
+
 def parse_styles(
     root: Element | None,
     namespaces: Namespaces,
@@ -307,6 +324,9 @@ def parse_styles(
             paragraph=parse_paragraph_properties(element.find(namespaces.qn("w:pPr")), namespaces),
             run=parse_run_properties(element.find(namespaces.qn("w:rPr")), namespaces),
             has_conditional_formatting=element.find(namespaces.qn("w:tblStylePr")) is not None,
+            outer_rules=outer_rules(element.find(namespaces.qn("w:tblPr")), namespaces)
+            if style_type == StyleType.TABLE
+            else (None, None),
             conditions=_conditions(element, namespaces) if style_type == StyleType.TABLE else None,
         )
         styles[style_id] = style

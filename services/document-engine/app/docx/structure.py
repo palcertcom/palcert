@@ -74,7 +74,7 @@ from app.docx.properties import (
 from app.docx.rawprops import parse_paragraph_properties, parse_run_properties
 from app.docx.script import segment as segment_text
 from app.docx.settings import DocumentSettings
-from app.docx.styles import StyleCatalogue, StyleType
+from app.docx.styles import StyleCatalogue, StyleType, outer_rules
 from app.docx.theme import DocumentTheme
 from app.docx.units import parse_int
 from app.docx.warnings import WarningCode, WarningCollector
@@ -1144,7 +1144,25 @@ def walk_table(
             if indent.get(namespaces.qn("w:type"), "dxa") == "dxa"
             else None
         )
+    # Do not infer style borders through an explicit override or cell conflict.
+    style_definition = context.styles.styles.get(style_id) if style_id else None
+    rules = outer_rules(properties, namespaces)
+    if (
+        properties is not None
+        and properties.find(namespaces.qn("w:tblBorders")) is None
+        and style_definition is not None
+        and style_definition.style_type == StyleType.TABLE
+    ):
+        rules = style_definition.outer_rules
+    top, bottom = rules
+    if elements:
+        path = "./" + "/".join(namespaces.qn("w:" + s) for s in ("tc", "tcPr", "tcBorders")) + "/"
+        if elements[0].find(path + namespaces.qn("w:top")) is not None:
+            top = None
+        if elements[-1].find(path + namespaces.qn("w:bottom")) is not None:
+            bottom = None
     node = TableNode(
+        outer_rules=(top, bottom),
         indent_twips=indent_twips,
         locator=locator,
         story=walk.story,

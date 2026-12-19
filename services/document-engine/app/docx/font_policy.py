@@ -309,7 +309,7 @@ def policy_trial(
         # No glyph was tested. This is a conditional flow model only.
         report.update(
             {
-                "profile": "TAB_MARKER_SPACE_V1",
+                "profile": "TAB_MARKER_SPACE_V2",
                 "conditionalPages": measured.pages,
                 "candidatePages": None,
                 "glyphsVerified": False,
@@ -323,7 +323,7 @@ def policy_trial(
         probe["simulationGeometryMatches"] = report.pop("simulationGeometryMatches")
         report["sectionProbe"] = probe
     if calibrate:
-        report.update({"positions": positions, "profile": "LINE_BOX_TRIAL_V2"})
+        report.update({"positions": positions, "profile": "LINE_BOX_TRIAL_V3"})
         return report
     report["referencePackSha256"] = policy.reference_pack
     report["referenceCheck"] = (

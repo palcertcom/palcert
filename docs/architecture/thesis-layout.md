@@ -325,7 +325,7 @@ use 14 pt for positive automatic body gaps, and 0.25 pt vertical table insets.
 The second calibration profile resolves the character direction, size and
 face of empty marks independently of paragraph direction. A regular face
 in the same family may estimate blank mark metrics when a variant is absent.
-The worker estimates clearance below an inline object from the mark descent.
+For the second profile the worker estimated clearance below an inline object from the mark descent.
 It preserves the first blank line at a leading manual break and checks
 natural width before compressing justified text onto one line. A page break
 immediately before an otherwise empty next-page section terminator shares
@@ -333,6 +333,30 @@ its boundary. Both locators survive. Explicit final cell gaps remain inside
 cells. Tables with both horizontal edges explicitly set to `nil` on every
 cell use zero vertical border allowance. These estimates require independent
 comparison. Equal page counts cannot establish identical wraps or positions.
+
+### Third calibration profile
+
+`LINE_BOX_TRIAL_V3` and the conditional `TAB_MARKER_SPACE_V2` estimate
+extra leading below a standalone inline drawing from the mark's natural
+height times the excess over single spacing. The declared object height
+already occupies the line. Exact and minimum spacing retain the previous
+estimate. For single-spaced text with multiple font sizes, the trial
+uses each run's vertical metrics on its own wrapped lines. The separate
+section-end and manual-break handling remains in place.
+
+A single outer horizontal table border with a supported width uses its
+declared eighths of a point on the boundary row only. Direct table borders
+take precedence over the named table style. A cell override on that edge
+disables that estimate. Interior rows retain the previous allowance. In
+this approximation an explicit outside rule sits outside the content
+minimum. Complex border conflicts and style inheritance are not resolved.
+Only calibration consumes these dimensions. The estimates do not alter
+the shared evidence or determine whether a document passes.
+
+For independent comparison, keep both the position of the first matching
+text span and the highest matching span on that first baseline. A paragraph
+can begin with a smaller font than the line's tallest run. These two
+offsets answer different questions and must be reported separately.
 
 ### Conditional flow around missing list markers
 

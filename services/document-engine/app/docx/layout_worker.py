@@ -186,7 +186,17 @@ def _line_boxes(payload: dict[str, Any], external: dict[tuple[str, int, str], An
         if "spans" not in row or "hiddenMark" in row:
             return True
         metrics = []
-        per_span = None in row["spans"] and row.get("lineMode", "AUTO") == "AUTO" and not last
+        # A large run must not set the height of subsequent wrapped lines.
+        # Preserve the section-end interline calculation and fixed line modes.
+        mixed_sizes = (
+            row["lineValue"] == 1
+            and len({s["size"] for s in row["spans"] if s and "value" in s}) > 1
+        )
+        per_span = (
+            (None in row["spans"] or mixed_sizes)
+            and row.get("lineMode", "AUTO") == "AUTO"
+            and not last
+        )
         visible_text = any(s and s.get("value", "").strip(" ") for s in row["spans"])
         for span in [row["label"], *row["spans"]]:
             if row.get("reserveMarker") and span is row["label"]:
@@ -226,7 +236,12 @@ def _line_boxes(payload: dict[str, Any], external: dict[tuple[str, int, str], An
             up, down = dimensions(key)
             size = row.get("markSize", row["size"])
             if row["boxWidth"]:
-                row["fixedHeight"] += down * size
+                # For a standalone drawing the declared extent supplies the
+                # line itself. Only extra leading comes from the mark face.
+                if row.get("lineMode", "AUTO") == "AUTO" and row["lineValue"] >= 1:
+                    row["fixedHeight"] += (row["lineValue"] - 1) * (up + down) * size
+                else:
+                    row["fixedHeight"] += down * size
                 return True
             metrics.append((up * size, down * size))
         ascent = max(a for a, _ in metrics)

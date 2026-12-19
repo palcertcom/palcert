@@ -195,6 +195,17 @@ def annotate(data: dict[str, Any], nodes: list[ParagraphNode], model: Structural
         and row.minimum_twips
         and 0 < row.minimum_twips <= 10000
     }
+    outer: dict[str, dict[str, float]] = {}
+    for table in model.tables:
+        if not table.rows:
+            continue
+        for row, name, width in (
+            (table.rows[0], "topRule", table.outer_rules[0]),
+            (table.rows[-1], "bottomRule", table.outer_rules[1]),
+        ):
+            for cell in row.cells:
+                if width and cell.paragraph_ids:
+                    outer.setdefault(cell.paragraph_ids[0], {})[name] = width / 8
     borderless = {
         k
         for table in model.tables
@@ -222,6 +233,8 @@ def annotate(data: dict[str, Any], nodes: list[ParagraphNode], model: Structural
                 item["noHorizontalEdges"] = True
             for cell in item.get("cells", ()):
                 key = nodes[cell["items"][0]["id"]].locator.node_id
+                if not item.get("noHorizontalEdges"):
+                    cell.update(outer.get(key, {}))
                 if key in minimums:
                     cell["minimum"] = minimums[key]
                 _paragraph_spacing(cell["items"], nodes, cell=True)

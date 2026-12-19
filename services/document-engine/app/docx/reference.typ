@@ -135,21 +135,30 @@
     } else if "cells" in p {
       // Direction places the first logical column on the correct side.
       set text(dir: if p.rtl {rtl} else {ltr})
+      let edge = if "noHorizontalEdges" in p {0} else {0.25}
       block(width: 100%, above: 0pt, below: 0pt,
         inset: (left: p.x * 1pt, right: p.tail * 1pt),
         table(columns: p.widths.map(w => w * 1pt),
-          inset: if "calibrate" in doc {(x: 3pt, y: if "noHorizontalEdges" in p {0pt} else {0.25pt})} else {3pt},
+          inset: 3pt,
           stroke: if "noHorizontalEdges" in p {none} else {0.5pt},
-        ..p.cells.map(cell => table.cell(colspan: cell.span, {
-          let body = {
-            for para in cell.items { paragraph(para) }
-            if "cellGap" in cell.items.last() { v(cell.items.last().cellGap * 1pt) }
-          }
-          if "minimum" in cell {
-            grid(columns: (1fr, 0pt), body,
-              box(width: 0pt, height: calc.max(0pt, cell.minimum * 1pt - (if "noHorizontalEdges" in p {0pt} else {0.5pt}))))
-          } else { body }
-        }))))
+        ..p.cells.map(cell => {
+          let before = cell.at("topRule", default: edge) * 1pt
+          let after = cell.at("bottomRule", default: edge) * 1pt
+          let pad = if "calibrate" in doc {(x: 3pt, top: before, bottom: after)} else {3pt}
+          table.cell(colspan: cell.span, inset: pad, {
+            let body = {
+              for para in cell.items { paragraph(para) }
+              if "cellGap" in cell.items.last() { v(cell.items.last().cellGap * 1pt) }
+            }
+            if "minimum" in cell {
+              // An explicit outside rule surrounds the content minimum.
+              let outer = "topRule" in cell or "bottomRule" in cell
+              let inset = if outer {0pt} else {before + after}
+              grid(columns: (1fr, 0pt), body,
+                box(width: 0pt, height: calc.max(0pt, cell.minimum * 1pt - inset)))
+            } else { body }
+          })
+        })))
     } else {
       paragraph(p)
       if p.endBreak { pagebreak() }

@@ -289,6 +289,7 @@ class TableNode:
     grid: tuple[int, ...] = ()
     floating: bool = False
     indent_twips: int | None = 0
+    outer_rules: tuple[int | None, int | None] = (None, None)
 
     @property
     def row_count(self) -> int:
