@@ -27,6 +27,7 @@ import re
 from dataclasses import dataclass, field, replace
 from xml.etree.ElementTree import Element
 
+from app.docx.anchors import anchor_geometry
 from app.docx.citations.evidence import (
     BIBLIOGRAPHY_KEYWORD,
     CITATION_KEYWORD,
@@ -122,6 +123,7 @@ class WalkContext:
     moves: int = 0
     formatting_changes: int = 0
     cell_condition: PropertyLayer | None = None
+    textbox_owners: dict[Element, str] = field(default_factory=dict)
     #: Paragraph node ids produced by the current story, in document order.
     current_story_paragraphs: list[str] = field(default_factory=list)
 
@@ -565,9 +567,14 @@ def _record_drawing(drawing: Element, context: WalkContext, walk: StoryWalk) -> 
     if context.elements is not None and not locator.truncated:
         context.elements[locator.node_id] = (walk.part_name, drawing)
 
+    geometry = anchor_geometry(drawing, namespaces)
+    if geometry and geometry.insets is not None:
+        for content in drawing.iter(namespaces.qn("w:txbxContent")):
+            context.textbox_owners[content] = locator.node_id
     context.drawings.append(
         DrawingNode(
             locator=locator,
+            anchor=geometry,
             placement=placement,
             width_emu=parse_int(extent.get("cx")) if extent is not None else None,
             height_emu=parse_int(extent.get("cy")) if extent is not None else None,
@@ -825,6 +832,28 @@ def walk_paragraph(
                 if mark_size is not None:
                     break
 
+    marker = None
+    if resolved_numbering is not None:
+        marker = resolve_run_properties(
+            (
+                *layers,
+                PropertyLayer(PropertySource.DIRECT_FORMATTING, None, run=direct.mark_run),
+                PropertyLayer(
+                    PropertySource.DIRECT_FORMATTING, None, run=resolved_numbering.marker_run
+                ),
+            ),
+            context.theme,
+            context.warnings,
+        )
+    stops: dict[int, str] = {}
+    if any(kind == "tab" for r in runs if r.visible for _, kind in r.breaks):
+        for layer in ordered:
+            for pos, align in layer.paragraph.tabs:
+                if align == "clear":
+                    stops.pop(pos, None)
+                else:
+                    stops[pos] = align
+
     node = ParagraphNode(
         locator=locator,
         story=walk.story,
@@ -842,6 +871,9 @@ def walk_paragraph(
         text=text,
         in_toc=walk.toc_in_paragraph,
         mark_half_points=mark_size,
+        marker=marker,
+        default_tab_twips=context.settings.default_tab_twips,
+        tab_stops=tuple(sorted(stops.items())),
     )
     context.paragraphs.append(node)
     context.check_limits()
@@ -1080,7 +1112,16 @@ def walk_table(
 
     walk.path.pop()
 
+    indent = properties.find(namespaces.qn("w:tblInd")) if properties is not None else None
+    indent_twips: int | None = 0
+    if indent is not None:
+        indent_twips = (
+            parse_int(indent.get(namespaces.qn("w:w")))
+            if indent.get(namespaces.qn("w:type"), "dxa") == "dxa"
+            else None
+        )
     node = TableNode(
+        indent_twips=indent_twips,
         locator=locator,
         story=walk.story,
         style_id=style_id,
@@ -1245,7 +1286,18 @@ def find_textbox_contents(root: Element, context: WalkContext) -> list[Element]:
     VML form without needing to know which one this document used.
     """
     found: list[Element] = []
-    for element in root.iter():
-        if local_name(element.tag) == "txbxContent":
+    # A raw iter() also visits the VML shadow of the chosen DrawingML box.
+    # Follow the same branch as the run walker and preserve uncertainty
+    # warnings for non-equivalent alternatives.
+    pending = [root]
+    while pending:
+        element = pending.pop()
+        if element.tag == context.namespaces.qn("mc:AlternateContent"):
+            branch = _alternate_branch(element, context)
+            if branch is not None:
+                pending.append(branch)
+            continue
+        if element.tag == context.namespaces.qn("w:txbxContent"):
             found.append(element)
+        pending.extend(reversed(element))
     return found

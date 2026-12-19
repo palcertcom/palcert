@@ -72,8 +72,63 @@ def _page_separator(p: ParagraphNode) -> bool:
         and runs[0].breaks == ((0, "page"),)
         and p.numbering is None
         and not p.in_table
-        and not p.in_toc
     )
+
+
+def marker_face(p: ParagraphNode) -> dict[str, Any] | None:
+    """The number label uses the paragraph mark and the numbering definition."""
+    run = p.marker
+    if not run:
+        return None
+    font = run.font_for_slot("ascii")
+    size = run.size_for_slot("ascii")
+    if not font or not font.value or len(font.value) > 128 or not size or not 4 <= size.value <= 96:
+        return None
+    bold, italic = run.toggle("b"), run.toggle("i")
+    return {
+        "font": font.value,
+        "size": float(size.value),
+        "weight": 700 if bold and bold.value else 400,
+        "style": "italic" if italic and italic.value else "normal",
+    }
+
+
+def _list_label(p: ParagraphNode, counts: dict[int, int]) -> dict[str, Any]:
+    n = p.numbering
+    face = marker_face(p)
+    failure = "LAYOUT_NUMBERING_UNSUPPORTED"
+    if (
+        not n
+        or n.level != 0
+        or not n.level_text
+        or not face
+        or n.start is None
+        or n.suffix not in ("tab", "space", "nothing")
+    ):
+        raise _UnavailableError(failure)
+    number = counts.get(n.numbering_id, n.start)
+    if not 0 <= number <= 999999:
+        raise _UnavailableError(failure)
+    counts[n.numbering_id] = number + 1
+    if n.number_format == "bullet" and len(n.level_text) == 1:
+        label = n.level_text
+    elif n.number_format in ("decimal", "lowerLetter", "upperLetter") and n.level_text in (
+        "%1",
+        "%1.",
+        "%1-",
+        "%1)",
+        "(%1)",
+    ):
+        if n.number_format == "decimal":
+            text = str(number)
+        elif 1 <= number <= 26:
+            text = chr(ord("a" if n.number_format == "lowerLetter" else "A") + number - 1)
+        else:
+            raise _UnavailableError(failure)
+        label = n.level_text.replace("%1", text)
+    else:
+        raise _UnavailableError(failure)
+    return {**face, "value": label, "suffix": n.suffix}
 
 
 def _rows(
@@ -82,10 +137,16 @@ def _rows(
     faces: dict[tuple[Any, ...], dict[str, Any]],
     box: tuple[float, float] | None = None,
     previews: dict[str, tuple[float, float]] | None = None,
+    counts: dict[int, int] | None = None,
 ) -> list[dict[str, Any]]:
     props = p.effective
+    label = None
     if p.numbering is not None:
-        raise _UnavailableError("LAYOUT_NUMBERING_UNSUPPORTED")
+        if counts is None:
+            raise _UnavailableError("LAYOUT_NUMBERING_UNSUPPORTED")
+        label = _list_label(p, counts)
+        face = {key: label[key] for key in ("font", "size", "weight", "style")}
+        faces[(face["font"], face["weight"], face["style"], face["size"])] = face
 
     def flag(key: str) -> bool:
         v = props.on_off.get(key)
@@ -96,7 +157,8 @@ def _rows(
             raise _UnavailableError("LAYOUT_BREAK_AMBIGUOUS")
         return [{"id": index, "separator": True, "newpage": False}]
     groups: list[list[Any]] = [[]]
-    sizes: list[float] = []
+    sizes: list[float] = [label["size"]] if label else []
+    tab_count = 0
     for run in p.runs:
         if not run.visible:
             continue
@@ -131,14 +193,32 @@ def _rows(
                 if pos < stop:
                     if breaks[pos] == "page":
                         groups.append([])
+                    elif breaks[pos] == "tab":
+                        tab_count += 1
+                        if (
+                            tab_count > 64
+                            or len(p.tab_stops) > 64
+                            or not 0 < (p.default_tab_twips or 0) <= 40000
+                            or any(
+                                not 0 < twips <= 40000
+                                or align not in ("left", "center", "right", "start", "end")
+                                for twips, align in p.tab_stops
+                            )
+                            or not seg.font_size_points
+                        ):
+                            raise _UnavailableError("LAYOUT_BREAK_UNSUPPORTED")
+                        sizes.append(size)
+                        groups[-1].append({"tab": True})
                     elif breaks[pos] in ("cr", "textWrapping"):
                         groups[-1].append(None)
                     else:
                         raise _UnavailableError("LAYOUT_BREAK_UNSUPPORTED")
                 start = pos + 1
             offset = stop
-    blank = not p.visible_text
-    if blank and p.mark_half_points is not None and 8 <= p.mark_half_points <= 192:
+    if tab_count and (label or any(s is None for group in groups for s in group)):
+        raise _UnavailableError("LAYOUT_BREAK_UNSUPPORTED")
+    blank = not p.visible_text and not label
+    if blank and p.mark_half_points is not None and 2 <= p.mark_half_points <= 192:
         sizes.append(p.mark_half_points / 2)
     if box and not sizes:
         sizes.append(box[1])
@@ -149,10 +229,16 @@ def _rows(
     size = max(sizes)
     line = props.line_spacing
     mode = props.line_spacing_mode
-    if mode and mode.value != LineSpacingMode.AUTO:
-        raise _UnavailableError("LAYOUT_SPACING_UNSUPPORTED")
     multiple = float(line.value) if line else 1
-    if not 1 <= multiple <= 4:
+    if mode and mode.value != LineSpacingMode.AUTO:
+        if not line or not 1 <= line.value <= 500:
+            raise _UnavailableError("LAYOUT_SPACING_UNSUPPORTED")
+        multiple = float(line.value) / (1.2 * size)
+        if mode.value == LineSpacingMode.AT_LEAST:
+            multiple = max(1, multiple)
+        elif mode.value != LineSpacingMode.EXACT:
+            raise _UnavailableError("LAYOUT_SPACING_UNSUPPORTED")
+    if not (1 / 1.2 if mode and mode.value == LineSpacingMode.EXACT else 1) <= multiple <= 4:
         raise _UnavailableError("LAYOUT_SPACING_UNSUPPORTED")
     rtl = flag("bidi")
     left = float(props.indent_start_points.value) if props.indent_start_points else 0
@@ -167,14 +253,28 @@ def _rows(
         -72 <= n <= 500 for n in (left, right)
     ):
         raise _UnavailableError("LAYOUT_INDENT_UNSUPPORTED")
+    leading_break = len(groups) > 1 and not groups[0]
+    trailing_break = len(groups) > 1 and not groups[-1]
+    if leading_break:
+        groups.pop(0)
+    if trailing_break:
+        groups.pop()
+    if not groups or (label and (len(groups) > 1 or leading_break)):
+        raise _UnavailableError("LAYOUT_BREAK_AMBIGUOUS")
     rows = []
     for part, spans in enumerate(groups):
-        if not spans and not blank:
+        if not spans and not blank and not label:
             raise _UnavailableError("LAYOUT_BREAK_AMBIGUOUS")
         rows.append(
             {
                 "id": index,
                 "spans": spans,
+                "label": label,
+                "tabStep": (p.default_tab_twips or 0) / 20,
+                "stops": [[pos / 20, align] for pos, align in p.tab_stops] if tab_count else [],
+                "tabbed": bool(tab_count),
+                "endBreak": trailing_break and part == len(groups) - 1,
+                "leadingBreak": leading_break and not part,
                 "fixedHeight": box[1] if box else 1.2 * multiple * size if blank else 0,
                 "boxWidth": box[0] if box else 0,
                 "size": size,
@@ -189,14 +289,17 @@ def _rows(
                 "after": after if part == len(groups) - 1 else 0,
                 "left": left,
                 "right": right,
-                "newpage": bool(part or flag("pageBreakBefore")),
+                "newpage": bool(part or leading_break or flag("pageBreakBefore")),
             }
         )
     return rows
 
 
 def _table(
-    table: TableNode, by_id: dict[str, list[dict[str, Any]]], available: float
+    table: TableNode,
+    by_id: dict[str, list[dict[str, Any]]],
+    available: float,
+    margins: tuple[float, float] = (0, 0),
 ) -> dict[str, Any]:
     """Resolve the logical grid once. Percentages are fiftieths of one percent."""
     error = "LAYOUT_TABLE_UNSUPPORTED"
@@ -214,7 +317,7 @@ def _table(
         target = None
     else:
         raise _UnavailableError(error)
-    if target and target > available + 0.000001:
+    if target and target > available + sum(margins) + 0.000001:
         raise _UnavailableError(error)
     # A complete unmerged row supplies the actual column proportions. A
     # merged row must agree with the sum of the columns it covers.
@@ -237,7 +340,9 @@ def _table(
             raise _UnavailableError(error)
         widths = [target * w / total for w in raw]
     else:
-        if total > round(available * 20) or (target and abs(total - target * 20) > 1):
+        if total > round((available + sum(margins)) * 20) or (
+            target and abs(total - target * 20) > 1
+        ):
             raise _UnavailableError(error)
         widths = [w / 20 for w in raw]
     if min(widths) < 18:
@@ -258,7 +363,7 @@ def _table(
             items = []
             for key in cell.paragraph_ids:
                 parts = by_id.get(key, [])
-                if len(parts) != 1 or parts[0]["newpage"]:
+                if len(parts) != 1 or parts[0]["newpage"] or parts[0]["endBreak"]:
                     raise _UnavailableError(error)
                 part = parts[0]
                 if (
@@ -277,7 +382,140 @@ def _table(
             start = end
         if start != n:
             raise _UnavailableError(error)
-    return {"newpage": False, "widths": widths, "cells": cells, "rtl": table.rtl}
+    width = sum(widths)
+    if table.indent_twips is None or abs(table.indent_twips) > 40000:
+        raise _UnavailableError(error)
+    indent = table.indent_twips / 20
+    align = table.alignment or "start"
+    if align == "center":
+        x = (available - width) / 2
+    elif align in ("start", "end", "left", "right"):
+        to_right = (
+            align == "right"
+            or (align == "start" and table.rtl)
+            or (align == "end" and not table.rtl)
+        )
+        x = available - width - indent if to_right else indent
+    else:
+        raise _UnavailableError(error)
+    if x < -margins[0] - 0.000001 or x + width > available + margins[1] + 0.000001:
+        raise _UnavailableError(error)
+    return {
+        "newpage": False,
+        "widths": widths,
+        "cells": cells,
+        "rtl": table.rtl,
+        "x": x,
+        "tail": available - x - width,
+    }
+
+
+def _attach_anchors(
+    model: StructuralModel,
+    nodes: list[ParagraphNode],
+    by_id: dict[str, list[dict[str, Any]]],
+    pages: list[dict[str, Any]],
+    faces: dict[tuple[Any, ...], dict[str, Any]],
+) -> None:
+    """Bind fixed text flows and square exclusions to their exact drawing owner."""
+    error = "LAYOUT_COMPLEX_OBJECT"
+    parents = {p.locator.node_id: p for p in nodes}
+    contents = {p.locator.node_id: p for p in model.paragraphs_in(Story.TEXTBOX)}
+    stories: dict[str, tuple[str, ...]] = {}
+    for story in model.stories:
+        if story.story != Story.TEXTBOX:
+            continue
+        if not story.drawing_owner or story.drawing_owner in stories or not story.paragraph_ids:
+            raise _UnavailableError(error)
+        stories[story.drawing_owner] = story.paragraph_ids
+    if sum(d.anchor is not None for d in model.drawings) > 64:
+        raise _UnavailableError("LAYOUT_LIMIT")
+    for drawing in model.drawings:
+        a = drawing.anchor
+        if a is None:
+            continue
+        owner = _drawing_parent(drawing)
+        if (
+            not owner
+            or owner not in parents
+            or len(by_id[owner]) != 1
+            or not drawing.width_emu
+            or not drawing.height_emu
+        ):
+            raise _UnavailableError(error)
+        parent = parents[owner]
+        if not any(r.visible and drawing.locator.path[:-1] == r.locator.path for r in parent.runs):
+            raise _UnavailableError(error)
+        idx = parent.section_index
+        if idx is None or not 0 <= idx < len(pages) or parent.in_table or parent.in_toc:
+            raise _UnavailableError(error)
+        page = pages[idx]
+        row = by_id[owner][0]
+        x, y, w, h = (v / 12700 for v in (a.x, a.y, drawing.width_emu, drawing.height_emu))
+        if (
+            x < -page["left"]
+            or x + w > page["width"] - page["left"]
+            or y < -page["top"]
+            or y + h > page["height"] - page["top"]
+        ):
+            raise _UnavailableError("LAYOUT_GEOMETRY_UNKNOWN")
+        if a.insets is not None:
+            keys = stories.pop(drawing.locator.node_id, None)
+            lft, top, right, bottom = (v / 12700 for v in a.insets)
+            if not keys or "separator" in row or lft + right >= w or top + bottom >= h:
+                raise _UnavailableError(error)
+            items = []
+            for key in keys:
+                p = contents.pop(key, None)
+                if not p or p.in_table or p.in_toc or not p.revision.visible_in_final:
+                    raise _UnavailableError(error)
+                parts = _rows(p, -1, faces)
+                if (
+                    len(parts) != 1
+                    or parts[0]["newpage"]
+                    or parts[0].get("separator")
+                    or parts[0]["endBreak"]
+                ):
+                    raise _UnavailableError(error)
+                part = parts[0]
+                if (
+                    part["left"] + part["right"] + max(part["first"], part["hanging"])
+                    >= w - lft - right
+                ):
+                    raise _UnavailableError(error)
+                items.append(part)
+            row.setdefault("overlays", []).append(
+                {
+                    "x": x,
+                    "y": y,
+                    "width": w,
+                    "height": h,
+                    "l": lft,
+                    "t": top,
+                    "r": right,
+                    "b": bottom,
+                    "items": items,
+                }
+            )
+        else:
+            if "wrap" in row or "reserve" in row:
+                raise _UnavailableError("LAYOUT_WRAP_UNRESOLVED")
+            dl, dt, dr, db = (v / 12700 for v in a.distances)
+            if "separator" in row:
+                reserve = y + h + db
+                if not 0 < reserve <= page["height"] - page["top"] - page["bottom"]:
+                    raise _UnavailableError("LAYOUT_GEOMETRY_UNKNOWN")
+                row["reserve"] = reserve
+            else:
+                row["wrap"] = {
+                    "x0": x - dl,
+                    "x1": x + w + dr,
+                    "y0": y - dt,
+                    "y1": y + h + db,
+                    "side": a.wrap,
+                }
+    if contents or stories:
+        raise _UnavailableError(error)
 
 
 def _render(
@@ -411,7 +649,7 @@ def _inline_boxes(
     for d in model.drawings:
         key = _drawing_parent(d)
         if (
-            d.no_wrap
+            (d.no_wrap or d.anchor is not None)
             and key in parents
             and d.width_emu
             and d.height_emu
@@ -517,6 +755,7 @@ def measure_layout(
             WarningCode.ALTERNATE_TEXTBOX_CONTENT_UNRESOLVED,
             WarningCode.ALTERNATE_DRAWING_PLACEMENT_UNRESOLVED,
             WarningCode.NUMBERING_REFERENCE_MISSING,
+            WarningCode.NUMBERING_PART_MISSING,
         )
     ):
         return Layout("LAYOUT_INCOMPLETE")
@@ -526,7 +765,6 @@ def measure_layout(
         or any(t.depth or t.story != Story.MAIN_DOCUMENT for t in model.tables)
         or any(s.headers for s in model.sections)
         or not _simple_footers(model)
-        or any(p.story == Story.TEXTBOX for p in model.paragraphs)
     ):
         return Layout("LAYOUT_COMPLEX_OBJECT")
     nodes = [
@@ -534,11 +772,12 @@ def measure_layout(
         for p in model.paragraphs
         if p.story == Story.MAIN_DOCUMENT and p.revision.visible_in_final
     ]
+    box_nodes = model.paragraphs_in(Story.TEXTBOX)
     if (
         not nodes
-        or len(nodes) > 4000
+        or len(nodes) + len(box_nodes) > 4000
         or len(model.sections) > 64
-        or sum(len(r.text) for p in nodes for r in p.runs) > 180000
+        or sum(len(r.text) for p in (*nodes, *box_nodes) for r in p.runs) > 180000
     ):
         return Layout("LAYOUT_LIMIT")
     try:
@@ -548,12 +787,14 @@ def measure_layout(
         previews = _equation_previews(model, nodes)
         if boxes.keys() & previews.keys():
             return Layout("LAYOUT_COMPLEX_OBJECT")
+        counts: dict[int, int] = {}
         by_id = {
             p.locator.node_id: _rows(
-                p, i, faces, boxes.get(p.locator.node_id), previews.get(p.locator.node_id)
+                p, i, faces, boxes.get(p.locator.node_id), previews.get(p.locator.node_id), counts
             )
             for i, p in enumerate(nodes)
         }
+        _attach_anchors(model, nodes, by_id, pages, faces)
         if not 1 <= len(faces) <= 64:
             return Layout("LAYOUT_LIMIT")
         tables = {
@@ -575,14 +816,21 @@ def measure_layout(
                     return Layout("LAYOUT_TABLE_UNSUPPORTED")
                 t = tables[key]
                 if t.locator.node_id not in done:
-                    items.append(_table(t, by_id, page["width"] - page["left"] - page["right"]))
+                    items.append(
+                        _table(
+                            t,
+                            by_id,
+                            page["width"] - page["left"] - page["right"],
+                            (page["left"], page["right"]),
+                        )
+                    )
                     done.add(t.locator.node_id)
                 continue
             for row in by_id[key]:
                 if "separator" in row:
                     items.append(row)
                     continue
-                if not items:
+                if not items and not row["leadingBreak"]:
                     row["newpage"] = False
                 if row["left"] < -page["left"] or row["right"] < -page["right"]:
                     return Layout("LAYOUT_INDENT_UNSUPPORTED")
@@ -603,10 +851,23 @@ def measure_layout(
                     >= page["width"] - page["left"] - page["right"]
                 ):
                     return Layout("LAYOUT_INDENT_UNSUPPORTED")
+                if row["boxWidth"]:
+                    # A standalone drawing may extend into a margin, never past the sheet.
+                    start = page["left"] + row["left"]
+                    stop = page["width"] - page["right"] - row["right"]
+                    extra = max(row["first"], row["hanging"])
+                    if row["align"] == "center":
+                        x = (start + stop - row["boxWidth"]) / 2
+                    elif row["align"] == "right" or (
+                        row["rtl"] and row["align"] in ("both", "start")
+                    ):
+                        x = stop - extra - row["boxWidth"]
+                    else:
+                        x = start + extra
+                    if x < 0 or x + row["boxWidth"] > page["width"]:
+                        return Layout("LAYOUT_GEOMETRY_UNKNOWN")
                 if (
-                    row["boxWidth"] + row["left"] + row["right"] + max(row["first"], row["hanging"])
-                    > page["width"] - page["left"] - page["right"]
-                    or row["fixedHeight"] + row["before"] + row["after"]
+                    row["fixedHeight"] + row["before"] + row["after"]
                     > page["height"] - page["top"] - page["bottom"]
                 ):
                     return Layout("LAYOUT_GEOMETRY_UNKNOWN")
@@ -629,7 +890,7 @@ def isolated_span(
     start = region[0]
     boundary = start.effective.on_off.get("pageBreakBefore")
     end = following.effective.on_off.get("pageBreakBefore")
-    starts_after_break = previous is not None and _page_separator(previous)
+    starts_after_break = previous is not None and not previous.in_toc and _page_separator(previous)
     ends_at_break = _page_separator(region[-1])
     if not (
         (starts_after_break or (boundary and boundary.value))
@@ -640,7 +901,7 @@ def isolated_span(
     if (
         index is None
         or index >= len(model.sections)
-        or any(p.section_index != index or p.in_table or p.in_toc for p in region)
+        or any(p.section_index != index or p.in_table or p.in_toc or p.numbering for p in region)
         or any(n.note_type not in {"separator", "continuationSeparator"} for n in model.notes)
         or not _simple_footers(model)
     ):
@@ -653,6 +914,15 @@ def isolated_span(
     # anchor. Conditional table styling remains blocking inside any table.
     for drawing in model.drawings:
         owner = _drawing_parent(drawing)
+        if (
+            previous
+            and starts_after_break
+            and owner == previous.locator.node_id
+            and drawing.anchor
+            and drawing.anchor.wrap != "none"
+        ):
+            # Nothing flows across this explicit break from a single-page image.
+            continue
         if not owner or owner in ids:
             return Layout("LAYOUT_COMPLEX_REGION")
     if any(
@@ -669,6 +939,7 @@ def isolated_span(
             model,
             sections=(replace(model.sections[index], index=0),),
             paragraphs=tuple(replace(p, section_index=0) for p in region),
+            stories=tuple(s for s in model.stories if s.story != Story.TEXTBOX),
             tables=(),
             drawings=(),
             equations=(),

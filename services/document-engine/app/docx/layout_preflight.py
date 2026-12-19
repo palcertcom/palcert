@@ -16,7 +16,7 @@ from app.docx.limits import AnalyzerLimits
 from app.docx.model import StructuralModel
 from app.docx.nodes import Story
 from app.docx.package import DocxPackage
-from app.docx.reference_layout import layout_features, measure_layout, variant
+from app.docx.reference_layout import layout_features, marker_face, measure_layout, variant
 from app.docx.warnings import WarningCollector
 from app.pdf.isolation import run_isolated
 from app.pdf.limits import PdfLimits
@@ -36,6 +36,12 @@ def _fonts(model: StructuralModel, names: bool, trial: Path | None = None) -> di
     for para in model.paragraphs:
         if not para.revision.visible_in_final:
             continue
+        if para.numbering:
+            face = marker_face(para)
+            if not face:
+                unresolved += 1
+            elif (face["font"].casefold(), face["weight"], face["style"]) not in installed:
+                missing.add((face["font"], face["weight"], face["style"]))
         for run in para.runs:
             if not run.visible:
                 continue

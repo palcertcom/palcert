@@ -171,6 +171,7 @@ class RawParagraphProperties:
     outline_level: int | None = None
     #: The run properties of the paragraph mark itself.
     mark_run: RawRunProperties = field(default_factory=RawRunProperties.empty)
+    tabs: tuple[tuple[int, str], ...] = ()
     has_formatting_revision: bool = False
     has_section_properties: bool = False
 
@@ -315,6 +316,10 @@ def parse_paragraph_properties(
             outline.get(namespaces.qn("w:val")) if outline is not None else None
         ),
         mark_run=parse_run_properties(ppr.find(namespaces.qn("w:rPr")), namespaces),
+        tabs=tuple(
+            (parse_int(t.get(namespaces.qn("w:pos"))) or 0, t.get(namespaces.qn("w:val"), ""))
+            for t in ppr.findall(namespaces.qn("w:tabs") + "/" + namespaces.qn("w:tab"))[:65]
+        ),
         has_formatting_revision=ppr.find(namespaces.qn("w:pPrChange")) is not None,
         has_section_properties=ppr.find(namespaces.qn("w:sectPr")) is not None,
     )

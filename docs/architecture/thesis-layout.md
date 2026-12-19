@@ -92,12 +92,45 @@ An empty paragraph consumes a fixed box of 1.2 times the resolved paragraph
 mark size times the line multiple. An unknown size blocks the measurement.
 A single standalone inline drawing reserves its explicit extent at 12,700
 EMU per point, including in a table cell with enough space. A drawing with
-explicit `wrapNone` does not displace the body. Other wrapping modes and text
-boxes can still prevent a full count. A legacy equation in its own run can
+explicit `wrapNone` does not displace the body. A legacy equation in its own run can
 reserve space alongside text if the inline preview matches the object ID
 and supplies both point dimensions. The worker never reads the embedded
 binary or infers the mathematics. It rejects ambiguous positioning and
 oversized previews. Only Word's note separators are exempt from the notes check.
+
+### Drawing placement
+
+A fixed text box must belong to a visible main-story anchor. The walker follows
+the same compatibility branch for the box and its drawing. An equivalent VML
+fallback contributes no extra paragraphs. Conflicting alternatives, orphaned
+content, linked boxes, rotation and automatic resizing prevent certification.
+Fixed horizontal boxes use the declared insets and a separate clipped flow.
+Their fonts and glyphs are checked. They contribute no body paragraph markers.
+A reference page count does not certify that every box is free of clipping.
+
+The worker accepts up to 64 supported anchors with explicit column and
+paragraph offsets. For square wrapping it combines the extent, effect bounds
+and text distances with measured paragraph coordinates. Blank spacers can
+clear a logo. An image on a dedicated page separator reserves its height.
+Text fully alongside an exclusion can flow in one unambiguous corridor.
+The worker recomputes indents from the originals for at most four passes.
+A split across the exclusion boundary, competing left and right corridors,
+an intersecting table or unstable pagination leaves the count unavailable.
+
+### Paragraphs and lists
+
+The profile accepts leading and trailing hard page breaks, explicit exact
+and minimum line spacing within the reference limits, and blank paragraph
+marks down to 1 pt. For horizontal tabs the renderer measures successive
+text fragments with the specified faces, explicit stops and the document's
+default interval. Unsupported stops and mixed tab and manual line breaks
+prevent a count. Single-level decimal, Latin letter and single-character
+bullet labels use their own resolved font and numbering instance. The
+font inventory includes those labels even if the body never uses that face.
+Labels exist only in the temporary layout input. The engine neither writes
+them into the document nor exposes them in a report.
+
+### Independent pagination
 
 The body rectangle excludes the reserved bottom margin. It can accommodate
 a short PAGE footer or an empty footer with at least 36 pt between the footer
@@ -122,8 +155,10 @@ fiftieths of one percent. Percentage totals allow one unit of rounding.
 A complete unmerged row must determine the proportions. Every horizontal
 span must match the combined columns it covers. Logical column order is
 preserved for right-to-left grids. Vertical merges, unknown widths,
-floating tables, cells too small for their drawings and widths beyond the
-body remain unsupported for full pagination. No table is scaled to pass.
+floating tables and cells too small for their drawings remain unsupported.
+A table or standalone picture may use the page margins if its declared width,
+alignment and offset keep it within the physical sheet. The engine preserves
+the declared width and rejects an off-sheet placement.
 
 Explicit table look flags can activate first or last row and column emphasis
 and row spacing. A corner gets one combined style layer. Paragraph,

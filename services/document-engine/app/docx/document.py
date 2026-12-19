@@ -226,6 +226,7 @@ def _walk_textboxes(
                 story=story,
                 key=str(index),
                 reference=None,
+                drawing_owner=context.textbox_owners.get(content),
                 part_name=part_name,
                 section_index=None,
                 paragraph_ids=paragraph_ids,

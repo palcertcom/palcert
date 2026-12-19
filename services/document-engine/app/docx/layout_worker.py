@@ -38,8 +38,9 @@ def _external_glyphs(payload: dict[str, Any], external: dict[tuple[str, int, str
                 if "cells" in item
                 else iter([item])
             )
-            for row in rows:
-                for span in row.get("spans", ()):
+            for owner in rows:
+                parts = [owner] + [p for box in owner.get("overlays", ()) for p in box["items"]]
+                for span in (s for row in parts for s in [row.get("label"), *row.get("spans", ())]):
                     if not span or "value" not in span:
                         continue
                     key = (span["font"].casefold(), span["weight"], span["style"])
@@ -52,6 +53,104 @@ def _external_glyphs(payload: dict[str, Any], external: dict[tuple[str, int, str
             if not cmap or any(cmap.get(code) in (None, ".notdef") for code in points):
                 return False
     return True
+
+
+def _reflow(payload: dict[str, Any], marks: list[dict[str, Any]]) -> bool | None:
+    """Apply only unambiguous, single-corridor square wraps.
+
+    Return None if the paragraph would need line-by-line or two-sided flow.
+    Each pass starts from the original indents, even if pagination moved.
+    """
+    positions: dict[int, list[dict[str, Any]]] = {}
+    for mark in marks:
+        positions.setdefault(mark["id"], []).append(mark)
+    changed = False
+    for section in payload["sections"]:
+        items = section["items"]
+        width = section["width"] - section["left"] - section["right"]
+        bands = []
+        for row in items:
+            if "wrap" not in row and "overlays" not in row:
+                continue
+            pos = positions[row["id"]][0]
+            for box in row.get("overlays", ()):
+                top = pos["y"] + box["y"]
+                if top < 0 or top + box["height"] > section["height"]:
+                    return None
+            if "wrap" in row:
+                a = row["wrap"]
+                y0, y1 = pos["y"] + a["y0"], pos["y"] + a["y1"]
+                if y0 < 0 or y1 > section["height"]:
+                    return None
+                bands.append((pos["page"], y0, y1, a))
+        if not bands:
+            continue
+        for row in items:
+            if "separator" in row:
+                continue
+            if "cells" in row:
+                # A table may span the whole band with no cell marker inside it.
+                # Bound it from the first to the last cell on all covered pages.
+                cells = [part for cell in row["cells"] for part in cell["items"]]
+                start = min(
+                    (m["page"], m["y"] - 3) for part in cells for m in positions[part["id"]]
+                )
+                stop = max(
+                    (m["page"], m["y"] + max(part["size"], part["fixedHeight"]) + 3)
+                    for part in cells
+                    for m in positions[part["id"]]
+                )
+                if any(
+                    start < (page, bottom) and stop > (page, top) for page, top, bottom, _ in bands
+                ):
+                    return None
+                continue
+            if (
+                not row["boxWidth"]
+                and not row["label"]
+                and not any(
+                    s and ("previewWidth" in s or s.get("value", "").strip()) for s in row["spans"]
+                )
+            ):
+                continue
+            points = positions[row["id"]]
+            first, last = points[0], points[-1]
+            left, right = row.setdefault("original", (row["left"], row["right"]))
+            for page, top, bottom, a in bands:
+                if page < first["page"] or page > last["page"]:
+                    continue
+                if page == first["page"] and first["y"] >= bottom:
+                    continue
+                end = last["y"] + max(row["fixedHeight"], row["size"])
+                if page == last["page"] and end <= top:
+                    continue
+                if a["x1"] <= left or a["x0"] >= width - right:
+                    continue
+                if (
+                    len(points) != 2
+                    or first["page"] != last["page"]
+                    or first["y"] < top
+                    or end > bottom
+                ):
+                    return None
+                before, after = a["x0"] - left, width - right - a["x1"]
+                side = a["side"]
+                if side == "bothSides" and min(before, after) > 0:
+                    return None
+                if side == "largest" and before == after:
+                    return None
+                if side == "left" or (side != "right" and before > after):
+                    right = width - a["x0"]
+                else:
+                    left = a["x1"]
+                if width - left - right - max(row["first"], row["hanging"]) < max(
+                    row["size"], row["boxWidth"]
+                ):
+                    return None
+            if (left, right) != (row["left"], row["right"]):
+                row["left"], row["right"] = left, right
+                changed = True
+    return changed
 
 
 def layout(data: str, trial: Path | None = None) -> dict[str, Any]:
@@ -74,10 +173,20 @@ def layout(data: str, trial: Path | None = None) -> dict[str, Any]:
             s for s in faces if (s["font"].casefold(), s["weight"], s["style"]) not in external
         ]
         data = json.dumps(payload, ensure_ascii=False)
-    compiler = typst.Compiler(_PROGRAM, font_paths=fonts, sys_inputs={"data": data})
-    pages, warnings = compiler.compile_with_warnings(format="svg", timestamp=0)
-    if warnings or not isinstance(pages, list) or not 2 <= len(pages) <= 1001:
-        return {"reason": "LAYOUT_UNRESOLVED"}
+    for _ in range(4):
+        compiler = typst.Compiler(_PROGRAM, font_paths=fonts, sys_inputs={"data": data})
+        pages, warnings = compiler.compile_with_warnings(format="svg", timestamp=0)
+        if warnings or not isinstance(pages, list) or not 2 <= len(pages) <= 1001:
+            return {"reason": "LAYOUT_UNRESOLVED"}
+        marks = json.loads(compiler.query("metadata", field="value"))
+        changed = _reflow(payload, marks)
+        if changed is None:
+            return {"reason": "LAYOUT_WRAP_UNRESOLVED"}
+        if not changed:
+            break
+        data = json.dumps(payload, ensure_ascii=False)
+    else:
+        return {"reason": "LAYOUT_WRAP_UNRESOLVED"}
     # With fallback disabled the pinned SVG backend references the face's
     # .notdef outline for an unsupported glyph. Test the same faces and sizes
     # on a calibration page, never include that page in document coordinates.
@@ -87,7 +196,6 @@ def layout(data: str, trial: Path | None = None) -> dict[str, Any]:
     missing_ids = set(missing)
     if any(missing_ids.intersection(_GLYPHS.findall(page)) for page in pages[1:]):
         return {"reason": "LAYOUT_GLYPH_MISSING"}
-    marks = json.loads(compiler.query("metadata", field="value"))
     return {"pages": len(pages) - 1, "marks": marks}
 
 

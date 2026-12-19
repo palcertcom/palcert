@@ -49,6 +49,7 @@ class NumberingLevel:
     paragraph: RawParagraphProperties = field(default_factory=RawParagraphProperties.empty)
     run: RawRunProperties = field(default_factory=RawRunProperties.empty)
     style_id: str | None = None
+    suffix: str | None = None
 
     @property
     def indentation(self) -> RawIndentation:
@@ -85,6 +86,8 @@ class ResolvedNumbering:
     start: int | None
     level_text: str | None
     indentation: RawIndentation
+    marker_run: RawRunProperties = field(default_factory=RawRunProperties.empty)
+    suffix: str = "tab"
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +159,14 @@ class NumberingCatalogue:
             start=start,
             level_text=level_text,
             indentation=indentation,
+            marker_run=override.run
+            if override and override.run != RawRunProperties.empty()
+            else base.run
+            if base
+            else RawRunProperties.empty(),
+            suffix=(override.suffix if override else None)
+            or (base.suffix if base else None)
+            or "tab",
         )
 
 
@@ -215,6 +226,7 @@ def _parse_level(element: Element, namespaces: Namespaces) -> NumberingLevel | N
             start_element.get(namespaces.qn("w:val")) if start_element is not None else None
         ),
         level_text=value_of("w:lvlText"),
+        suffix=value_of("w:suff"),
         paragraph=parse_paragraph_properties(element.find(namespaces.qn("w:pPr")), namespaces),
         run=parse_run_properties(element.find(namespaces.qn("w:rPr")), namespaces),
         style_id=(style.get(namespaces.qn("w:val")) if style is not None else None),

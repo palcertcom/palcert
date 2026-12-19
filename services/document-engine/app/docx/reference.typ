@@ -10,6 +10,56 @@
   let pos = here().position()
   metadata((id: n, edge: edge, page: pos.page - 1, y: pos.y.pt()))
 }
+#let piece(spans) = {
+  for s in spans {
+    if s == none { linebreak() }
+    else if "previewWidth" in s {
+      box(width: s.previewWidth * 1pt, height: s.previewHeight * 1pt)
+    } else { face(s, s.value) }
+  }
+}
+#let line-content(p) = {
+  if p.label != none {
+    let label = face(p.label, p.label.value)
+    label
+    if p.label.suffix == "space" { face(p.label, " ") }
+    if p.label.suffix == "tab" {
+      context { h(calc.max(0pt, p.hanging * 1pt - measure(label).width)) }
+    }
+  }
+  if not p.tabbed { piece(p.spans) }
+  else {
+    context {
+      let chunks = ((),)
+      for s in p.spans {
+        if s != none and "tab" in s { chunks.push(()) }
+        else { chunks.last().push(s) }
+      }
+      let x = p.first * 1pt
+      let step = p.tabStep * 1pt
+      for (i, chunk) in chunks.enumerate() {
+        let part = piece(chunk)
+        let width = measure(part).width
+        if i > 0 {
+          let stop = p.stops.find(s => s.first() * 1pt > x)
+          let target = if stop == none { (calc.floor(x / step) + 1) * step }
+            else { stop.first() * 1pt }
+          if stop != none {
+            let side = stop.last()
+            if side == "center" { target -= width / 2 }
+            else if side == "end" or side == (if p.rtl {"left"} else {"right"}) {
+              target -= width
+            }
+          }
+          h(calc.max(0pt, target - x))
+          x = calc.max(x, target)
+        }
+        part
+        x += width
+      }
+    }
+  }
+}
 #let paragraph(p) = {
   set text(dir: if p.rtl {rtl} else {ltr}, size: p.size * 1pt, hyphenate: false)
   set par(leading: p.leading * 1pt, spacing: 0pt,
@@ -21,14 +71,18 @@
     height: if p.fixedHeight > 0 {p.fixedHeight * 1pt} else {auto},
     sticky: p.sticky, breakable: not p.keep,
     inset: (left: p.left * 1pt, right: p.right * 1pt), {
-    mark(p.id, "start")
-    for s in p.spans {
-      if s == none { linebreak() }
-      else if "previewWidth" in s {
-        box(width: s.previewWidth * 1pt, height: s.previewHeight * 1pt)
-      } else { face(s, s.value) }
+    if "overlays" in p {
+      for o in p.overlays {
+        place(top + left, dx: (o.x - p.left)*1pt, dy: o.y*1pt,
+          block(width: o.width*1pt, height: o.height*1pt, clip: true,
+            inset: (left: o.l*1pt, top: o.t*1pt, right: o.r*1pt, bottom: o.b*1pt), {
+              for item in o.items { paragraph(item) }
+            }))
+      }
     }
-    mark(p.id, "end")
+    if p.id >= 0 { mark(p.id, "start") }
+    line-content(p)
+    if p.id >= 0 { mark(p.id, "end") }
   })
 }
 #for section in doc.sections {
@@ -38,16 +92,24 @@
   for p in section.items {
     if p.newpage { pagebreak() }
     if "separator" in p {
-      mark(p.id, "start")
+      if "reserve" in p {
+        block(height: p.reserve*1pt, above: 0pt, below: 0pt,
+          breakable: false, mark(p.id, "start"))
+      } else { mark(p.id, "start") }
       pagebreak()
       mark(p.id, "end")
     } else if "cells" in p {
       // Direction places the first logical column on the correct side.
       set text(dir: if p.rtl {rtl} else {ltr})
-      table(columns: p.widths.map(w => w * 1pt), inset: 3pt, stroke: 0.5pt,
+      block(width: 100%, above: 0pt, below: 0pt,
+        inset: (left: p.x * 1pt, right: p.tail * 1pt),
+        table(columns: p.widths.map(w => w * 1pt), inset: 3pt, stroke: 0.5pt,
         ..p.cells.map(cell => table.cell(colspan: cell.span, {
           for para in cell.items { paragraph(para) }
-        })))
-    } else { paragraph(p) }
+        }))))
+    } else {
+      paragraph(p)
+      if p.endBreak { pagebreak() }
+    }
   }
 }

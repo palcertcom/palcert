@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from fractions import Fraction
 
+from app.docx.anchors import Anchor
 from app.docx.nodes import NodeLocator, Story
 from app.docx.numbering import ResolvedNumbering
 from app.docx.properties import (
@@ -132,6 +133,7 @@ class DrawingNode:
     has_alternative_text: bool
     relationship_id: str | None
     no_wrap: bool = False
+    anchor: Anchor | None = None
 
     def to_json(self) -> dict[str, object]:
         payload: dict[str, object] = {
@@ -236,6 +238,9 @@ class ParagraphNode:
     # Internal layout input. A paragraph mark has its own formatting, even
     # when there is no text run. Never add a character to represent it.
     mark_half_points: int | None = None
+    marker: EffectiveRunProperties | None = None
+    default_tab_twips: int | None = None
+    tab_stops: tuple[tuple[int, str], ...] = ()
 
     @property
     def visible_text(self) -> str:
@@ -279,6 +284,7 @@ class TableNode:
     rtl: bool = False
     grid: tuple[int, ...] = ()
     floating: bool = False
+    indent_twips: int | None = 0
 
     @property
     def row_count(self) -> int:
@@ -317,6 +323,7 @@ class StoryNode:
     part_name: str | None
     section_index: int | None
     paragraph_ids: tuple[str, ...]
+    drawing_owner: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
