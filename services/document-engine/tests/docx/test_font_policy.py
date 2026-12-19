@@ -1002,3 +1002,58 @@ def test_approved_calibration_table_margins_are_opt_in(setup_case):
     assert trial["adjustedTables"] == [NODE]
     assert trial["candidatePages"] == baseline["candidatePages"] == 1
     assert trial["docxEvidence"] is False and "adjustedTables" not in baseline
+
+
+def test_approved_borderless_trial_has_separate_profile(setup_case):
+    from tests.docx.test_calibration_tables import GRID, NODE, fixture
+
+    opts = setup_case(p("A", font=BASE))
+    original = fixture(rules="", grid=GRID)
+    opts["source"].write_bytes(original)
+    control = inspect_template(**opts, calibrate=True)
+    result = inspect_template(**opts, approved_calibration=True)
+    trial = result.pop("calibrationTrial")
+    assert "borderlessTables" not in control.pop("calibrationTrial")
+    assert control == result and opts["source"].read_bytes() == original
+    assert trial["profile"] == "LINE_BOX_TRIAL_V6"
+    assert trial["borderlessTables"] == trial["adjustedTables"] == [NODE]
+    assert trial["candidatePages"] == 1 and trial["docxEvidence"] is False
+
+
+def test_same_picture_keeps_each_anchor_without_changing_flow(setup_case):
+    from tests.docx.test_anchor_layout import anchor
+
+    def picture(y):
+        return owner(anchor("none", y=y, extra='<a:blip r:embed="rId5"/>')).replace(FONT, BASE)
+
+    opts = setup_case(picture(0) + picture(-1000) + picture(-120) + p("A", font=BASE))
+    data = opts["source"].read_bytes()
+    control = inspect_template(**opts, calibrate=True)
+    result = inspect_template(**opts, approved_calibration=True)
+    trial = result.pop("calibrationTrial")
+    baseline = control.pop("calibrationTrial")
+    assert control == result and opts["source"].read_bytes() == data
+    assert "pictureProjections" not in baseline
+    assert baseline["positions"] == trial["positions"]
+    rows = trial["pictureProjections"]
+    assert [r["placement"] for r in rows] == ["INSIDE", "OFF_PAGE", "PARTIAL"]
+    assert {r["nodeId"] for r in rows} == set(trial["objects"])
+    assert rows[1]["boundsPt"][3] < 0 and trial["docxEvidence"] is False
+    assert "rId5" not in str(rows)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        '<a:blip r:link="rId5"/>',
+        '<a:blip r:embed="rId5"/><a:blip r:embed="rId6"/>',
+        '<a:blip r:embed="rId5"/><a:xfrm rot="90"/>',
+    ],
+)
+def test_unsupported_picture_geometry_does_not_guess_bounds(setup_case, extra):
+    from tests.docx.test_anchor_layout import anchor
+
+    body = owner(anchor("none", extra=extra)).replace(FONT, BASE) + p("A", font=BASE)
+    trial = inspect_template(**setup_case(body), approved_calibration=True)["calibrationTrial"]
+    assert "pictureProjections" not in trial
+    assert len(trial["objects"]) == 1

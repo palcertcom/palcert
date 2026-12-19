@@ -20,7 +20,9 @@ class Anchor:
     insets: tuple[int, int, int, int] | None = None
 
 
-def anchor_geometry(drawing: Element, ns: Namespaces) -> Anchor | None:
+def anchor_geometry(
+    drawing: Element, ns: Namespaces, *, allow_picture: bool = False
+) -> Anchor | None:
     """Never infer geometry from a VML fallback, a group or an unknown transform."""
     if len(drawing) != 1 or drawing[0].tag != ns.qn("wp:anchor"):
         return None
@@ -97,6 +99,15 @@ def anchor_geometry(drawing: Element, ns: Namespaces) -> Anchor | None:
                 return None
             nums.append(value)
         insets = (nums[0], nums[1], nums[2], nums[3])
+        mode = "none"
+    elif allow_picture and wrap.tag == ns.qn("wp:wrapNone") and not boxes:
+        blips = list(item.iter(ns.qn("a:blip")))
+        if (
+            len(blips) != 1
+            or not blips[0].get(ns.qn("r:embed"))
+            or ns.qn("r:link") in blips[0].attrib
+        ):
+            return None
         mode = "none"
     elif wrap.tag == ns.qn("wp:wrapSquare") and not boxes:
         mode = wrap.get("wrapText", "")

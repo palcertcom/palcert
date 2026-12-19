@@ -82,6 +82,11 @@ def assess(first: dict[str, Any], repeat: dict[str, Any], review: Review) -> dic
         or trial.get("faceCounts", {}).get("UNAVAILABLE")
     ):
         issues.add("INCOMPLETE_TRIAL")
+    if trial.get("borderlessTables"):
+        # Text positions cannot establish invisible physical edge positions.
+        issues.add("BORDERLESS_TABLE_REVIEW")
+    if any(row["placement"] != "INSIDE" for row in trial.get("pictureProjections", [])):
+        issues.add("PICTURE_PLACEMENT")
     if type(pages) is not int or pages < 1 or pages != trial.get("candidatePages"):
         issues.add("PAGE_COUNT")
     if not review.critical_starts_checked:

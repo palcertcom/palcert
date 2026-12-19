@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from app.docx.analyzer import verify_source_integrity
+from app.docx.calibration_images import picture_offsets, project_pictures
 from app.docx.calibration_review import Review, assess
 from app.docx.calibration_tables import table_insets
 from app.docx.document import read_document
@@ -190,7 +191,8 @@ def inspect_template(
     digest = hashlib.sha256(data).hexdigest()
     package = DocxPackage.open(io.BytesIO(data), limits, warnings)
     try:
-        result_doc = read_document(package, limits, warnings)
+        result_doc = read_document(package, limits, warnings, index_elements=approved_calibration)
+        offsets = picture_offsets(result_doc) if approved_calibration else {}
         model = result_doc.model
         margins = (
             table_insets(package, result_doc.context.namespaces, model)
@@ -259,6 +261,7 @@ def inspect_template(
                         **{d.locator.node_id: "image" for d in model.drawings if d.relationship_id},
                     },
                 )
+                project_pictures(model, offsets, result["calibrationTrial"])
             if probe_marker_space:
                 result["markerSpaceProbe"] = policy_trial(
                     model,

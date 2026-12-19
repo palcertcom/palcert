@@ -22,7 +22,15 @@ NODE = "main/body/tbl:1"
 
 
 def fixture(
-    *, compat=COMPAT, pad=PAD, props="", rules=RULES, extra="", named=False, duplicate=False
+    *,
+    compat=COMPAT,
+    pad=PAD,
+    props="",
+    rules=RULES,
+    extra="",
+    named=False,
+    duplicate=False,
+    grid="",
 ):
     face = p("A", font="Fixture Test")
     cells = cell(2000, body=face, unit="dxa", extra=extra) + cell(2000, body=face, unit="dxa")
@@ -30,7 +38,7 @@ def fixture(
     if named:
         props += '<w:tblStyle w:val="NormalTable"/>'
     return DocxBuilder(
-        body=f'<w:tbl><w:tblPr><w:tblW w:type="dxa" w:w="4000"/>{rules}{props}</w:tblPr><w:tr>{cells}</w:tr></w:tbl>'
+        body=f'<w:tbl><w:tblPr><w:tblW w:type="dxa" w:w="4000"/>{rules}{props}</w:tblPr>{grid}<w:tr>{cells}</w:tr></w:tbl>'
         + section_properties(),
         styles=styles_part(entry * (2 if duplicate else 1)) if pad else None,
         settings=settings_part(compat) if compat else None,
@@ -89,6 +97,7 @@ def example(kind="dxa", rtl=False, align=None):
         locator=SimpleNamespace(node_id=NODE),
         rows=[SimpleNamespace(cells=[SimpleNamespace(paragraph_ids=["first"])])],
         alignment=align,
+        outer_rules=(4, 4),
         width_type=kind,
         width_twips=5000,
         rtl=rtl,
@@ -138,3 +147,48 @@ def test_skip_without_partial_mutation(case):
     before = deepcopy(data)
     assert adjust_tables(data, nodes, model, margins) == []
     assert data == before
+
+
+GRID = '<w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>'
+NIL = (
+    "<w:tcBorders>"
+    + "".join(f'<w:{side} w:val="nil"/>' for side in ("top", "left", "bottom", "right"))
+    + "</w:tcBorders>"
+)
+
+
+@pytest.mark.parametrize("extra", ["", NIL])
+def test_explicit_grid_with_unruled_default_style(extra):
+    assert read(
+        fixture(rules="", grid=GRID, extra=extra, props='<w:tblInd w:type="dxa" w:w="93"/>')
+    ) == {NODE: 108}
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"grid": GRID.replace("2000", "1999", 1)},
+        {"props": "<w:tblBorders/>"},
+        {"extra": NIL.replace("nil", "single", 1)},
+        {"extra": '<w:tcBorders><w:top w:val="nil"/></w:tcBorders>'},
+        {"pad": PAD + '<w:basedOn w:val="Other"/>'},
+        {"pad": PAD.replace("</w:tblPr>", "<w:tblBorders/></w:tblPr>")},
+        {"named": True},
+    ],
+)
+def test_uncertain_grid_retains_control_geometry(options):
+    assert read(fixture(**{"rules": "", "grid": GRID, **options})) == {}
+
+
+@pytest.mark.parametrize(("align", "delta"), [(None, -5.4), ("center", 0)])
+def test_borderless_grid_preserves_width_and_center(align, delta):
+    args = example(align=align)
+    args[2].tables[0].outer_rules = (None, None)
+    item = args[0]["sections"][0]["items"][0]
+    item.update(x=4.65, tail=-4.65)
+    assert adjust_tables(*args) == [NODE]
+    assert item["noHorizontalEdges"] is True
+    assert item["x"] == pytest.approx(4.65 + delta)
+    assert item["tail"] == pytest.approx(-item["x"])
+    assert item["widths"] == [100, 100]
+    assert item["cells"][0]["items"][0]["left"] == pytest.approx(2.4)

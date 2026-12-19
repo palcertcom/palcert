@@ -438,19 +438,36 @@ master's and doctoral work.
 
 ### Mode 14 table margins in approved calibration
 
-`LINE_BOX_TRIAL_V5` applies only when at least one table uses a supported
-margin adjustment. `adjustedTables` identifies those tables. The ordinary
+`LINE_BOX_TRIAL_V5` covers supported adjustments to ruled tables.
+`LINE_BOX_TRIAL_V6` also covers unruled tables. `adjustedTables` identifies those tables. The ordinary
 profile and unapproved geometry trials keep their previous behavior.
 
 For an explicit compatibility mode of 14, check the named or default table
 style for one symmetric pair of horizontal cell margins (60–360 twips).
-Skip ambiguous styles, direct overrides, cell spacing, nonzero indents,
+For ruled tables, skip ambiguous styles, direct overrides, cell spacing, nonzero indents,
 unsupported alignments, missing top or bottom rules and uncertain mappings.
 The calculation is limited to top-level tables and must fit the sheet.
 Preserve the width of a start-aligned fixed or automatic table and move its
 leading rule out by the margin. A full-width percentage grid must corroborate
 the body width plus both margins and keep each column at least as wide as
 the original estimate. Account for the fixed renderer padding exactly once.
+
+An unruled grid must use the default table style without inheritance or
+conditional formatting. Require a fixed width matching the column sum,
+left-to-right column order and no visible or ambiguous cell borders.
+Preserve the centre of a centred grid and the paragraph offset of a
+start-aligned grid. Remove synthetic horizontal rules only after fit checks.
+Compare the centres of centred text or leading edges of left-aligned text
+against the reference on the same page. The `borderlessTables` list triggers
+`BORDERLESS_TABLE_REVIEW` because text alone cannot verify invisible edges.
+
+The approved trial also reports `pictureProjections` for supported embedded
+pictures with no wrapping, in single-page main-body paragraphs on single-column
+sheets. Project column and paragraph offsets independently for each drawing,
+including repeated references to the same media. Bounds are in points from
+the top left of the physical sheet. An `INSIDE` projection still needs PDF
+evidence. Both `PARTIAL` and `OFF_PAGE` trigger `PICTURE_PLACEMENT` even
+when the supplied edge differences are zero. Source anchors remain intact.
 
 Use independent edge checks. Compare visible outer rules separately from
 cell content and paragraph locations. A grid without visible rules needs a

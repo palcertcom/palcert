@@ -6,7 +6,7 @@ from typing import Any
 from xml.etree.ElementTree import Element
 
 from app.docx.document import _related_root
-from app.docx.model import ParagraphNode, StructuralModel
+from app.docx.model import ParagraphNode, StructuralModel, TableNode
 from app.docx.namespaces import Namespaces
 from app.docx.package import REL_SETTINGS, REL_STYLES, DocxPackage
 from app.docx.units import parse_int
@@ -26,6 +26,35 @@ def _symmetric_margin(style: Element, ns: Namespaces) -> int | None:
         return None
     left, right = (parse_int(s.get(q("w:w"))) for s in sides)
     return left if left is not None and left == right and 60 <= left <= 360 else None
+
+
+def _plain_grid(element: Element, table: TableNode, ns: Namespaces) -> bool:
+    """Absence of resolved rules alone is insufficient evidence of an unruled grid."""
+    q = ns.qn
+    if (
+        table.style_id is not None
+        or table.outer_rules != (None, None)
+        or table.width_type != "dxa"
+        or not table.grid
+        or min(table.grid) <= 0
+        or sum(table.grid) != table.width_twips
+        or table.floating
+        or table.indent_twips is None
+        or table.rtl
+        or len(element.findall(q("w:tblGrid"))) != 1
+        or any(
+            element.find(".//" + q(k)) is not None
+            for k in ("w:tblStyle", "w:tblBorders", "w:tblGridChange", "w:tcPrChange")
+        )
+    ):
+        return False
+    sides = {q(k) for k in ("w:top", "w:left", "w:bottom", "w:right")}
+    return all(
+        len(b) == 4
+        and {e.tag for e in b} == sides
+        and all(e.get(q("w:val")) in ("nil", "none") for e in b)
+        for b in element.iter(q("w:tcBorders"))
+    )
 
 
 def table_insets(package: DocxPackage, ns: Namespaces, model: StructuralModel) -> dict[str, int]:
@@ -53,6 +82,7 @@ def table_insets(package: DocxPackage, ns: Namespaces, model: StructuralModel) -
         return {}
     margins: dict[str, int | None] = {}
     defaults = []
+    plain_default = False
     for style in styles.findall(q("w:style")):
         if style.get(q("w:type")) != "table":
             continue
@@ -62,6 +92,10 @@ def table_insets(package: DocxPackage, ns: Namespaces, model: StructuralModel) -
         margins[name] = _symmetric_margin(style, ns)
         if style.get(q("w:default")) in ("1", "true", "on"):
             defaults.append(name)
+            plain_default = not any(
+                style.find(".//" + q(k)) is not None
+                for k in ("w:basedOn", "w:tblBorders", "w:tcBorders", "w:tblStylePr")
+            )
     default = defaults[0] if len(defaults) == 1 else ""
     roots = package.parse_part(main).findall(f"{q('w:body')}/{q('w:tbl')}")
     if len(roots) != len(model.tables):
@@ -71,7 +105,12 @@ def table_insets(package: DocxPackage, ns: Namespaces, model: StructuralModel) -
         if table.locator.node_id != f"main/body/tbl:{index}":
             return {}
         margin = margins.get(table.style_id or default)
-        if not margin or not all(table.outer_rules) or table.indent_twips != 0:
+        if not margin:
+            continue
+        if all(table.outer_rules):
+            if table.indent_twips != 0:
+                continue
+        elif not plain_default or not _plain_grid(element, table, ns):
             continue
         if any(
             element.find(".//" + q(key)) is not None
@@ -85,7 +124,7 @@ def table_insets(package: DocxPackage, ns: Namespaces, model: StructuralModel) -
 def adjust_tables(
     data: dict[str, Any], nodes: list[ParagraphNode], model: StructuralModel, insets: dict[str, int]
 ) -> list[str]:
-    """Move the outside rule while keeping the text edge inside the grid."""
+    """Account for cell margins without changing column order or overflowing the sheet."""
     targets = {
         t.rows[0].cells[0].paragraph_ids[0]: t
         for t in model.tables
@@ -97,11 +136,14 @@ def adjust_tables(
     adjusted = []
     for section in data["sections"]:
         for item in section["items"]:
-            if not item.get("cells") or item.get("noHorizontalEdges"):
+            if not item.get("cells"):
                 continue
             key = nodes[item["cells"][0]["items"][0]["id"]].locator.node_id
             table = targets.get(key)
             if table is None or table.alignment not in (None, "start", "center"):
+                continue
+            plain = table.outer_rules == (None, None)
+            if item.get("noHorizontalEdges") and not plain:
                 continue
             margin = insets[table.locator.node_id] / 20
             widths = item["widths"]
@@ -118,6 +160,9 @@ def adjust_tables(
                 widths = grid
                 x -= margin
                 tail -= margin
+            elif plain and table.alignment == "center":
+                # Symmetric padding preserves the stored grid's centre.
+                pass
             elif table.width_type in ("dxa", "auto") and table.alignment != "center":
                 shift = margin if table.rtl else -margin
                 x += shift
@@ -147,6 +192,8 @@ def adjust_tables(
             for row in rows:
                 row["left"] += extra
                 row["right"] += extra
+            if plain:
+                item["noHorizontalEdges"] = True
             item.update(x=x, tail=tail, widths=widths)
             adjusted.append(table.locator.node_id)
     return adjusted

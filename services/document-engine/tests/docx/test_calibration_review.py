@@ -188,3 +188,19 @@ def test_local_review_requires_paired_rerun(sample, tmp_path, monkeypatch, capsy
     cli.main()
     assert calls == [True, True]
     assert json.loads(capsys.readouterr().out)["calibrationReview"] == check(sample)
+
+
+@pytest.mark.parametrize("placement", ["OFF_PAGE", "PARTIAL"])
+def test_supplied_edges_do_not_override_off_sheet_projection(sample, placement):
+    trial = sample[0]["calibrationTrial"]
+    trial["pictureProjections"] = [{"nodeId": "image-1", "placement": placement}]
+    assert check(sample)["issues"] == ["PICTURE_PLACEMENT"]
+    trial["pictureProjections"][0]["placement"] = "INSIDE"
+    assert check(sample)["issues"] == []
+
+
+def test_unruled_grid_still_needs_review_despite_supplied_edges(sample):
+    sample[0]["calibrationTrial"]["borderlessTables"] = ["grid"]
+    sample[0]["calibrationTrial"]["objects"]["grid"] = "table"
+    sample[1]["boxes"]["grid"] = {"kind": "table", "edges_pt": [0, 0, 0, 0]}
+    assert check(sample)["issues"] == ["BORDERLESS_TABLE_REVIEW"]

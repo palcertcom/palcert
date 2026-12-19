@@ -378,10 +378,18 @@ def policy_trial(
     if calibrate:
         if table_margins is not None:
             report["adjustedTables"] = adjusted
+            unruled = {t.locator.node_id for t in model.tables if t.outer_rules == (None, None)}
+            plain = [node for node in adjusted if node in unruled]
+            if plain:
+                report["borderlessTables"] = plain
         report.update(
             {
                 "positions": positions,
-                "profile": "LINE_BOX_TRIAL_V5" if adjusted else "LINE_BOX_TRIAL_V4",
+                "profile": "LINE_BOX_TRIAL_V6"
+                if "borderlessTables" in report
+                else "LINE_BOX_TRIAL_V5"
+                if adjusted
+                else "LINE_BOX_TRIAL_V4",
                 "regularMarkers": regular_markers,
             }
         )
