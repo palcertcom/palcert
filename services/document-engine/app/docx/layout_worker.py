@@ -6,6 +6,7 @@ import json
 import re
 import resource
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -26,11 +27,8 @@ def available_variants(fonts: Any) -> set[tuple[str, int, str]]:
     return {(f.family.casefold(), f.weight, f.style) for f in fonts.fonts()}
 
 
-def _external_glyphs(payload: dict[str, Any], external: dict[tuple[str, int, str], Any]) -> bool:
-    """Some fonts have a blank .notdef. Inspect trusted font maps directly."""
-    from fontTools.ttLib import TTFont
-
-    requested: dict[tuple[str, int, str], set[int]] = {}
+def render_spans(payload: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """The exact same text fragments drive resolution and physical glyph checks."""
     for section in payload["sections"]:
         for item in section["items"]:
             rows = (
@@ -43,13 +41,29 @@ def _external_glyphs(payload: dict[str, Any], external: dict[tuple[str, int, str
                 for span in (s for row in parts for s in [row.get("label"), *row.get("spans", ())]):
                     if not span or "value" not in span:
                         continue
-                    key = (span["font"].casefold(), span["weight"], span["style"])
-                    if key in external:
-                        requested.setdefault(key, set()).update(map(ord, span["value"]))
+                    yield span
+
+
+def _external_glyphs(payload: dict[str, Any], external: dict[tuple[str, int, str], Any]) -> bool:
+    """Some fonts have a blank .notdef. Inspect trusted font maps directly."""
+    from fontTools.ttLib import TTFont
+
+    requested: dict[tuple[str, int, str], set[int]] = {}
+    for span in render_spans(payload):
+        key = (span["font"].casefold(), span["weight"], span["style"])
+        if key in external:
+            requested.setdefault(key, set()).update(map(ord, span["value"]))
     for key, points in requested.items():
         face = external[key]
         with TTFont(face.path, fontNumber=face.index, lazy=True) as font:
             cmap = font.getBestCmap()
+            # Some legacy symbol faces have only a Microsoft Symbol map.
+            # Read an exact private code in that face. Never shift a byte into
+            # the private range or infer an equivalent Unicode character.
+            if cmap is None and all(0xF000 <= code <= 0xF0FF for code in points):
+                symbol = font["cmap"].getcmap(3, 0)
+                if symbol is not None:
+                    cmap = symbol.cmap
             if not cmap or any(cmap.get(code) in (None, ".notdef") for code in points):
                 return False
     return True

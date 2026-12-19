@@ -11,6 +11,7 @@ from typing import Any
 
 from app.docx.analyzer import verify_source_integrity
 from app.docx.document import read_document
+from app.docx.font_policy import policy_trial, select_policy
 from app.docx.layout_worker import available_variants, reference_fonts
 from app.docx.limits import AnalyzerLimits
 from app.docx.model import StructuralModel
@@ -160,7 +161,16 @@ def inspect_template(
     names: bool = False,
     font_dir: Path | None = None,
     expected_font_digest: str | None = None,
+    font_policies: Path | None = None,
+    reference_font_dir: Path | None = None,
+    organization_id: str | None = None,
+    standard_version_id: str | None = None,
 ) -> dict[str, Any]:
+    if reference_font_dir is not None and not font_policies:
+        raise ValueError("A reference pack requires a pinned policy")
+    scope = (font_policies, organization_id, standard_version_id)
+    if any(v is not None for v in scope) and (not all(scope) or font_dir is None):
+        raise ValueError("A font policy requires a directory, organization and standard version")
     limits = AnalyzerLimits.default()
     warnings = WarningCollector(limits)
     data = _read(source, limits.max_part_bytes)
@@ -186,8 +196,31 @@ def inspect_template(
         pack = font_pack_digest(font_dir)
         if expected_font_digest is not None and expected_font_digest != pack:
             raise ValueError("Font pack digest mismatch")
+        policy = (
+            select_policy(_read(font_policies, 262144), organization_id, standard_version_id, pack)
+            if font_policies and organization_id and standard_version_id
+            else None
+        )
         inventory = _fonts(model, names, font_dir)
         trial = measure_layout(model, warnings, trial_fonts=font_dir.resolve())
+        if policy:
+            reference = layout
+            if reference_font_dir is not None:
+                if policy.reference_pack != font_pack_digest(reference_font_dir):
+                    raise ValueError("Reference font pack digest mismatch")
+                _fonts(model, False, reference_font_dir)
+                reference = measure_layout(
+                    model, warnings, trial_fonts=reference_font_dir.resolve()
+                )
+            elif policy.reference_pack is not None:
+                raise ValueError("This policy requires its pinned reference font directory")
+            result["fontPolicyTrial"] = policy_trial(
+                model, warnings, font_dir.resolve(), policy, trial, reference, names=names
+            )
+            if reference_font_dir is not None and policy.reference_pack != font_pack_digest(
+                reference_font_dir
+            ):
+                raise ValueError("Reference font pack changed during measurement")
         if font_pack_digest(font_dir) != pack:
             raise ValueError("Font pack changed during measurement")
         result["fontTrial"] = {
@@ -222,6 +255,12 @@ def main() -> None:
         "--font-dir", type=Path, help="Local trusted candidate fonts for a separate trial"
     )
     parser.add_argument("--font-sha256", help="Require the trial pack to match this digest")
+    parser.add_argument(
+        "--font-policies", type=Path, help="Trusted JSON registry for isolated font trials"
+    )
+    parser.add_argument("--organization-id", help="Exact organization scope")
+    parser.add_argument("--standard-version-id", help="Exact standard version scope")
+    parser.add_argument("--reference-font-dir", type=Path, help="Pinned exact faces for comparison")
     args = parser.parse_args()
     print(
         json.dumps(
@@ -231,6 +270,10 @@ def main() -> None:
                 names=args.font_names,
                 font_dir=args.font_dir,
                 expected_font_digest=args.font_sha256,
+                font_policies=args.font_policies,
+                reference_font_dir=args.reference_font_dir,
+                organization_id=args.organization_id,
+                standard_version_id=args.standard_version_id,
             ),
             sort_keys=True,
         )

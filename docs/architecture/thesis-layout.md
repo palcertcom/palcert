@@ -211,12 +211,96 @@ cannot establish which fonts or source produced them. The supplied PDF can
 be unrelated. The source DOCX is read again to check its digest before
 returning. The command accepts local DOCX files up to 64 MiB.
 
+### Organization and standard font profiles
+
+The document analysis is shared across standards. An operator can apply
+a separate font profile for one exact organization and standard version in
+the document engine. The profile has no defaults across tenants or versions.
+It cannot rewrite a thesis, alter declared font facts or populate the shared
+analysis cache. Neither the uploaded document nor a service request supplies
+the registry, font paths or scope. Use the organization and version IDs from
+the trusted check record. No policy is activated automatically.
+
+Run the strict font trial first. Create a private JSON registry using the
+reported pack digest and the site's approved mappings. These example IDs,
+digest and families are placeholders.
+
+```json
+{
+  "version": 1,
+  "profiles": [
+    {
+      "organizationId": "org-example",
+      "standardVersionId": "thesis-v3",
+      "fontPackSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "rules": [
+        {
+          "family": "Original Serif",
+          "weight": 400,
+          "style": "normal",
+          "mode": "SUBSTITUTE",
+          "useFamily": "Approved Serif"
+        },
+        {
+          "family": "Display Arabic",
+          "weight": 400,
+          "style": "italic",
+          "mode": "SIMULATE_ITALIC"
+        },
+        {
+          "family": "List Symbols",
+          "weight": 700,
+          "style": "normal",
+          "mode": "SIMULATE_BOLD"
+        }
+      ]
+    }
+  ]
+}
+```
+
+```sh
+python -m app.docx.layout_preflight template.docx \
+  --font-dir /private/approved-fonts --font-policies /private/profiles.json \
+  --organization-id org-example --standard-version-id thesis-v3
+```
+
+The registry is limited to 256 KiB, 128 profiles and 64 rules per profile.
+Duplicate keys, duplicate scopes, duplicate source faces, wildcards, missing
+scope and mismatched digests fail closed. Exact matches take precedence.
+Substitution takes one explicit step, preserving weight and style. A private
+symbol cannot cross families. A symbol-only face needs the exact original
+code in its Microsoft Symbol map. The worker never changes code points.
+Simulation requires the same family's regular face. It applies a 12-degree
+slant or a 0.025 em stroke to ink in memory, without modifying the font.
+For synthetic ink, a control render with the same underlying faces must
+agree on page count and all paragraph start and end page and vertical
+coordinates. A difference blocks the candidate count.
+
+The `fontPolicyTrial` report records the profile and pack digests and counts
+the requested faces by resolution mode. Add `--font-names` only for local
+diagnosis to see requested and physical faces. If a font is unavailable,
+`sectionProbe` identifies blocked sections (one-based) and tests complete
+sections separately. This probe never produces a whole-document count.
+
+The independent comparison uses the installed exact profile by default.
+For a different exact pack, add its digest as `referencePackSha256` on the
+profile and pass `--reference-font-dir`. Both must be present together.
+The reference is always rendered from the same source without mappings or
+simulation. `referenceCheck` is `MATCH`, `DIFFERENT` or `INDETERMINATE`.
+Only a match can populate `confirmedPages`. Equality of totals alone is
+insufficient. A match applies only to this document and reference profile.
+It cannot certify equivalence to Word or prove that all glyphs fit a box.
+Neither `candidatePages` nor `confirmedPages` is published as a shared DOCX
+fact or an approval. `docxEvidence` stays false on the local report.
+
 ## Regression evidence
 
 The synthetic fixtures in
 [the analyzer tests](../../services/document-engine/tests/docx/test_thesis_layout.py)
-[template tests](../../services/document-engine/tests/docx/test_template_layout.py) and
-[complex layout tests](../../services/document-engine/tests/docx/test_complex_layout.py)
+[template tests](../../services/document-engine/tests/docx/test_template_layout.py)
+[complex layout tests](../../services/document-engine/tests/docx/test_complex_layout.py) and
+[font profile tests](../../services/document-engine/tests/docx/test_font_policy.py)
 cover both language orders, a 200-word abstract fitting one page and spanning
 two, natural wrapping, explicit breaks, stale page hints, missing fonts and
 glyphs, index switches, linked results, captions, table positions, reference

@@ -1,7 +1,16 @@
 // Fixed program. Inputs are data. Never evaluate document strings as markup.
 #let doc = json(bytes(sys.inputs.data))
-#let face(s, value) = text(font: s.font, weight: s.weight, style: s.style,
-  fallback: false, size: s.size * 1pt, value)
+#let face(s, value) = {
+  // Synthetic ink exists only in the scoped in-memory trial. The physical
+  // family, weight, style and glyph coverage were checked independently.
+  let effect = s.at("effect", default: none)
+  let ink = text(font: s.font, weight: s.weight, style: s.style,
+    fallback: false, size: s.size * 1pt,
+    stroke: if effect == "BOLD" { 0.025em + black } else { none }, value)
+  if effect == "ITALIC" {
+    box(skew(ax: -12deg, origin: bottom + left, reflow: false, ink))
+  } else { ink }
+}
 // A separate non-document page supplies each exact face's missing glyph.
 #set page(width: 6000pt, height: 800pt, margin: 30pt)
 #box(width: 1pt, height: 1pt)

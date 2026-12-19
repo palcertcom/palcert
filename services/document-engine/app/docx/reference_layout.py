@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -23,6 +25,8 @@ class Layout:
     pages: int | None = None
     spans: dict[str, tuple[int, int]] = field(default_factory=dict)
     top_millipoints: dict[str, int] = field(default_factory=dict)
+    # Includes both edges of every split row. Never includes the text.
+    geometry_sha256: str | None = None
 
 
 class _UnavailableError(Exception):
@@ -569,7 +573,10 @@ def _render(
             spans[key] = (spans.get(key, (a, b))[0], b)
         if len(spans) != len(nodes):
             return Layout("LAYOUT_MARKER_MISMATCH")
-        return Layout("REFERENCE_V1", count, spans, tops)
+        digest = hashlib.sha256(
+            json.dumps([count, marks], sort_keys=True, allow_nan=False).encode()
+        ).hexdigest()
+        return Layout("REFERENCE_V1", count, spans, tops, digest)
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         return Layout("LAYOUT_WORKER_UNAVAILABLE")
 
@@ -739,6 +746,15 @@ def measure_layout(
     model: StructuralModel, warnings: WarningCollector, *, trial_fonts: Path | None = None
 ) -> Layout:
     """Only the explicit, bounded single-column profile can supply page evidence."""
+    return prepare_layout(model, warnings, lambda data, nodes: _render(data, nodes, trial_fonts))
+
+
+def prepare_layout(
+    model: StructuralModel,
+    warnings: WarningCollector,
+    render: Callable[[dict[str, Any], list[ParagraphNode]], Layout],
+) -> Layout:
+    """Share preparation across strict and scoped trials, never the resulting evidence."""
     if model.tables and warnings.has(WarningCode.TABLE_STYLE_CONDITIONAL_IGNORED):
         return Layout("LAYOUT_TABLE_UNSUPPORTED")
     if warnings.suppressed or any(
@@ -874,7 +890,7 @@ def measure_layout(
                 items.append(row)
         if len(done) != len(model.tables) or not pages or any(not s["items"] for s in pages):
             return Layout("LAYOUT_INCOMPLETE")
-        return _render({"faces": list(faces.values()), "sections": pages}, nodes, trial_fonts)
+        return render({"faces": list(faces.values()), "sections": pages}, nodes)
     except _UnavailableError as error:
         return Layout(str(error))
 
