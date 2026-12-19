@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { SafeWebhookHttpClient } from '../src/modules/webhooks/http/safe-webhook-http-client';
+import { WebhookGatewayService } from '../src/modules/webhooks/services/webhook-gateway.service';
 import { API, type AuthClient } from './support/auth-client';
 import {
   createTenant,
@@ -99,30 +101,40 @@ describe('Webhooks — organization API (e2e)', () => {
     client: AuthClient = admin,
     root: string = base(),
   ): Promise<void> {
-    const [endpoint] = await context.adminDb.$queryRawUnsafe<
-      Array<{ pending_config_version_id: string | null }>
-    >(
-      `SELECT "pending_config_version_id" FROM "webhook_endpoints" WHERE "id" = $1::uuid`,
-      endpointId,
-    );
-    const configId = endpoint!.pending_config_version_id!;
-    const asked = await client.post(`${root}/endpoints/${endpointId}/verify`, {}, key());
-    const [opened] = await context.prisma.$queryRawUnsafe<
-      Array<{ app_webhook_verification_attempt_open: string }>
-    >(
-      `SELECT app_webhook_verification_attempt_open($1::uuid,$2::uuid, now())`,
-      asked.body.operationId,
-      configId,
-    );
-    const attemptId = opened!.app_webhook_verification_attempt_open;
-    await context.prisma.$executeRawUnsafe(
-      `SELECT app_webhook_verification_attempt_close($1::uuid,'SUCCEEDED',NULL,200,10)`,
-      attemptId,
-    );
-    await context.prisma.$executeRawUnsafe(
-      `SELECT app_webhook_config_activate($1::uuid)`,
-      attemptId,
-    );
+    // Let the real worker own the attempt. Opening a second attempt here races
+    // recovery, which must close any open attempt as WORKER_INTERRUPTED.
+    const gateway = context.workerApp.get(WebhookGatewayService);
+    const http = context.workerApp.get(SafeWebhookHttpClient);
+    const receiver = jest.spyOn(http, 'send').mockImplementation(async (request) => {
+      const { challenge } = JSON.parse(request.body.toString('utf8')) as { challenge: string };
+      return {
+        statusCode: 200,
+        challengeEcho: challenge,
+        retryAfter: undefined,
+        durationMs: 10,
+        pinnedAddress: '192.0.2.1',
+      };
+    });
+    try {
+      const asked = await client.post(`${root}/endpoints/${endpointId}/verify`, {}, key());
+      expect(asked.status).toBe(202);
+      const operationId: string = asked.body.operationId;
+      const deadline = Date.now() + 10_000;
+      while (Date.now() < deadline) {
+        const operation = await gateway.readVerificationOperation(operationId);
+        if (operation?.settled_at) {
+          expect(operation.endpoint_id).toBe(endpointId);
+          expect(operation.attempt_count).toBe(BigInt(1));
+          expect(operation.succeeded_attempt_id).toEqual(expect.any(String));
+          expect(receiver).toHaveBeenCalledTimes(1);
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      throw new Error('Webhook verification did not settle');
+    } finally {
+      receiver.mockRestore();
+    }
   }
 
   /**
@@ -530,30 +542,7 @@ describe('Webhooks — organization API (e2e)', () => {
     it('refuses when nothing is waiting to be verified', async () => {
       const created = await createEndpoint();
       const endpointId = created.body.endpointId;
-      // Clear the pending configuration the way a real verification does — by
-      // activating it through the approved system path. Editing the row
-      // directly is refused, which is the guard doing its job.
-      const [config] = await context.adminDb.$queryRawUnsafe<Array<{ id: string }>>(
-        `SELECT "id" FROM "webhook_endpoint_config_versions" WHERE "endpoint_id" = $1::uuid`,
-        endpointId,
-      );
-      const asked = await admin.post(`${base()}/endpoints/${endpointId}/verify`, {}, key());
-      const [attempt] = await context.prisma.$queryRawUnsafe<
-        Array<{ app_webhook_verification_attempt_open: string }>
-      >(
-        `SELECT app_webhook_verification_attempt_open($1::uuid,$2::uuid, now())`,
-        asked.body.operationId,
-        config!.id,
-      );
-      const attemptId = attempt!.app_webhook_verification_attempt_open;
-      await context.prisma.$executeRawUnsafe(
-        `SELECT app_webhook_verification_attempt_close($1::uuid,'SUCCEEDED',NULL,200,10)`,
-        attemptId,
-      );
-      await context.prisma.$executeRawUnsafe(
-        `SELECT app_webhook_config_activate($1::uuid)`,
-        attemptId,
-      );
+      await activate(endpointId);
 
       const response = await admin.post(`${base()}/endpoints/${endpointId}/verify`, {}, key());
       expect(response.status).toBe(409);
@@ -612,7 +601,6 @@ describe('Webhooks — organization API (e2e)', () => {
       const endpointId = created.body.endpointId;
 
       await admin.put(`${base()}/endpoints/${endpointId}/description`, { description: 'Renamed' });
-      await admin.post(`${base()}/endpoints/${endpointId}/verify`, {}, key());
       await activate(endpointId);
       await admin.put(
         `${base()}/endpoints/${endpointId}/subscriptions`,
@@ -631,6 +619,9 @@ describe('Webhooks — organization API (e2e)', () => {
       await admin.post(`${base()}/endpoints/${endpointId}/disable`, {});
 
       const actions = await auditActions(endpointId);
+      expect(
+        actions.filter((action) => action === 'WEBHOOK_ENDPOINT_VERIFICATION_REQUESTED'),
+      ).toHaveLength(1);
       for (const expected of [
         'WEBHOOK_ENDPOINT_CREATED',
         'WEBHOOK_ENDPOINT_RENAMED',
