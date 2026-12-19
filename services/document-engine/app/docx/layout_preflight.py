@@ -11,6 +11,7 @@ from typing import Any
 
 from app.docx.analyzer import verify_source_integrity
 from app.docx.calibration_review import Review, assess
+from app.docx.calibration_tables import table_insets
 from app.docx.document import read_document
 from app.docx.font_policy import policy_trial, select_policy
 from app.docx.layout_worker import available_variants, reference_fonts
@@ -189,7 +190,14 @@ def inspect_template(
     digest = hashlib.sha256(data).hexdigest()
     package = DocxPackage.open(io.BytesIO(data), limits, warnings)
     try:
-        model = read_document(package, limits, warnings).model
+        result_doc = read_document(package, limits, warnings)
+        model = result_doc.model
+        margins = (
+            table_insets(package, result_doc.context.namespaces, model)
+            if approved_calibration
+            else None
+        )
+        del result_doc
     finally:
         package.close()
     layout = measure_layout(model, warnings)
@@ -241,6 +249,7 @@ def inspect_template(
                     reference,
                     names=False,
                     calibrate=True,
+                    table_margins=margins,
                 )
             if approved_calibration:
                 result["calibrationTrial"].update(

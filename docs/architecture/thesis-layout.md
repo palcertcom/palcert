@@ -436,6 +436,27 @@ result of a production check. Keep the four development examples separate
 from the eight independent validation examples across Arabic and English
 master's and doctoral work.
 
+### Mode 14 table margins in approved calibration
+
+`LINE_BOX_TRIAL_V5` applies only when at least one table uses a supported
+margin adjustment. `adjustedTables` identifies those tables. The ordinary
+profile and unapproved geometry trials keep their previous behavior.
+
+For an explicit compatibility mode of 14, check the named or default table
+style for one symmetric pair of horizontal cell margins (60–360 twips).
+Skip ambiguous styles, direct overrides, cell spacing, nonzero indents,
+unsupported alignments, missing top or bottom rules and uncertain mappings.
+The calculation is limited to top-level tables and must fit the sheet.
+Preserve the width of a start-aligned fixed or automatic table and move its
+leading rule out by the margin. A full-width percentage grid must corroborate
+the body width plus both margins and keep each column at least as wide as
+the original estimate. Account for the fixed renderer padding exactly once.
+
+Use independent edge checks. Compare visible outer rules separately from
+cell content and paragraph locations. A grid without visible rules needs a
+different reference measurement. A drawing with an off-sheet anchor cannot
+be counted as a successful image comparison without a matching reference.
+
 ### Conditional flow around missing list markers
 
 Use `--calibrate --probe-marker-space` only with an operator-selected, pinned

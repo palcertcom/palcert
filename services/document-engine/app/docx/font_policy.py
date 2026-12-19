@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from app.docx import calibration
+from app.docx.calibration_tables import adjust_tables
 from app.docx.layout_worker import available_variants, reference_fonts, render_spans
 from app.docx.model import ParagraphNode, StructuralModel
 from app.docx.reference_layout import Layout, _render, prepare_layout
@@ -243,6 +244,7 @@ def policy_trial(
     names: bool,
     calibrate: bool = False,
     probe_marker_space: bool = False,
+    table_margins: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Render a separate payload. Measurements cannot enter cached document facts."""
     if probe_marker_space and not calibrate:
@@ -255,6 +257,7 @@ def policy_trial(
     probe: dict[str, Any] = {}
     positions: list[dict[str, Any]] = []
     regular_markers: list[str] = []
+    adjusted: list[str] = []
 
     def render(data: dict[str, Any], nodes: list[ParagraphNode]) -> Layout:
         for face in data["faces"]:
@@ -321,6 +324,8 @@ def policy_trial(
         data["faces"] = list(faces.values())
         if calibrate:
             calibration.annotate(data, nodes, model)
+            if table_margins:
+                adjusted.extend(adjust_tables(data, nodes, model, table_margins))
         if effects:
             control = _render(data, nodes, folder)
             if not control.pages:
@@ -371,10 +376,12 @@ def policy_trial(
         probe["simulationGeometryMatches"] = report.pop("simulationGeometryMatches")
         report["sectionProbe"] = probe
     if calibrate:
+        if table_margins is not None:
+            report["adjustedTables"] = adjusted
         report.update(
             {
                 "positions": positions,
-                "profile": "LINE_BOX_TRIAL_V4",
+                "profile": "LINE_BOX_TRIAL_V5" if adjusted else "LINE_BOX_TRIAL_V4",
                 "regularMarkers": regular_markers,
             }
         )

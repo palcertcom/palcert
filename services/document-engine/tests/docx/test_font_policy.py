@@ -985,3 +985,20 @@ def test_approved_exceptions_are_optional_and_scoped(setup_case):
 def test_approved_profile_rejects_even_unused_exceptions(setup_case, rule):
     with pytest.raises(ValueError, match="Unsupported phase 3"):
         inspect_template(**setup_case(p("A", font=BASE), rule), approved_calibration=True)
+
+
+def test_approved_calibration_table_margins_are_opt_in(setup_case):
+    from tests.docx.test_calibration_tables import NODE, fixture
+
+    opts = setup_case(p("A", font=BASE))
+    original = fixture()
+    opts["source"].write_bytes(original)
+    control = inspect_template(**opts, calibrate=True)
+    measured = inspect_template(**opts, approved_calibration=True)
+    trial = measured.pop("calibrationTrial")
+    baseline = control.pop("calibrationTrial")
+    assert measured == control and opts["source"].read_bytes() == original
+    assert trial["profile"] == "LINE_BOX_TRIAL_V5"
+    assert trial["adjustedTables"] == [NODE]
+    assert trial["candidatePages"] == baseline["candidatePages"] == 1
+    assert trial["docxEvidence"] is False and "adjustedTables" not in baseline
