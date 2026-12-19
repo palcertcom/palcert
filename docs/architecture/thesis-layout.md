@@ -358,6 +358,26 @@ text span and the highest matching span on that first baseline. A paragraph
 can begin with a smaller font than the line's tallest run. These two
 offsets answer different questions and must be reported separately.
 
+### Fourth calibration profile
+
+`LINE_BOX_TRIAL_V4` and `TAB_MARKER_SPACE_V3` start a tab-suffixed list
+label at the paragraph's leading indent less its hanging amount. The label
+and tab then advance to the text indent. The calculation uses the right
+edge for RTL and the left for LTR. It only applies to start-aligned or
+justified rows with text, no first-line override, no floating exclusions
+or overlays, and a hanging amount within the indent.
+
+For comparison with a reference that renders a bold request as regular
+symbol ink, an operator can replace `SIMULATE_BOLD` in the list-symbol
+example with `REGULAR_BULLET` in a separate pinned trial. The new rule
+applies only during calibration to a top-level private-use bullet. It
+requires the identical family and code point, a normal style, the 700
+request and an available 400 face. An exact face still wins. If any
+other span uses the requested face the exception is unavailable. No
+stroke is added. This comparison cannot confirm pages or change ordinary
+font requirements. Inspect ink and both coordinates independently because
+matching vertical measurements can conceal a horizontal displacement.
+
 ### Conditional flow around missing list markers
 
 Use `--calibrate --probe-marker-space` only with an operator-selected, pinned

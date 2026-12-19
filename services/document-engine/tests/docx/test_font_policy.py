@@ -835,3 +835,117 @@ def test_outer_rule_does_not_shrink_content_minimum(setup_case):
     grid = grid.replace("<w:tr>", '<w:tr><w:trPr><w:trHeight w:val="800"/></w:trPr>', 1)
     a, b, _ = inspect_template(**setup_case(grid), calibrate=True)["calibrationTrial"]["positions"]
     assert b["topPt"] - a["topPt"] == pytest.approx(40.5)
+
+
+@pytest.mark.parametrize("rtl", [True, False])
+@pytest.mark.parametrize(
+    ("suffix", "indent", "hanging", "expected"),
+    [
+        ("tab", 720, 360, 18),
+        ("tab", 960, 240, 36),
+        ("tab", 360, 360, 0),
+        ("space", 720, 360, 36),
+        ("tab", 120, 360, 6),
+    ],
+)
+def test_tabbed_label_uses_leading_indent_once(
+    setup_case, monkeypatch, rtl, suffix, indent, hanging, expected
+):
+    from tests.docx.builder import W
+
+    numbering = (
+        f'<w:numbering xmlns:w="{W}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0">'
+        f'<w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="A"/><w:suff w:val="{suffix}"/>'
+        f'<w:pPr><w:ind w:left="{indent}" w:hanging="{hanging}"/></w:pPr>'
+        f"<w:rPr>{fonts(BASE)}</w:rPr></w:lvl></w:abstractNum>"
+        '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>'
+    )
+    props = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' + (
+        "<w:bidi/>" if rtl else ""
+    )
+    body = p("A A A", props, font=BASE)
+    opts = setup_case(body)
+    opts["source"].write_bytes(
+        DocxBuilder(body=body + section_properties(), numbering=numbering).build()
+    )
+    real = fp._render
+    positions = []
+
+    def observe(data, *args):
+        if data.get("calibrate"):
+            row = data["sections"][0]["items"][0]
+            positions.append((row["left"], row["right"], row["hanging"]))
+        return real(data, *args)
+
+    monkeypatch.setattr(fp, "_render", observe)
+    result = inspect_template(**opts, calibrate=True)
+    assert result["calibrationTrial"]["candidatePages"] == 1
+    assert positions == [(0, expected, hanging / 20) if rtl else (expected, 0, hanging / 20)]
+
+
+@pytest.mark.parametrize("options", [{"weight": 400}, {"style": "italic"}, {"useFamily": "Other"}])
+def test_regular_bullet_rejects_other_requests(options):
+    with pytest.raises(ValueError):
+        select(registry(profile(dict(BOLD, mode="REGULAR_BULLET", **options))))
+
+
+@pytest.mark.parametrize("case", ["supported", "ordinary", "missing", "shared", "other"])
+def test_regular_bullet_requires_private_label_only(setup_case, monkeypatch, case):
+    from fontTools.ttLib import TTFont
+
+    from tests.docx.builder import W
+
+    rule = dict(BOLD, mode="REGULAR_BULLET")
+    assert (
+        select(registry(profile(rule)))
+        .resolve((BASE.lower(), 700, "normal"), {(BASE.lower(), 700, "normal")})
+        .mode
+        == "EXACT"
+    )
+    symbol = "A" if case == "ordinary" else "\uf0d9" if case == "missing" else "\uf0d8"
+    props = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>'
+    body = p("A", props, font=BASE)
+    if case == "shared":
+        body += paragraph("A", run_properties=fonts(BASE) + "<w:b/>")
+    opts = setup_case(body)
+    font = opts["font_dir"] / "font.ttf"
+    with TTFont(font) as f:
+        for cmap in f["cmap"].tables:
+            if cmap.isUnicode():
+                cmap.cmap[0xF0D8] = "A"
+        f.save(font)
+    pin = font_pack_digest(opts["font_dir"])
+    opts["font_policies"].write_bytes(registry(profile(rule, pin=pin)))
+    name = "Other" if case == "other" else BASE
+    num = (
+        f'<w:numbering xmlns:w="{W}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0">'
+        f'<w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="{symbol}"/>'
+        '<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr>'
+        f"<w:rPr>{fonts(name)}<w:b/></w:rPr></w:lvl></w:abstractNum>"
+        '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>'
+    )
+    opts["source"].write_bytes(DocxBuilder(body=body + section_properties(), numbering=num).build())
+    real = fp._render
+    seen = []
+
+    def observe(data, *args):
+        if data.get("calibrate"):
+            label = data["sections"][0]["items"][0]["label"]
+            seen.append((label["value"], label["weight"], label.get("effect")))
+        return real(data, *args)
+
+    monkeypatch.setattr(fp, "_render", observe)
+    result = inspect_template(**opts, calibrate=True)
+    assert result["fontPolicyTrial"]["candidatePages"] is None
+    assert result["fontTrial"]["pages"] is None
+    trial = result["calibrationTrial"]
+    assert trial["docxEvidence"] is False
+    if case == "supported":
+        assert trial["candidatePages"] == 1
+        assert seen == [(symbol, 400, None)]
+        assert trial["faceCounts"]["REGULAR_BULLET"] == 1
+    else:
+        assert trial["candidatePages"] is None and not trial["positions"]
+        assert trial["reason"] == (
+            "LAYOUT_GLYPH_MISSING" if case == "missing" else "LAYOUT_FONT_UNAVAILABLE"
+        )

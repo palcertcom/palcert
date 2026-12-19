@@ -18,7 +18,9 @@ from app.docx.reference_layout import Layout, _render, prepare_layout
 from app.docx.warnings import WarningCollector
 
 Face = tuple[str, int, str]
-Mode = Literal["EXACT", "SUBSTITUTE", "SIMULATE_BOLD", "SIMULATE_ITALIC", "UNAVAILABLE"]
+Mode = Literal[
+    "EXACT", "SUBSTITUTE", "SIMULATE_BOLD", "SIMULATE_ITALIC", "REGULAR_BULLET", "UNAVAILABLE"
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +81,13 @@ def _rule(row: Any) -> Resolution:
         target = _family(row["useFamily"])
         if target != name:
             return Resolution(face, "SUBSTITUTE", (target, weight, style))
+    if (
+        row.keys() == keys
+        and row["mode"] == "REGULAR_BULLET"
+        and weight == 700
+        and style == "normal"
+    ):
+        return Resolution(face, "REGULAR_BULLET", (name, 400, "normal"))
     if (
         row.keys() == keys
         and row["mode"] == "SIMULATE_BOLD"
@@ -230,8 +239,23 @@ def policy_trial(
             key = _key(face)
             plan[key] = policy.resolve(key, installed)
         spans = list(render_spans(data))
+        # Never relax the physical face for body text, a cell or an overlay.
+        # If the requested face is shared with any other use, block the face.
+        permitted = {
+            id(row["label"])
+            for section in data["sections"]
+            for row in section["items"]
+            if calibrate
+            and row.get("label")
+            and (numbering := nodes[row["id"]].numbering) is not None
+            and numbering.number_format == "bullet"
+            and len(row["label"]["value"]) == 1
+            and unicodedata.category(row["label"]["value"]) == "Co"
+        }
         for span in spans:
             key = _key(span)
+            if plan[key].mode == "REGULAR_BULLET" and id(span) not in permitted:
+                plan[key] = Resolution(key, "UNAVAILABLE", None)
             # Private-use codes have no portable meaning across font families.
             if plan[key].mode == "SUBSTITUTE" and any(
                 unicodedata.category(c) == "Co" for c in span["value"]
@@ -309,7 +333,7 @@ def policy_trial(
         # No glyph was tested. This is a conditional flow model only.
         report.update(
             {
-                "profile": "TAB_MARKER_SPACE_V2",
+                "profile": "TAB_MARKER_SPACE_V3",
                 "conditionalPages": measured.pages,
                 "candidatePages": None,
                 "glyphsVerified": False,
@@ -323,7 +347,7 @@ def policy_trial(
         probe["simulationGeometryMatches"] = report.pop("simulationGeometryMatches")
         report["sectionProbe"] = probe
     if calibrate:
-        report.update({"positions": positions, "profile": "LINE_BOX_TRIAL_V3"})
+        report.update({"positions": positions, "profile": "LINE_BOX_TRIAL_V4"})
         return report
     report["referencePackSha256"] = policy.reference_pack
     report["referenceCheck"] = (

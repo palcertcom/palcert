@@ -132,6 +132,22 @@ def _paragraph_spacing(
             continue
         p = nodes[row["id"]]
         props = p.effective
+        # Word indents the list body at the tab stop. Typst adds its hanging
+        # indent from the block edge, so start the block at the label instead.
+        # Keep explicit first lines, floating objects and overhangs untouched.
+        side = "right" if row["rtl"] else "left"
+        if (
+            row["label"]
+            and row["label"]["suffix"] == "tab"
+            and row["spans"]
+            and row["align"] in ("start", "both")
+            and not row["first"]
+            and 0 < row["hanging"] <= row[side]
+            and not row.get("wrap")
+            and not row.get("overlays")
+            and not row["boxWidth"]
+        ):
+            row[side] -= row["hanging"]
         if props.line_spacing_mode:
             row["lineMode"] = props.line_spacing_mode.value
         row["lineValue"] = float(props.line_spacing.value) if props.line_spacing else 1
