@@ -277,6 +277,55 @@ Run `python -m pytest tests/pdf/test_formatting.py tests/pdf/test_pagination.py`
 for generated fixtures.
 The report retains a review status. It does not grant academic approval.
 
+### Arabic logical page numbers in local PDF inspection
+
+Run `python -m app.pdf.formatting --arabic input.pdf` in the same isolated
+worker. To override the default, supply `--numbering-policy selected.json`
+or pass a validated `ArabicNumberingPolicy` with `iug_ar_formatting=True`.
+The caller selects one trusted policy per inspection. The English and
+Arabic policies are deliberately distinct. The built-in IUG settings are
+
+```json
+{
+  "organization": "IUG",
+  "standard": "AR_THESIS",
+  "version": "1",
+  "front_letters": "أبتثجحخدذرزسشصضطظعغفقكلمنهوي",
+  "start_after_letters": true,
+  "first_number": 1,
+  "count_dividers": true,
+  "max_gap": 1
+}
+```
+
+For an unprinted initial chapter, require the recognizable first chapter
+divider, two unique adjacent letters from the configured sequence, and
+the next two printed decimal numbers. Subsequent gaps use the same bounded
+two-sided check as English. A footer that is absent stays absent in the
+measurements. Separate the inferred logical number from any printed label.
+
+The Arabic reader supports explicit horizontal text matrices with simple
+WinAnsi digits or embedded TrueType Identity-H fonts with identity glyph
+mapping. It reads the embedded Unicode cmap by glyph ID because PDF text
+extraction can return incorrect digits. It requires ink in the center
+footer band. Ambiguous glyphs, unsupported transforms and inconsistent
+evidence cannot serve as anchors. The font cache is local to the file.
+Only short structural labels and physical locations enter the report.
+
+RTL index rows use the link rectangle's left edge. A wrapped fragment can
+join an adjacent numbered fragment only at the same destination. Unlinked
+text is outside this comparison. A discrepancy identifies the two numbers
+and the destination. It cannot tell which field the author intended.
+
+`numberingStatus` is independent of the overall format report.
+`indexChecks` describe individual linked labels, `sequenceConflicts`
+record printed departures from the configured run, and `unresolvedPages`
+lists unconfirmed gaps after a recognized start. A correct link can coexist
+with incorrect front-matter lettering or a later sequence conflict.
+Use `max_gap: 0` for a direct-only control. Run
+`python -m pytest tests/pdf/test_arabic_pagination.py tests/pdf/test_arabic_formatting.py`
+with generated examples. Never commit private PDFs or extracted fonts.
+
 ### Selecting the IUG citation guide
 
 Use the [graduate directory](https://research.iugaza.edu.ps/قوالب-وطرق-التوثيق-المعتمدة/)

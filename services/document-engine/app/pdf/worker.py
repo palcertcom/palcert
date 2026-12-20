@@ -103,11 +103,14 @@ def main() -> int:
             operation = inspect_arabic
         options: dict[str, Any] = {}
         if request.get("numbering") is not None:
-            from app.pdf.pagination import NumberingPolicy
+            from app.pdf.pagination import ArabicNumberingPolicy, NumberingPolicy
 
-            if operation is not inspect_formatting:
+            if request.get("iugArFormatting") is True:
+                options["numbering"] = ArabicNumberingPolicy.model_validate(request["numbering"])
+            elif operation is inspect_formatting:
+                options["numbering"] = NumberingPolicy.model_validate(request["numbering"])
+            else:
                 raise ValueError("incompatible numbering profile")
-            options["numbering"] = NumberingPolicy.model_validate(request["numbering"])
         artifact = operation(
             data,
             expected_sha256=str(request["sha256"]),

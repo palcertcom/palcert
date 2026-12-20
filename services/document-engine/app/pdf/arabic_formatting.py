@@ -13,12 +13,15 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as raw
 
 from app.pdf.analyzer import verify_source
+from app.pdf.arabic_labels import LabelReader
+from app.pdf.arabic_pagination import Entry, entries, footer, pagination
 from app.pdf.destinations import MAX_LINK_ANNOTATIONS
 from app.pdf.errors import PdfAnalysisError, PdfFailure
 from app.pdf.extract import _vertical_scale
-from app.pdf.formatting import INK, PT, _links, third_page_is_blank
+from app.pdf.formatting import INK, PT, _link_rows, third_page_is_blank
 from app.pdf.inspect import open_document, read_page_attributes
 from app.pdf.limits import PdfLimits
+from app.pdf.pagination import IUG_AR, ArabicNumberingPolicy, PageEvidence
 
 MARGINS = {"left": 30, "right": 35, "top": 30, "bottom": 30}
 SCALE = 2.75
@@ -26,7 +29,9 @@ CAPTION = re.compile(r"\)\s*جدول(?!\w)|(?<!\w)جدول\s*\(")
 
 
 def _section(heading: str, previous: str, linked: bool) -> str:
-    words = set(heading.replace("ـ", "").split())
+    words = set(heading.replace("ـ", "").replace("األ", "الأ").split())
+    if linked and words == {"الفهرس"}:
+        return "contents"
     if "فهرس" in words:
         for word, section in (
             ("المحتويات", "contents"),
@@ -68,7 +73,21 @@ def _geometry(page: Any, limits: PdfLimits, footer: str) -> dict[str, Any]:
         ink = bitmap.to_pil().point(INK)
     cut = round((h - 75) * SCALE)
     foot = ink.crop((0, cut, ink.width, ink.height)).getbbox()
+    center = ink.crop(
+        (
+            round((w / 2 - 55) * SCALE),
+            round((h - 68) * SCALE),
+            round((w / 2 + 55) * SCALE),
+            ink.height,
+        )
+    ).getbbox()
+    label_ink = (
+        None
+        if center and (center[2] - center[0] > 65 * SCALE or center[3] - center[1] > 25 * SCALE)
+        else bool(center)
+    )
     out: dict[str, Any] = {
+        "_labelInk": label_ink,
         "a4": abs(w - 210 * PT) <= 0.5 and abs(h - 297 * PT) <= 0.5,
         "review": [],
     }
@@ -123,7 +142,12 @@ def _small_type(text: Any, count: int) -> dict[str, Any]:
 
 
 def inspect_arabic(
-    data: bytes, *, expected_sha256: str, document_id: str, limits: PdfLimits | None = None
+    data: bytes,
+    *,
+    expected_sha256: str,
+    document_id: str,
+    limits: PdfLimits | None = None,
+    numbering: ArabicNumberingPolicy = IUG_AR,
 ) -> dict[str, object]:
     """Use run_isolated(iug_ar_formatting=True) for untrusted input."""
     del document_id
@@ -132,7 +156,10 @@ def inspect_arabic(
     if len(data) > limits.max_bytes:
         raise PdfAnalysisError(PdfFailure.LIMIT_EXCEEDED, "byte limit")
     measurements: list[dict[str, Any]] = []
-    issues = []
+    issues: list[dict[str, Any]] = []
+    reader = LabelReader(limits)
+    evidence: list[PageEvidence] = []
+    rows: list[Entry] = []
     remaining = limits.max_text_chars
     section = "unclassified"
     had_letters = False
@@ -149,6 +176,7 @@ def inspect_arabic(
             for i, attr in enumerate(attrs):
                 item: dict[str, Any] = {"page": i + 1}
                 measurements.append(item)
+                evidence.append(PageEvidence(None, eligible=False))
                 with closing(doc[i]) as page:
                     if attr.user_unit != 1 or page.get_rotation() or page.get_bbox()[:2] != (0, 0):
                         item["review"] = ["UNSUPPORTED_GEOMETRY"]
@@ -174,7 +202,8 @@ def inspect_arabic(
                             "NFKC", text.get_text_bounded(0, 75, w, h)
                         ).strip()
                         first = body.splitlines()[0] if body else ""
-                        targets = _links(pdf.pages[i], numbers)
+                        links = _link_rows(pdf.pages[i], numbers)
+                        targets = [link[3] for link in links]
                         previous = section
                         section = _section(first, previous, bool(targets))
                         if section == "unclassified" and _after_index(
@@ -189,13 +218,29 @@ def inspect_arabic(
                             and item.get("footerKind") == "letter"
                         ):
                             section = "contents"
-                            item["review"].append("VERIFY_INDEX_TYPE")
+                            item["indexSource"] = "LEADERS_AND_LINKS"
                         had_letters |= item.get("footerKind") == "letter"
+                        labels = reader.read(pdf.pages[i], w, index=bool(links))
+                        fact = footer(labels, w, item, body)
+                        if (
+                            not numbering.count_dividers
+                            and not fact.label
+                            and len(body.splitlines()) <= 4
+                            and not fact.divider
+                        ):
+                            # An unreadable short heading could be an excluded divider.
+                            fact = PageEvidence(None, eligible=False)
+                        evidence[i] = fact
+                        if fact.label:
+                            item["number"] = fact.label
                         item["section"] = section
                         if section in {"contents", "tables", "figures"}:
                             item["linkTargets"] = targets
                             item["leaderCount"] = sum(".." in s for s in body.splitlines())
-                            item["review"].append("VERIFY_PRINTED_LABELS")
+                            found = entries(i + 1, section, links, labels)
+                            rows.extend(found)
+                            if not found or any(not entry.printed for entry in found):
+                                item["review"].append("INSUFFICIENT_INDEX_EVIDENCE")
                         if section in {"body", "tables"}:
                             item["tableMarkers"] = len(CAPTION.findall(body))
                         if section == "body":
@@ -224,6 +269,11 @@ def inspect_arabic(
     for item in measurements:
         if item.get("section") == "unclassified":
             item["review"].append("UNCLASSIFIED_SECTION")
+    numbering_result = pagination(evidence, rows, numbering, issues)
+    if numbering_result["numberingStatus"] == "MATCH" and any(
+        "INSUFFICIENT_INDEX_EVIDENCE" in m["review"] for m in measurements
+    ):
+        numbering_result["numberingStatus"] = "UNRESOLVED"
     out: dict[str, object] = {
         "profile": "IUG_AR_PDF_LAYOUT_V1",
         "scope": "FORMATTING_ONLY",
@@ -232,7 +282,8 @@ def inspect_arabic(
         "measurements": measurements,
         "issues": issues,
         "status": "REVIEW_REQUIRED",
-        "notEvaluated": ["CONTENT", "WORD_STYLE_SETTINGS", "PRINTED_DIGIT_IDENTITY", "LINK_TEXT"],
+        "notEvaluated": ["CONTENT", "WORD_STYLE_SETTINGS", "LINK_TEXT"],
+        **numbering_result,
     }
     if len(json.dumps(out)) > limits.max_artifact_bytes:
         raise PdfAnalysisError(PdfFailure.LIMIT_EXCEEDED, "result limit")

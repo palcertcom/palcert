@@ -6,7 +6,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Scope = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]{1,100}$")]
 
@@ -22,6 +22,30 @@ class NumberingPolicy(BaseModel):
     count_dividers: bool
     start_after_roman: bool
     max_gap: int = Field(ge=0, le=8)
+
+
+class ArabicNumberingPolicy(NumberingPolicy):
+    start_after_roman: bool = False
+    start_after_letters: bool
+    front_letters: str = Field(pattern=r"^[ء-غف-ي]{2,40}$")
+
+    @model_validator(mode="after")
+    def check_sequence(self) -> ArabicNumberingPolicy:
+        if self.start_after_roman or len(set(self.front_letters)) != len(self.front_letters):
+            raise ValueError("expected a unique Arabic front-matter sequence")
+        return self
+
+
+IUG_AR = ArabicNumberingPolicy(
+    organization="IUG",
+    standard="AR_THESIS",
+    version="1",
+    first_number=1,
+    count_dividers=True,
+    start_after_letters=True,
+    front_letters="أبتثجحخدذرزسشصضطظعغفقكلمنهوي",
+    max_gap=1,
+)
 
 
 IUG_EN = NumberingPolicy(
@@ -113,7 +137,23 @@ def resolve_numbers(
         page = pages[index]
         return page.eligible and page.label == str(number)
 
-    if counts[str(first)] == 0 and policy.max_gap and policy.start_after_roman:
+    def boundary(i: int) -> bool:
+        if isinstance(policy, ArabicNumberingPolicy):
+            if not policy.start_after_letters or i < 2:
+                return False
+            left, right = pages[i - 2 : i]
+            return bool(
+                left.eligible
+                and right.eligible
+                and left.label
+                and right.label
+                and len(left.label) == len(right.label) == 1
+                and counts[left.label] == counts[right.label] == 1
+                and left.label + right.label in policy.front_letters
+            )
+        return policy.start_after_roman and _roman_boundary(pages, i)
+
+    if counts[str(first)] == 0 and policy.max_gap:
         for i, page in enumerate(pages):
             if (
                 page.eligible
@@ -123,7 +163,7 @@ def resolve_numbers(
                 and policy.count_dividers
                 and anchor(i + 1, first + 1)
                 and anchor(i + 2, first + 2)
-                and _roman_boundary(pages, i)
+                and boundary(i)
             ):
                 starts.append(i)
     if len(starts) != 1 or counts[str(first)] > 1:

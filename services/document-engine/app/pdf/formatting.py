@@ -29,6 +29,7 @@ from app.pdf.isolation import run_isolated
 from app.pdf.limits import PdfLimits
 from app.pdf.pagination import (
     IUG_EN,
+    ArabicNumberingPolicy,
     Inference,
     NumberingPolicy,
     PageEvidence,
@@ -74,9 +75,9 @@ class Sheet:
     weak_rows: set[int] = field(default_factory=set)
 
 
-def _links(page: Any, numbers: dict[Any, int]) -> list[int | None]:
+def _link_rows(page: Any, numbers: dict[Any, int]) -> list[tuple[float, float, float, int | None]]:
     """Take only explicit page destinations. Never follow URLs or infer unresolved targets."""
-    rows: list[tuple[float, int | None]] = []
+    rows: list[tuple[float, float, float, int | None]] = []
     for annotation in page.obj.get("/Annots", []):
         if str(annotation.get("/Subtype")) != "/Link":
             continue
@@ -91,10 +92,16 @@ def _links(page: Any, numbers: dict[Any, int]) -> list[int | None]:
         target = None
         if isinstance(dest, pikepdf.Array) and len(dest) >= 2:
             target = numbers.get(getattr(dest[0], "objgen", None))
-        rows.append((top, target))
-    if len({y for y, _ in rows}) != len(rows):
+        rows.append(
+            (top, min(float(rect[1]), float(rect[3])), min(float(rect[0]), float(rect[2])), target)
+        )
+    if len({row[0] for row in rows}) != len(rows):
         return []
-    return [n for _, n in sorted(rows, key=lambda row: -row[0])]
+    return sorted(rows, key=lambda row: -row[0])
+
+
+def _links(page: Any, numbers: dict[Any, int]) -> list[int | None]:
+    return [row[-1] for row in _link_rows(page, numbers)]
 
 
 def third_page_is_blank(page: Any, limits: PdfLimits) -> bool | None:
@@ -549,13 +556,13 @@ def main() -> None:
     args = parser.parse_args()
     policy = None
     if args.numbering_policy:
-        if args.arabic:
-            parser.error("decimal numbering requires the English layout profile")
         with args.numbering_policy.open("rb") as stream:
             raw = stream.read(4097)
         if len(raw) > 4096:
             parser.error("numbering policy exceeds 4096 bytes")
-        policy = NumberingPolicy.model_validate_json(raw)
+        policy = (ArabicNumberingPolicy if args.arabic else NumberingPolicy).model_validate_json(
+            raw
+        )
     limits = PdfLimits.default()
     with args.pdf.open("rb") as src:
         data = src.read(limits.max_bytes + 1)
