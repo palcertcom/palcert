@@ -301,7 +301,13 @@ export async function readPages(pdf, ar, canvas, progress, signal, capture = fal
       canvas.width = Math.ceil(viewport.width);
       canvas.height = Math.ceil(viewport.height);
       const ctx = canvas.getContext('2d', { willReadFrequently: true, alpha: false });
-      const job = p.render({ canvasContext: ctx, canvas, viewport, annotationMode: 0 });
+      // A mark on the reserved sheet counts even inside the footer or an annotation.
+      const job = p.render({
+        canvasContext: ctx,
+        canvas,
+        viewport,
+        annotationMode: n === 3 ? 1 : 0,
+      });
       const stop = () => job.cancel();
       signal?.addEventListener('abort', stop, { once: true });
       try {
@@ -318,6 +324,7 @@ export async function readPages(pdf, ar, canvas, progress, signal, capture = fal
         if (ft) footer = (v.height - ft.y) * mm;
         return measured;
       });
+      if (n === 3) summary.blank = box[2] === 0;
       if (capture && globalThis.crypto?.subtle) {
         // Compare the complete rendered ink, including the footer, after removing
         // only surrounding white space. Never keep source text in the summary.
@@ -404,6 +411,36 @@ export function decide(pages, ar) {
     offSize: 0,
     corrections: [],
   };
+  // This physical page rule must run before early returns for unreadable text.
+  const third = pages[2];
+  if (!third) {
+    stats.thirdPage = 'missing';
+    add(
+      'thirdMissing',
+      [3],
+      'الصفحة الثالثة غير موجودة',
+      'أدرج صفحة فارغة بعد الصفحة الثانية في الملف المصدر، ثم صدّر الملف من جديد.',
+    );
+  } else if (third.blank === false) {
+    stats.thirdPage = 'marked';
+    add(
+      'thirdMarked',
+      [3],
+      'الصفحة الثالثة ليست فارغة',
+      'انقل ما فيها إلى الصفحة التالية. اترك الصفحة الثالثة بيضاء بلا رأس أو تذييل أو رقم، ثم حدّث الفهارس.',
+    );
+  } else if (third.blank === true) {
+    stats.thirdPage = 'blank';
+  } else {
+    stats.thirdPage = 'unknown';
+    add(
+      'thirdUnknown',
+      [3],
+      'تعذّر التحقق من فراغ الصفحة الثالثة',
+      'افتح الصفحة الثالثة وتأكد من خلوّها من أي علامة ظاهرة.',
+      true,
+    );
+  }
   if (arabic + latin < 200 || (ar ? arabic < latin / 2 : latin < arabic / 2)) {
     add(
       'language',
@@ -430,7 +467,7 @@ export function decide(pages, ar) {
   const last = index.at(-1)?.page || 1;
   const start = pages.find(
     (p) =>
-      p.page > last &&
+      p.page > Math.max(last, 3) &&
       (number(p.letter) === 1 ||
         p.intro ||
         p.separator ||
@@ -537,10 +574,18 @@ export function decide(pages, ar) {
   }
   if (ar) {
     const front = pages.slice(1, start.page - 1).filter((t) => /^[أ-ي]$/.test(t.letter));
+    // The unprinted sheet can be counted or skipped in preliminary numbering.
+    const countsBlank =
+      third?.blank && front[0]?.page === 2 && front[1]?.page === 4 && front[1].letter === 'ت';
     if (front.length > 2 && front[0].letter === 'أ')
       add(
         'letters',
-        ids(front, (p, i) => i < 28 && p.letter !== 'أبتثجحخدذرزسشصضطظعغفقكلمنهوي'[i]),
+        ids(
+          front,
+          (p, i) =>
+            i < 28 &&
+            p.letter !== 'أبتثجحخدذرزسشصضطظعغفقكلمنهوي'[i + (countsBlank && i > 0 ? 1 : 0)],
+        ),
         'تسلسل حروف التمهيديات',
         'استخدم الترتيب أ، ب، ت، ث، ج، ح وفق القالب، ثم حدّث فهرس المحتويات.',
       );
@@ -554,7 +599,7 @@ export function decide(pages, ar) {
   }
   add(
     'scan',
-    ids(pages, (t) => t.thin && !t.separator),
+    ids(pages, (t) => t.page !== 3 && t.thin && !t.separator),
     'صفحة تحتاج إلى مراجعة بصرية',
     'تحقق من الصفحات المصوّرة أو التي لا يظهر فيها سوى التذييل. لا تحذف صفحة آلياً.',
     true,

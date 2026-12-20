@@ -54,6 +54,7 @@ def book(printed="1", footer="1", link=True, caption="1.2", size=12, extra=b"", 
             fonts=fonts,
         )
     )
+    pdf.pages.append(page(pdf, b""))
     if link:
         pdf.pages[0].Annots = [
             pikepdf.Dictionary(
@@ -126,7 +127,7 @@ def test_footer_offset_and_footer_only_are_separate():
     pdf.pages.append(page(pdf, text("1", x=302, y=55), fonts={"F1": font(pdf)}))
     out = inspect(serialize(pdf))
     assert {"code": "FOOTER_ONLY", "page": 1} in out["review"]
-    assert out["issues"] == []
+    assert out["issues"] == [{"code": "THIRD_PAGE_MISSING", "page": 3}]
 
 
 def test_inventory_and_metadata_do_not_become_formatting_findings(monkeypatch):
@@ -145,7 +146,7 @@ def test_inventory_and_metadata_do_not_become_formatting_findings(monkeypatch):
     ):
         result = inspect(data)
         assert result["scope"] == "FORMATTING_ONLY"
-        assert not result["issues"]
+        assert result["issues"] == [{"code": "THIRD_PAGE_MISSING", "page": 3}]
         assert "citationAnalysis" not in result
         assert all(
             s not in json.dumps(result)

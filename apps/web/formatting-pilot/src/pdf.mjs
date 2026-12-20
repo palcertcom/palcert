@@ -71,7 +71,7 @@ export function imagePDF(images) {
   return assemble(objs);
 }
 export function example() {
-  const objs = root(4, 2);
+  const objs = root(5, 2);
   const label = (x, y, t, size = 12) =>
     'BT /F ' + size + ' Tf ' + x + ' ' + y + ' Td (' + t + ') Tj ET\n';
   const body = (x) =>
@@ -86,6 +86,7 @@ export function example() {
       label(110, 645, 'Chapter 2 ........................') +
       label(495, 645, '2') +
       label(303, 52, 'I'),
+    '',
     label(110, 720, 'Introduction', 16) + body(110) + label(303, 52, '1'),
     label(124, 720, 'Chapter 2', 16) +
       body(124) +
@@ -95,7 +96,7 @@ export function example() {
   docs.forEach((s, i) => {
     const links =
       i === 1
-        ? '/Annots [<< /Subtype /Link /Rect [108 672 505 688] /Dest [7 0 R /Fit] >> << /Subtype /Link /Rect [108 642 505 658] /Dest [9 0 R /Fit] >>]'
+        ? '/Annots [<< /Subtype /Link /Rect [108 672 505 688] /Dest [9 0 R /Fit] >> << /Subtype /Link /Rect [108 642 505 658] /Dest [11 0 R /Fit] >>]'
         : '';
     objs.push(
       page +

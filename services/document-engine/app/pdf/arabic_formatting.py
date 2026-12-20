@@ -16,7 +16,7 @@ from app.pdf.analyzer import verify_source
 from app.pdf.destinations import MAX_LINK_ANNOTATIONS
 from app.pdf.errors import PdfAnalysisError, PdfFailure
 from app.pdf.extract import _vertical_scale
-from app.pdf.formatting import INK, PT, _links
+from app.pdf.formatting import INK, PT, _links, third_page_is_blank
 from app.pdf.inspect import open_document, read_page_attributes
 from app.pdf.limits import PdfLimits
 
@@ -155,6 +155,15 @@ def inspect_arabic(
                         section = "unclassified"
                         continue
                     w, h = page.get_size()
+                    if i == 2:
+                        item["blank"] = third_page_is_blank(page, limits)
+                        if item["blank"] is True:
+                            item["section"] = "requiredBlank"
+                            item["a4"] = abs(w - 210 * PT) <= 0.5 and abs(h - 297 * PT) <= 0.5
+                            item["review"] = [] if item["a4"] else ["CHECK_PAGE_SIZE"]
+                            continue
+                        if item["blank"] is False:
+                            issues.append({"page": 3, "code": "THIRD_PAGE_NOT_BLANK"})
                     with closing(page.get_textpage()) as text:
                         count = text.count_chars()
                         if not 0 <= count <= remaining:
@@ -210,6 +219,8 @@ def inspect_arabic(
                             issues.append({"page": i + 1, "code": "VISIBLE_INSET", "sides": sides})
                         else:
                             item["review"].append("CHECK_SECTION_MARGINS")
+    if len(measurements) < 3:
+        issues.append({"code": "THIRD_PAGE_MISSING", "page": 3})
     for item in measurements:
         if item.get("section") == "unclassified":
             item["review"].append("UNCLASSIFIED_SECTION")

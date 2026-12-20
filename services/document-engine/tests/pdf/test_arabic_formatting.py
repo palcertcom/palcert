@@ -22,6 +22,8 @@ def sample(extra=b"", footer="2", x=287, size=14):
             fonts=fonts,
         )
     )
+    pdf.pages.append(page(pdf, b""))
+    pdf.pages.append(page(pdf, b""))
     return serialize(pdf)
 
 

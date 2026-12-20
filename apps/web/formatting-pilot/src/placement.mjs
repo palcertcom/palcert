@@ -64,7 +64,8 @@ export function propose(pages, result) {
       !p.proof ||
       p.proof.annotated ||
       p.proof.scale !== 2.5 ||
-      p.page === 1
+      p.page === 1 ||
+      p.page === 3
     )
       continue;
     if (p.letter && p.offset === null) continue;

@@ -17,7 +17,11 @@ The build writes an allowlist to apps/web/public/formatting-pilot. Supply an abs
 
 ## Verification
 
-Try the synthetic sample. It contains four A4 pages, two matching links, a right margin and footer violation on PDF page 4 and no verified Arabic abstract. Preview the page shift, apply it, and check that both confirmed issues disappear while the overall status still requires review. Download the corrected document, reset and independently scan it again. A non-PDF, an encrypted file or an unsupported geometry must never produce a passing report. No real files, private fonts or reports belong in source control.
+Try the synthetic sample. It contains five A4 pages with a blank third sheet, two matching links, a right margin and footer violation on PDF page 5 and no verified Arabic abstract. Preview the page shift, apply it, and check that both confirmed issues disappear while the overall status still requires review. Download the corrected document, reset and independently scan it again. A non-PDF, an encrypted file or an unsupported geometry must never produce a passing report. No real files, private fonts or reports belong in source control.
+
+## Mandatory third sheet
+
+Physical page 3 (cover counted as page 1) must exist and render white across its full area, including headers, page numbers, graphics and visible annotations. Check this before the language and text gates. A blank third sheet is expected and exempt from the generic scan warning. The correction worker never moves or clears that page. Move any material in the editable source instead. This is a PalCert project requirement for both language profiles.
 
 ## Limits
 

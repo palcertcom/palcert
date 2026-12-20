@@ -312,3 +312,11 @@ tr:nth-child(odd),
     padding: 5px;
   }
 }
+.rule {
+  padding: 10px 14px;
+  border-inline-start: 3px solid var(--teal);
+  color: var(--navy);
+  background: #e6f2f0;
+  font-size: 15px;
+  margin-top: 14px;
+}

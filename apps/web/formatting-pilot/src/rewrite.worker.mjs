@@ -47,6 +47,7 @@ globalThis.onmessage = async ({ data: { input, plan, total } }) => {
     guard(doc);
     if (doc.getPageCount() !== total) throw new Error('SOURCE');
     for (const m of plan) {
+      if (m.page === 3) throw new Error('RESERVED');
       const page = doc.getPage(m.page - 1);
       if (
         ![m.x, m.y].every(Number.isInteger) ||

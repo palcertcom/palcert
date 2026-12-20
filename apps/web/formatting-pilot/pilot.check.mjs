@@ -23,8 +23,9 @@ function page(page, values = {}) {
 }
 const sample = (changes = {}) => [
   page(1),
-  page(2, { letter: 'أ', index: true, rows: [{ printed: '1', target: 3 }] }),
-  page(3, { letter: '1', intro: true, ...changes }),
+  page(2, { letter: 'أ', index: true, rows: [{ printed: '1', target: 4 }] }),
+  page(3, { blank: true, thin: true, margins: null, arabic: 0, hasContent: false }),
+  page(4, { letter: '1', intro: true, ...changes }),
 ];
 test('the three outcomes apply to formatting checks alone', () => {
   assert.equal(decide(sample(), true).verdict, 'pass');
@@ -32,7 +33,7 @@ test('the three outcomes apply to formatting checks alone', () => {
   assert.equal(decide(sample({ margins: [20, 25, 30, 30] }), true).verdict, 'fail');
   assert.equal(decide(sample({ margins: [20, 25, 30, 30] }), true).stats.marginPages, 1);
   assert.equal(decide(sample(), false).verdict, 'review');
-  assert.equal(decide([page(1)], true).verdict, 'review');
+  assert.equal(decide([page(1)], true).verdict, 'fail');
   assert.equal(decide(sample({ letter: '0' }), true).verdict, 'review');
   assert.equal(decide(sample({ letter: null }), true).verdict, 'review');
 });
@@ -97,7 +98,7 @@ function drift(lang = 'ar') {
     if (!ar) {
       p.latin = 800;
       p.arabic = 0;
-      p.margins = p.page === 3 ? p.margins : [36, 31, 31, 31];
+      p.margins = p.page === 4 ? p.margins : [36, 31, 31, 31];
     }
   }
   return { pages, r: decide(pages, ar) };
@@ -109,7 +110,7 @@ test('the local model infers opposite corrections for displaced writing areas', 
     const before = drift(lang);
     const moves = propose(before.pages, before.r);
     assert.equal(moves.length, 1);
-    assert.equal(moves[0].page, 3);
+    assert.equal(moves[0].page, 4);
     assert.equal(Math.sign(moves[0].x), lang === 'ar' ? 1 : -1);
     assert.equal(moves[0].y, 0);
   }
@@ -123,16 +124,16 @@ test('reject infeasible, annotated, nonstandard and incomplete layouts', () => {
     { thin: true },
   ]) {
     const { pages, r } = drift();
-    Object.assign(pages[2], change);
+    Object.assign(pages[3], change);
     assert.deepEqual(propose(pages, r), []);
   }
   const { pages, r } = drift();
-  pages[2].proof.annotated = true;
+  pages[3].proof.annotated = true;
   assert.deepEqual(propose(pages, r), []);
 });
 test('do not move the footer too close to the page edge', () => {
   const { pages } = drift();
-  const p = pages[2];
+  const p = pages[3];
   p.margins = [35, 36, 25, 46];
   p.offset = 0;
   const r = decide(pages, true);
@@ -144,7 +145,7 @@ test('recheck requires improvement with stable text, pixels, footer and index ev
   const before = drift(),
     plan = propose(before.pages, before.r);
   const pages = structuredClone(before.pages);
-  const p = pages[2];
+  const p = pages[3];
   p.margins = [31, 37, 34, 40];
   p.offset = 0;
   p.proof.box = p.proof.box.map((n, i) => (i % 2 ? n : n + plan[0].x));
@@ -153,17 +154,77 @@ test('recheck requires improvement with stable text, pixels, footer and index ev
   assert.ok(verified(before, after, plan));
   assert.ok(!verified(before, before, plan));
   for (const mutate of [
-    (x) => (x.pages[2].proof.text = 'other'),
+    (x) => (x.pages[3].proof.text = 'other'),
     (x) => (x.pages[0].proof.pixels = 'other'),
-    (x) => x.pages[2].proof.box[0]++,
-    (x) => (x.pages[2].letter = '2'),
+    (x) => x.pages[3].proof.box[0]++,
+    (x) => (x.pages[3].letter = '2'),
     (x) => x.r.stats.matched--,
     (x) => x.r.review.push({ code: 'scan', pages: [2] }),
-    (x) => x.r.findings.push({ code: 'caption', pages: [3] }),
+    (x) => x.r.findings.push({ code: 'caption', pages: [4] }),
     (x) => x.pages.pop(),
   ]) {
     const trial = structuredClone(after);
     mutate(trial);
     assert.equal(verified(before, trial, plan), false);
+  }
+});
+
+test('a visibly blank third physical sheet is required in both languages', () => {
+  for (const ar of [true, false]) {
+    const pages = sample();
+    if (!ar)
+      for (const p of pages) {
+        p.latin = p.arabic;
+        p.arabic = 0;
+      }
+    const blank = decide(pages, ar);
+    assert.equal(blank.stats.thirdPage, 'blank');
+    assert.ok(!blank.review.some((r) => r.code === 'scan' && r.pages.includes(3)));
+    for (const t of [
+      { letter: 'II', thin: true },
+      { thin: false },
+      { thin: true, arabic: 0, latin: 0 },
+    ]) {
+      Object.assign(pages[2], t, { blank: false });
+      const r = decide(pages, ar);
+      assert.equal(r.verdict, 'fail');
+      assert.deepEqual(r.findings.find((row) => row.code === 'thirdMarked').pages, [3]);
+    }
+    const short = decide(pages.slice(0, 2), ar);
+    assert.equal(short.verdict, 'fail');
+    assert.equal(short.findings[0].code, 'thirdMissing');
+  }
+});
+test('missing evidence is reviewed and later blank sheets are still checked', () => {
+  const pages = sample();
+  delete pages[2].blank;
+  assert.equal(decide(pages, true).verdict, 'review');
+  pages[2].blank = true;
+  pages.push(page(5, { thin: true, letter: '2' }));
+  assert.deepEqual(decide(pages, true).review.find((r) => r.code === 'scan').pages, [5]);
+});
+test('never move or erase content on the third sheet to satisfy the rule', () => {
+  const { pages } = drift();
+  Object.assign(pages[2], { ...pages[3], page: 3, blank: false, letter: 'ب' });
+  const r = decide(pages, true);
+  assert.ok(r.findings.some((t) => t.code === 'thirdMarked'));
+  assert.ok(propose(pages, r).every((m) => m.page !== 3));
+});
+test('an unprinted third sheet can be counted in the preliminary sequence', () => {
+  for (const sequence of [
+    ['ب', 'ت'],
+    ['ت', 'ث'],
+  ]) {
+    const pages = [
+      page(1),
+      page(2, { letter: 'أ' }),
+      page(3, { blank: true, thin: true }),
+      page(4, { letter: sequence[0] }),
+      page(5, { letter: sequence[1], index: true, rows: [{ printed: '1', target: 6 }] }),
+      page(6, { letter: '1', intro: true }),
+    ];
+    assert.equal(decide(pages, true).verdict, 'pass');
+    pages[4].letter = 'ي';
+    assert.ok(decide(pages, true).findings.some((row) => row.code === 'letters'));
   }
 });

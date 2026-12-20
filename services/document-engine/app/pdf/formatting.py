@@ -57,6 +57,7 @@ class Sheet:
     reference_starts: int | None = None
     reviews: list[str] = field(default_factory=list)
     size_ok: bool | None = None
+    blank_required: bool | None = None
 
 
 def _links(page: Any, numbers: dict[Any, int]) -> list[int | None]:
@@ -80,6 +81,18 @@ def _links(page: Any, numbers: dict[Any, int]) -> list[int | None]:
     if len({y for y, _ in rows}) != len(rows):
         return []
     return [n for _, n in sorted(rows, key=lambda row: -row[0])]
+
+
+def third_page_is_blank(page: Any, limits: PdfLimits) -> bool | None:
+    """Check the entire third physical sheet, including visible marks and footer."""
+    w, h = page.get_size()
+    if not (math.isfinite(w + h) and w >= 150 and h >= 200):
+        return None
+    scale = 2.5
+    if math.ceil(w * scale) * math.ceil(h * scale) > limits.max_render_pixels:
+        raise PdfAnalysisError(PdfFailure.LIMIT_EXCEEDED, "render pixel limit")
+    with closing(page.render(scale=scale, draw_annots=True)) as bitmap:
+        return all(lo == 255 for lo, _ in bitmap.to_pil().convert("RGB").getextrema())
 
 
 def _ink(page: Any, sheet: Sheet, limits: PdfLimits) -> None:
@@ -257,6 +270,11 @@ def _report(sheets: list[Sheet]) -> dict[str, Any]:
         review.extend({"code": c, "page": s.number} for c in s.reviews)
         if s.size_ok is False:
             issues.append({"code": "NOT_A4", "page": s.number})
+        if s.number == 3:
+            if s.blank_required is False:
+                issues.append({"code": "THIRD_PAGE_NOT_BLANK", "page": 3})
+            if s.blank_required is True:
+                continue
         if s.center_offset_mm is not None and abs(s.center_offset_mm) > 1:
             offsets.append({"page": s.number, "mm": s.center_offset_mm})
         if body and s.number >= body:
@@ -275,6 +293,8 @@ def _report(sheets: list[Sheet]) -> dict[str, Any]:
                             "requiredMm": SIDES[side],
                         }
                     )
+    if len(sheets) < 3:
+        issues.append({"code": "THIRD_PAGE_MISSING", "page": 3})
     if offsets:
         issues.append({"code": "FOOTER_OFFSET", "locations": offsets})
     for sheet in sheets:
@@ -315,6 +335,7 @@ def _report(sheets: list[Sheet]) -> dict[str, Any]:
                 "page": s.number,
                 "number": s.label,
                 "a4": s.size_ok,
+                **({"blank": s.blank_required} if s.number == 3 else {}),
                 "captionLabelSizesPt": s.caption_sizes,
                 "visibleMm": s.insets,
                 "footerOffsetMm": s.center_offset_mm,
@@ -359,6 +380,12 @@ def inspect_formatting(
                         sheet.reviews.append("UNSUPPORTED_GEOMETRY")
                         references = False
                         continue
+                    if sheet.number == 3:
+                        sheet.blank_required = third_page_is_blank(page, limits)
+                        if sheet.blank_required:
+                            w, h = page.get_size()
+                            sheet.size_ok = abs(w - 210 * PT) <= 0.5 and abs(h - 297 * PT) <= 0.5
+                            continue
                     budget, references = _read_sheet(
                         page, sheet, limits, budget, previous, references
                     )

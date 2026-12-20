@@ -21,7 +21,11 @@ export const metrics = ({ stats: s, total }) =>
     [s.a4 + ' / ' + total, 'صفحات بمقاس A4'],
   ].map(([n, label]) => [n.endsWith('/ 0') ? 'غير متاح' : n, label]);
 export const status = (r) =>
-  'فئات الأخطاء المؤكدة ' + r.findings.length + '  •  بنود المراجعة البشرية ' + r.review.length;
+  'فئات الأخطاء المؤكدة ' +
+  r.findings.length +
+  '  •  بنود المراجعة البشرية ' +
+  r.review.length +
+  (r.stats.thirdPage === 'blank' ? '  •  الصفحة الثالثة فارغة' : '');
 export const corrections = (r) =>
   r.stats.corrections.map((c) =>
     c.id
