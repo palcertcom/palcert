@@ -259,3 +259,56 @@ tr:nth-child(odd),
     padding-block: 20px;
   }
 }
+#smart,
+#comparison {
+  background: #f3f9f8;
+  border: 1px solid #bcd9d4;
+  border-radius: 10px;
+  padding: 18px 20px;
+  margin: 20px 0;
+}
+#smart h2,
+#comparison h2 {
+  margin: 0 0 8px;
+  font-size: 19px;
+}
+#smart .actions,
+#comparison .actions {
+  margin-top: 14px;
+}
+#smart summary {
+  cursor: pointer;
+  color: var(--teal);
+  font-weight: bold;
+  margin-top: 12px;
+}
+#moveList {
+  max-height: 230px;
+  overflow: auto;
+}
+#moveList p {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+}
+#delta td,
+#delta th {
+  width: 33%;
+  font-size: 14px;
+  padding: 8px;
+}
+#moveList:empty,
+#smart .actions:has(button[hidden]) {
+  display: none;
+}
+@media (max-width: 580px) {
+  #smart,
+  #comparison {
+    padding: 12px;
+  }
+  #delta td,
+  #delta th {
+    font-size: 13px;
+    padding: 5px;
+  }
+}

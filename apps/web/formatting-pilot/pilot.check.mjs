@@ -77,3 +77,93 @@ test('unavailable measurements do not become zero percent passes', () => {
 test('sample is an actual local PDF', async () => {
   assert.match(await example().text(), /^%PDF-1.4[\s\S]*%%EOF/);
 });
+
+import { predict, propose, verified } from './src/placement.mjs';
+
+function drift(lang = 'ar') {
+  const ar = lang === 'ar';
+  const pages = sample({ margins: ar ? [26, 42, 34, 40] : [42, 26, 34, 40], offset: ar ? -5 : 5 });
+  for (const p of pages) {
+    p.proof = {
+      scale: 2.5,
+      footer: 18,
+      w: 1489,
+      h: 2105,
+      box: [200, 240, 1210, 1970],
+      text: 'text',
+      pixels: 'ink',
+      annotated: false,
+    };
+    if (!ar) {
+      p.latin = 800;
+      p.arabic = 0;
+      p.margins = p.page === 3 ? p.margins : [36, 31, 31, 31];
+    }
+  }
+  return { pages, r: decide(pages, ar) };
+}
+test('the local model infers opposite corrections for displaced writing areas', () => {
+  assert.ok(predict(-4, 7, -5) > 4);
+  assert.ok(predict(7, -4, 5) < -4);
+  for (const lang of ['ar', 'en']) {
+    const before = drift(lang);
+    const moves = propose(before.pages, before.r);
+    assert.equal(moves.length, 1);
+    assert.equal(moves[0].page, 3);
+    assert.equal(Math.sign(moves[0].x), lang === 'ar' ? 1 : -1);
+    assert.equal(moves[0].y, 0);
+  }
+});
+test('reject infeasible, annotated, nonstandard and incomplete layouts', () => {
+  for (const change of [
+    { margins: [29, 33, 33, 38] },
+    { a4: false },
+    { proof: null },
+    { separator: true },
+    { thin: true },
+  ]) {
+    const { pages, r } = drift();
+    Object.assign(pages[2], change);
+    assert.deepEqual(propose(pages, r), []);
+  }
+  const { pages, r } = drift();
+  pages[2].proof.annotated = true;
+  assert.deepEqual(propose(pages, r), []);
+});
+test('do not move the footer too close to the page edge', () => {
+  const { pages } = drift();
+  const p = pages[2];
+  p.margins = [35, 36, 25, 46];
+  p.offset = 0;
+  const r = decide(pages, true);
+  assert.ok(propose(pages, r)[0].y > 0);
+  p.proof.footer = 11;
+  assert.deepEqual(propose(pages, r), []);
+});
+test('recheck requires improvement with stable text, pixels, footer and index evidence', () => {
+  const before = drift(),
+    plan = propose(before.pages, before.r);
+  const pages = structuredClone(before.pages);
+  const p = pages[2];
+  p.margins = [31, 37, 34, 40];
+  p.offset = 0;
+  p.proof.box = p.proof.box.map((n, i) => (i % 2 ? n : n + plan[0].x));
+  const after = { pages, r: decide(pages, true) };
+  assert.equal(after.r.verdict, 'pass');
+  assert.ok(verified(before, after, plan));
+  assert.ok(!verified(before, before, plan));
+  for (const mutate of [
+    (x) => (x.pages[2].proof.text = 'other'),
+    (x) => (x.pages[0].proof.pixels = 'other'),
+    (x) => x.pages[2].proof.box[0]++,
+    (x) => (x.pages[2].letter = '2'),
+    (x) => x.r.stats.matched--,
+    (x) => x.r.review.push({ code: 'scan', pages: [2] }),
+    (x) => x.r.findings.push({ code: 'caption', pages: [3] }),
+    (x) => x.pages.pop(),
+  ]) {
+    const trial = structuredClone(after);
+    mutate(trial);
+    assert.equal(verified(before, trial, plan), false);
+  }
+});

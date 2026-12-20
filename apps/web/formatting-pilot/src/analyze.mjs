@@ -27,12 +27,21 @@ function bounds(ctx, w, h, scale, footer) {
     x1 = footer ? Math.ceil((footer.x + footer.w + 1) * scale) : 0;
   const y0 = footer ? Math.floor((footer.y - footer.size * 1.15) * scale) : h,
     y1 = footer ? Math.ceil((footer.y + footer.size * 0.4) * scale) : h;
+  let xMin = w,
+    yMin = h,
+    xMax = -1,
+    yMax = -1;
   let fl = w,
     fr = -1;
   for (let y = 0; y < h; y++) {
     let a = w,
       b = -1;
     for (let x = 0, i = y * w * 4; x < w; x++, i += 4) {
+      if (data[i] === 255 && data[i + 1] === 255 && data[i + 2] === 255) continue;
+      xMin = Math.min(xMin, x);
+      xMax = Math.max(xMax, x);
+      yMin = Math.min(yMin, y);
+      yMax = y;
       if (data[i] + 2 * data[i + 1] + data[i + 2] >= 784) continue;
       if (y >= y0 && y < y1 && x >= x0 && x < x1) {
         fl = Math.min(fl, x);
@@ -50,6 +59,7 @@ function bounds(ctx, w, h, scale, footer) {
     }
   }
   return {
+    box: xMax < 0 ? [0, 0, 0, 0] : [xMin, yMin, xMax + 1, yMax + 1],
     ink: right < 0 ? null : [left, top, right + 1, bottom + 1].map((x) => x / scale),
     center: fr < 0 ? null : (fl + fr + 1) / (2 * scale),
   };
@@ -224,7 +234,11 @@ export function summarize(items, links, view, page, ar, measure) {
     hasContent: body.length > 4,
   };
 }
-export async function readPages(pdf, ar, canvas, progress, signal) {
+export async function digest(bytes) {
+  const hash = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hash), (v) => v.toString(16).padStart(2, '0')).join('');
+}
+export async function readPages(pdf, ar, canvas, progress, signal, capture = false, moves = []) {
   const pages = [];
   let count = 0,
     budget = 0,
@@ -249,15 +263,13 @@ export async function readPages(pdf, ar, canvas, progress, signal) {
         v.height > 2000
       )
         throw new Error('GEOMETRY');
-      const items = (await p.getTextContent()).items
-        .filter((t) => t.str?.trim())
-        .map((t) => makeItem(t, v));
+      const raw = (await p.getTextContent()).items;
+      const items = raw.filter((t) => t.str?.trim()).map((t) => makeItem(t, v));
       count += items.length;
       budget += items.reduce((n, t) => n + t.s.length, 0);
       if (items.length > 16000 || count > 800000 || budget > 8000000) throw new Error('LIMIT');
-      const annots = (await p.getAnnotations({ intent: 'display' })).filter(
-        (t) => t.dest && t.rect,
-      );
+      const annotationsOnPage = await p.getAnnotations({ intent: 'display' });
+      const annots = annotationsOnPage.filter((t) => t.dest && t.rect);
       annotations += annots.length;
       if (annots.length > 250 || annotations > 4000) throw new Error('LIMIT');
       const links = [];
@@ -298,11 +310,61 @@ export async function readPages(pdf, ar, canvas, progress, signal) {
         signal?.removeEventListener('abort', stop);
       }
       check();
-      pages.push(
-        summarize(items, links, v, n, ar, (ft) =>
-          bounds(ctx, canvas.width, canvas.height, scale, ft),
-        ),
-      );
+      let box,
+        footer = null;
+      const summary = summarize(items, links, v, n, ar, (ft) => {
+        const measured = bounds(ctx, canvas.width, canvas.height, scale, ft);
+        box = measured.box;
+        if (ft) footer = (v.height - ft.y) * mm;
+        return measured;
+      });
+      if (capture && globalThis.crypto?.subtle) {
+        // Compare the complete rendered ink, including the footer, after removing
+        // only surrounding white space. Never keep source text in the summary.
+        // Independently render the saved page back at the original origin.
+        // This avoids antialiasing differences in nested Form XObjects.
+        // All actual rule measurements above use the real, translated PDF.
+        const move = moves.find((m) => m.page === n);
+        if (move) {
+          const proofJob = p.render({
+            canvasContext: ctx,
+            canvas,
+            viewport,
+            annotationMode: 0,
+            transform: [1, 0, 0, 1, -move.x, -move.y],
+          });
+          const cancel = () => proofJob.cancel();
+          signal?.addEventListener('abort', cancel, { once: true });
+          try {
+            await proofJob.promise;
+          } finally {
+            signal?.removeEventListener('abort', cancel);
+          }
+          check();
+        }
+        const [x, y, right, bottom] = box.map((v, i) => v - (move ? (i % 2 ? move.y : move.x) : 0));
+        const pixels =
+          right > x ? ctx.getImageData(x, y, right - x, bottom - y).data : new Uint8Array();
+        const text = new globalThis.TextEncoder().encode(
+          JSON.stringify([
+            // Round sub-nanometre extraction noise only. Text and pixel hashes remain exact.
+            raw.map((t) => [t.str, t.dir, t.width?.toFixed(8), t.height?.toFixed(8)]),
+            links,
+            annotationsOnPage.map((a) => [a.subtype, a.rect, a.url, a.dest]),
+          ]),
+        );
+        summary.proof = {
+          w: canvas.width,
+          h: canvas.height,
+          box,
+          scale,
+          footer,
+          annotated: annotationsOnPage.length > 0,
+          pixels: await digest(pixels),
+          text: await digest(text),
+        };
+      }
+      pages.push(summary);
     } finally {
       p.cleanup();
     }

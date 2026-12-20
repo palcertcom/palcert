@@ -8,7 +8,7 @@ From this directory with Node 22.13+ and npm, install the renderer outside the m
 
 ```sh
 deps="$(mktemp -d)"
-npm install --prefix "$deps" --ignore-scripts --omit=optional --no-save pdfjs-dist@5.6.205
+npm install --prefix "$deps" --ignore-scripts --omit=optional --no-save pdfjs-dist@5.6.205 pdf-lib@1.17.1
 node --test pilot.check.mjs
 NODE_PATH="$deps/node_modules" node build.mjs
 ```
@@ -17,7 +17,7 @@ The build writes an allowlist to apps/web/public/formatting-pilot. Supply an abs
 
 ## Verification
 
-Try the synthetic sample. It contains four A4 pages, two matching links, a right margin violation on PDF page 4 and no verified Arabic abstract. Check the PDF download, reset and repeat. A non-PDF, an encrypted file or an unsupported geometry must never produce a passing report. No real files, private fonts or reports belong in source control.
+Try the synthetic sample. It contains four A4 pages, two matching links, a right margin and footer violation on PDF page 4 and no verified Arabic abstract. Preview the page shift, apply it, and check that both confirmed issues disappear while the overall status still requires review. Download the corrected document, reset and independently scan it again. A non-PDF, an encrypted file or an unsupported geometry must never produce a passing report. No real files, private fonts or reports belong in source control.
 
 ## Limits
 
@@ -26,3 +26,12 @@ Try the synthetic sample. It contains four A4 pages, two matching links, a right
 - Scope of the three verdicts is the checks performed. Confirmed errors take precedence over review items. Margin totals count each affected main/reference page once, excluding separate preliminary and appendix items. Index totals cover recognized printed rows. Individual checks can still need review.
 - The Arabic A4 download combines margin sides, preserves the affected page list, and paginates as needed. It uses raster pages for portable Arabic rendering. Use the on-screen table for selectable text and side-specific detail.
 - Compare with the [university templates](https://research.iugaza.edu.ps/قوالب-وطرق-التوثيق-المعتمدة/) and visually review borderline measurements before acting. A technical pass is never final institutional approval.
+
+## AI-assisted correction in the browser
+
+The local k-nearest-neighbour regressor in src/placement.mjs uses 4,100 labelled synthetic displacements per axis. It estimates the inverse shift from the measured edge surplus and optional footer offset. No language model, remote inference, document training or customer telemetry is used. Only numeric layout features enter the regressor.
+
+- A deterministic constraint check restricts the estimate to a whole-pixel displacement with enough room on the opposite side and a safe position for the footer. Translations are limited to 10 mm horizontally and 7 mm vertically. The user can preview page numbers and offsets before applying.
+- A separate worker wraps existing PDF page content in translation operators. It cannot reflow paragraphs, resize tables or fonts, rewrite labels, change page counts or move the footer separately. Pages containing annotations are excluded. Signed documents, forms and unsupported interactive PDFs are refused. Check destinations visually if a bookmark points to a precise coordinate.
+- The browser verifies the input digest, loads the new bytes independently with the same language and scanner, and runs the same decision function on the actual output. An additional inverse render is solely for image equality checks. The program checks per-page text, links, rendered pixel digests, positions, remaining issues and evidence coverage. A changed or inconclusive result prevents release. Partial improvement can still be a failed report. Approval is never inferred from correction.
+- This private PDF feature is independent of the server-side DOCX SmartFix service. Use an editable source when correction would require changes within a page.

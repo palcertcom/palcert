@@ -74,9 +74,10 @@ export function example() {
   const objs = root(4, 2);
   const label = (x, y, t, size = 12) =>
     'BT /F ' + size + ' Tf ' + x + ' ' + y + ' Td (' + t + ') Tj ET\n';
-  const body = Array.from({ length: 8 }, (_, i) =>
-    label(110, 680 - 24 * i, 'A synthetic paragraph to demonstrate visible page boundaries.'),
-  ).join('');
+  const body = (x) =>
+    Array.from({ length: 8 }, (_, i) =>
+      label(x, 680 - 24 * i, 'A synthetic paragraph to demonstrate visible page boundaries.'),
+    ).join('');
   const docs = [
     label(110, 600, 'PalCert sample thesis', 18),
     label(110, 710, 'Table of Contents', 16) +
@@ -85,8 +86,11 @@ export function example() {
       label(110, 645, 'Chapter 2 ........................') +
       label(495, 645, '2') +
       label(303, 52, 'I'),
-    label(110, 720, 'Introduction', 16) + body + label(303, 52, '1'),
-    label(110, 720, 'Chapter 2', 16) + body + '0 g 110 400 430 12 re f\n' + label(303, 52, '2'),
+    label(110, 720, 'Introduction', 16) + body(110) + label(303, 52, '1'),
+    label(124, 720, 'Chapter 2', 16) +
+      body(124) +
+      '0 g 117 400 404 12 re f\n' +
+      label(316, 52, '2'),
   ];
   docs.forEach((s, i) => {
     const links =
