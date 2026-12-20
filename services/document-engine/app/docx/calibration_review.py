@@ -82,6 +82,8 @@ def assess(first: dict[str, Any], repeat: dict[str, Any], review: Review) -> dic
         or trial.get("faceCounts", {}).get("UNAVAILABLE")
     ):
         issues.add("INCOMPLETE_TRIAL")
+    if trial.get("unresolvedTocLinks"):
+        issues.add("TOC_LINK_REVIEW")
     if trial.get("borderlessTables"):
         # Text positions cannot establish invisible physical edge positions.
         issues.add("BORDERLESS_TABLE_REVIEW")

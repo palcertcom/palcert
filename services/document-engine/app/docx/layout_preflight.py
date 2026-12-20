@@ -12,8 +12,8 @@ from typing import Any
 from app.docx.analyzer import verify_source_integrity
 from app.docx.calibration_images import picture_offsets, project_pictures
 from app.docx.calibration_review import Review, assess
-from app.docx.calibration_tables import table_insets
-from app.docx.document import read_document
+from app.docx.calibration_tables import mode14, table_insets
+from app.docx.document import ReadResult, read_document
 from app.docx.font_policy import policy_trial, select_policy
 from app.docx.iug_citations import citation_profile
 from app.docx.iug_review import review_citations
@@ -26,6 +26,25 @@ from app.docx.reference_layout import layout_features, marker_face, measure_layo
 from app.docx.warnings import WarningCollector
 from app.pdf.isolation import run_isolated
 from app.pdf.limits import PdfLimits
+
+
+def _toc_targets(doc: ReadResult) -> dict[str, set[str]]:
+    """Match local TOC links to their own split PAGEREF instructions only."""
+    q = doc.context.namespaces.qn
+    elements = doc.context.elements or {}
+    targets: dict[str, set[str]] = {}
+    for paragraph in doc.model.paragraphs_in(Story.MAIN_DOCUMENT):
+        key = paragraph.locator.node_id
+        if not (paragraph.in_toc and paragraph.revision.visible_in_final and key in elements):
+            continue
+        for link in elements[key][1].findall(q("w:hyperlink")):
+            anchor = link.get(q("w:anchor"), "")
+            if not anchor.startswith("_Toc") or q("r:id") in link.attrib:
+                continue
+            code = "".join(t.text or "" for t in link.iter(q("w:instrText"))).split(None, 2)
+            if len(code) >= 2 and code[0].upper() == "PAGEREF" and code[1] == anchor:
+                targets.setdefault(key, set()).add(anchor)
+    return targets
 
 
 def _fonts(model: StructuralModel, names: bool, trial: Path | None = None) -> dict[str, Any]:
@@ -207,13 +226,23 @@ def inspect_template(
                 )
             ),
         )
-        offsets = picture_offsets(result_doc) if approved_calibration else {}
         model = result_doc.model
-        margins = (
-            table_insets(package, result_doc.context.namespaces, model)
-            if approved_calibration
-            else None
-        )
+        legacy_bidi = False
+        margins = None
+        offsets = picture_offsets(result_doc) if approved_calibration else {}
+        unresolved: list[str] = []
+        if approved_calibration:
+            ns = result_doc.context.namespaces
+            legacy_bidi = mode14(package, ns)
+            targets = _toc_targets(result_doc)
+            root = package.parse_part(package.main_document_part()) if targets else None
+            if root is not None:
+                bookmark_names = {
+                    b.get(ns.qn("w:name"), "") for b in root.iter(ns.qn("w:bookmarkStart"))
+                }
+                unresolved = [k for k, anchors in targets.items() if anchors - bookmark_names]
+            margins = table_insets(package, ns, model, legacy=legacy_bidi, root=root)
+            del root, targets
         review = review_citations(data, result_doc, citation) if citation else None
         del result_doc
     finally:
@@ -270,6 +299,7 @@ def inspect_template(
                     names=False,
                     calibrate=True,
                     table_margins=margins,
+                    legacy_bidi=legacy_bidi,
                 )
             if approved_calibration:
                 result["calibrationTrial"].update(
@@ -279,6 +309,11 @@ def inspect_template(
                         **{d.locator.node_id: "image" for d in model.drawings if d.relationship_id},
                     },
                 )
+                if unresolved:
+                    result["calibrationTrial"]["unresolvedTocLinks"] = {
+                        "paragraphCount": len(unresolved),
+                        "sampleNodeIds": unresolved[:32],
+                    }
                 project_pictures(model, offsets, result["calibrationTrial"])
             if probe_marker_space:
                 result["markerSpaceProbe"] = policy_trial(

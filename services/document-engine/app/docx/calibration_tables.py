@@ -57,26 +57,37 @@ def _plain_grid(element: Element, table: TableNode, ns: Namespaces) -> bool:
     )
 
 
-def table_insets(package: DocxPackage, ns: Namespaces, model: StructuralModel) -> dict[str, int]:
-    """Resolve explicit symmetric margins only for unambiguous top-level tables."""
-    if not model.tables:
-        return {}
+def mode14(package: DocxPackage, ns: Namespaces) -> bool:
+    """Require one explicit Word 2010 compatibility setting."""
     q = ns.qn
-    main = package.main_document_part()
-    settings = _related_root(package, main, REL_SETTINGS)
+    settings = _related_root(package, package.main_document_part(), REL_SETTINGS)
     if settings is None:
-        return {}
+        return False
     modes = [
         item
         for item in settings.findall(f"{q('w:compat')}/{q('w:compatSetting')}")
         if item.get(q("w:name")) == "compatibilityMode"
     ]
-    if (
-        len(modes) != 1
-        or modes[0].get(q("w:val")) != "14"
-        or modes[0].get(q("w:uri")) != "http://schemas.microsoft.com/office/word"
-    ):
+    return (
+        len(modes) == 1
+        and modes[0].get(q("w:val")) == "14"
+        and modes[0].get(q("w:uri")) == "http://schemas.microsoft.com/office/word"
+    )
+
+
+def table_insets(
+    package: DocxPackage,
+    ns: Namespaces,
+    model: StructuralModel,
+    *,
+    legacy: bool | None = None,
+    root: Element | None = None,
+) -> dict[str, int]:
+    """Resolve explicit symmetric margins only for unambiguous top-level tables."""
+    if not model.tables or not (mode14(package, ns) if legacy is None else legacy):
         return {}
+    q = ns.qn
+    main = package.main_document_part()
     styles = _related_root(package, main, REL_STYLES)
     if styles is None:
         return {}
@@ -97,7 +108,9 @@ def table_insets(package: DocxPackage, ns: Namespaces, model: StructuralModel) -
                 for k in ("w:basedOn", "w:tblBorders", "w:tcBorders", "w:tblStylePr")
             )
     default = defaults[0] if len(defaults) == 1 else ""
-    roots = package.parse_part(main).findall(f"{q('w:body')}/{q('w:tbl')}")
+    if root is None:
+        root = package.parse_part(main)
+    roots = root.findall(f"{q('w:body')}/{q('w:tbl')}")
     if len(roots) != len(model.tables):
         return {}
     result = {}

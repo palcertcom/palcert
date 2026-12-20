@@ -280,6 +280,16 @@ def _line_boxes(payload: dict[str, Any], external: dict[tuple[str, int, str], An
         for item in section["items"]:
             rows = [p for c in item["cells"] for p in c["items"]] if "cells" in item else [item]
             for row in rows:
+                # Otherwise the positioned block inherits its owner's text
+                # edges, collapsing successive lines even at 1.5 spacing.
+                for box in row.get("overlays", ()):
+                    for paragraph in box["items"]:
+                        if paragraph.get("omitBefore"):
+                            paragraph["before"] = 0
+                        if paragraph.get("omitAfter"):
+                            paragraph["after"] = 0
+                        if not apply(paragraph, False):
+                            return False
                 if not apply(row, row is section["items"][-1]):
                     return False
     return True

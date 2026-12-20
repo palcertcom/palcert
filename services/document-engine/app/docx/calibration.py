@@ -256,6 +256,30 @@ def annotate(data: dict[str, Any], nodes: list[ParagraphNode], model: Structural
                 _paragraph_spacing(cell["items"], nodes, cell=True)
 
 
+def visual_rows(
+    data: dict[str, Any], nodes: list[ParagraphNode], *, legacy_bidi: bool
+) -> dict[str, int]:
+    """Measure fixed boxes separately and resolve legacy bidi body alignment."""
+    count = mirrored = 0
+    for section in data["sections"]:
+        for row in section["items"]:
+            count += sum(len(box["items"]) for box in row.get("overlays", ()))
+            if (
+                legacy_bidi
+                and "spans" in row
+                and row["rtl"]
+                and row["align"] in ("left", "right")
+                and not row["boxWidth"]
+                and not row.get("overlays")
+                and not row.get("wrap")
+                and not nodes[row["id"]].in_toc
+            ):
+                # Legacy w:jc is relative to the leading edge in these paragraphs.
+                row["align"] = "right" if row["align"] == "left" else "left"
+                mirrored += 1
+    return {"textboxParagraphs": count, "mirroredBodyRows": mirrored} if count or mirrored else {}
+
+
 def reserve_markers(
     data: dict[str, Any],
     nodes: list[ParagraphNode],

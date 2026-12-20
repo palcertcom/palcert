@@ -1057,3 +1057,113 @@ def test_unsupported_picture_geometry_does_not_guess_bounds(setup_case, extra):
     trial = inspect_template(**setup_case(body), approved_calibration=True)["calibrationTrial"]
     assert "pictureProjections" not in trial
     assert len(trial["objects"]) == 1
+
+
+def test_approved_toc_links_are_local_and_private(setup_case):
+
+    def link(target, extra="", reference=None):
+        return (
+            f'<w:p><w:hyperlink w:anchor="_Toc{target}"{extra}>'
+            '<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+            "<w:r><w:instrText> PAGE</w:instrText></w:r>"
+            "<w:r><w:instrText>REF _</w:instrText></w:r>"
+            f"<w:r><w:instrText>Toc{reference or target} </w:instrText></w:r>"
+            '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+            '<w:r><w:t>A</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'
+            "</w:hyperlink></w:p>"
+        )
+
+    body = (
+        '<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+        "<w:r><w:instrText>TOC </w:instrText></w:r>"
+        '<w:r><w:fldChar w:fldCharType="separate"/></w:r></w:p>'
+        + link("Secret")
+        + link("Found")
+        + link("External", ' r:id="rId7"')
+        + link("Mismatch", reference="Different")
+        + '<w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
+        + link("Outside")
+        + '<w:p><w:bookmarkStart w:id="1" w:name="_TocFound"/><w:bookmarkEnd w:id="1"/></w:p>'
+        + p("A", font=BASE)
+    )
+    opts = setup_case(body)
+    original = opts["source"].read_bytes()
+    report = inspect_template(**opts, approved_calibration=True)
+    trial = report["calibrationTrial"]
+    assert trial["unresolvedTocLinks"] == {"paragraphCount": 1, "sampleNodeIds": ["main/body/p:2"]}
+    assert "Secret" not in str(report)
+    assert "unresolvedTocLinks" not in inspect_template(**opts, calibrate=True)["calibrationTrial"]
+    assert opts["source"].read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    "mode,expected",
+    [("14", ["right", "left", "center", "left"]), ("15", ["left", "right", "center", "left"])],
+)
+def test_approved_bidi_alignment_only_for_legacy_body(setup_case, monkeypatch, mode, expected):
+    from tests.docx.builder import settings_part
+    from tests.docx.test_calibration_tables import COMPAT
+
+    body = "".join(
+        p("A", f'<w:bidi/><w:jc w:val="{align}"/>', font=BASE)
+        for align in ("left", "right", "center")
+    ) + p("A", '<w:jc w:val="left"/>', font=BASE)
+    opts = setup_case(body)
+    opts["source"].write_bytes(
+        DocxBuilder(
+            body=body + section_properties(),
+            settings=settings_part(COMPAT.replace('"14"', f'"{mode}"')),
+        ).build()
+    )
+    real = fp._render
+    alignments = []
+
+    def observe(data, *args):
+        if data.get("calibrate"):
+            alignments.append([row["align"] for row in data["sections"][0]["items"]])
+        return real(data, *args)
+
+    monkeypatch.setattr(fp, "_render", observe)
+    inspect_template(**opts, calibrate=True)
+    trial = inspect_template(**opts, approved_calibration=True)["calibrationTrial"]
+    assert alignments == [["left", "right", "center", "left"], expected]
+    assert trial.get("visualCalibration", {}).get("mirroredBodyRows", 0) == (
+        2 if mode == "14" else 0
+    )
+
+
+def test_textbox_uses_own_line_metrics(setup_case, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.docx import layout_worker
+
+    text = p(
+        "A",
+        '<w:spacing w:line="360" w:lineRule="auto" w:after="240"/><w:contextualSpacing/>',
+        font=BASE,
+    )
+    obj = (
+        box(BASE)
+        .replace(p("Confidential", font=BASE), text)
+        .replace(p("Second"), p("A", font=BASE))
+    )
+    opts = setup_case(owner(obj).replace(fonts(), fonts(BASE)) + p("A", font=BASE))
+    real = fp._render
+    heights = []
+
+    def observe(data, *args):
+        from copy import deepcopy
+
+        if data.get("calibrate"):
+            probe = deepcopy(data)
+            face = SimpleNamespace(path=opts["font_dir"] / "font.ttf", index=0)
+            assert layout_worker._line_boxes(probe, {(BASE.casefold(), 400, "normal"): face})
+            rows = probe["sections"][0]["items"][0]["overlays"][0]["items"]
+            assert rows[0]["after"] == 0
+            heights.extend(row["up"] + row["down"] for row in rows)
+        return real(data, *args)
+
+    monkeypatch.setattr(fp, "_render", observe)
+    trial = inspect_template(**opts, approved_calibration=True)["calibrationTrial"]
+    assert trial["visualCalibration"]["textboxParagraphs"] == 2
+    assert len(heights) == 2 and heights[0] == pytest.approx(1.5 * heights[1]) and heights[1] > 0

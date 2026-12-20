@@ -468,7 +468,8 @@ def _attach_anchors(
             lft, top, right, bottom = (v / 12700 for v in a.insets)
             if not keys or "separator" in row or lft + right >= w or top + bottom >= h:
                 raise _UnavailableError(error)
-            items = []
+            items: list[dict[str, Any]] = []
+            previous: ParagraphNode | None = None
             for key in keys:
                 p = contents.pop(key, None)
                 if not p or p.in_table or p.in_toc or not p.revision.visible_in_final:
@@ -487,6 +488,18 @@ def _attach_anchors(
                     >= w - lft - right
                 ):
                     raise _UnavailableError(error)
+                # Floating text has no body node index. Preserve its own spacing
+                # for the opt-in line-box calculation instead of reading nodes[-1].
+                props = p.effective
+                if props.line_spacing_mode:
+                    part["lineMode"] = props.line_spacing_mode.value
+                part["lineValue"] = float(props.line_spacing.value) if props.line_spacing else 1
+                if previous and previous.style_id == p.style_id:
+                    if previous.effective.contextual_spacing:
+                        items[-1]["omitAfter"] = True
+                    if props.contextual_spacing:
+                        part["omitBefore"] = True
+                previous = p
                 items.append(part)
             row.setdefault("overlays", []).append(
                 {

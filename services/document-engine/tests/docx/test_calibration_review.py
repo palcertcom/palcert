@@ -204,3 +204,11 @@ def test_unruled_grid_still_needs_review_despite_supplied_edges(sample):
     sample[0]["calibrationTrial"]["objects"]["grid"] = "table"
     sample[1]["boxes"]["grid"] = {"kind": "table", "edges_pt": [0, 0, 0, 0]}
     assert check(sample)["issues"] == ["BORDERLESS_TABLE_REVIEW"]
+
+
+def test_unresolved_toc_links_block_even_when_geometry_matches(sample):
+    sample[0]["calibrationTrial"]["unresolvedTocLinks"] = {
+        "paragraphCount": 1,
+        "sampleNodeIds": ["main/body/p:2"],
+    }
+    assert check(sample)["issues"] == ["TOC_LINK_REVIEW"]

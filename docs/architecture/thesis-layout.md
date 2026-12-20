@@ -618,3 +618,27 @@ glyphs, index switches, linked results, captions, table positions, reference
 styles, concurrent analysis and source integrity. Run the document engine
 tests and the contracts and web suites before proposing a release. No private
 templates are committed.
+
+### Visual review of covers, bidi text and cached contents
+
+Compare physical pages, including unnumbered covers and scanned sheets.
+In the local line-box trial, positioned text uses its own paragraph spacing
+and font metrics, independent of the paragraph holding the drawing. For
+approved mode 14 documents only, the trial mirrors explicit left and right
+alignment on plain RTL body rows. It leaves centered, logical, table, TOC,
+wrapped and positioned text alone. The optional `visualCalibration` counts
+describe the scope of the trial, not the number of verified matches.
+
+Approved calibration checks internal TOC hyperlinks whose local anchor
+starts with `_Toc` and matches their PAGEREF instruction, including instructions
+split across runs. If no bookmark with that name exists in the main part,
+`unresolvedTocLinks` gives the affected paragraph count and at most 32 node
+IDs. `TOC_LINK_REVIEW` prevents a clean review even when every position
+matches. The check does not resolve external links, validate cached page
+numbers, update fields or write to the source. Check the visible entries,
+printed labels and target headings separately against the Word export.
+
+Review actual image content, table rules, shading, equations and footers
+in the independent export. A reserved rectangle in a measurement trial
+cannot establish that an object was painted correctly. Keep content and
+object review open when those comparisons are incomplete.

@@ -245,6 +245,7 @@ def policy_trial(
     calibrate: bool = False,
     probe_marker_space: bool = False,
     table_margins: dict[str, int] | None = None,
+    legacy_bidi: bool = False,
 ) -> dict[str, Any]:
     """Render a separate payload. Measurements cannot enter cached document facts."""
     if probe_marker_space and not calibrate:
@@ -258,6 +259,7 @@ def policy_trial(
     positions: list[dict[str, Any]] = []
     regular_markers: list[str] = []
     adjusted: list[str] = []
+    visual: dict[str, int] = {}
 
     def render(data: dict[str, Any], nodes: list[ParagraphNode]) -> Layout:
         for face in data["faces"]:
@@ -324,6 +326,7 @@ def policy_trial(
         data["faces"] = list(faces.values())
         if calibrate:
             calibration.annotate(data, nodes, model)
+            visual.update(calibration.visual_rows(data, nodes, legacy_bidi=legacy_bidi))
             if table_margins:
                 adjusted.extend(adjust_tables(data, nodes, model, table_margins))
         if effects:
@@ -376,6 +379,8 @@ def policy_trial(
         probe["simulationGeometryMatches"] = report.pop("simulationGeometryMatches")
         report["sectionProbe"] = probe
     if calibrate:
+        if visual:
+            report["visualCalibration"] = visual
         if table_margins is not None:
             report["adjustedTables"] = adjusted
             unruled = {t.locator.node_id for t in model.tables if t.outer_rules == (None, None)}
