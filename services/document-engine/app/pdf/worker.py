@@ -93,9 +93,11 @@ def main() -> int:
     # Imported here, after the limits are in place: the parser must never run
     # unbounded, not even while loading.
     from app.pdf.analyzer import analyze
+    from app.pdf.formatting import inspect_formatting
 
     try:
-        artifact = analyze(
+        operation = inspect_formatting if request.get("iugEnFormatting") is True else analyze
+        artifact = operation(
             data,
             expected_sha256=str(request["sha256"]),
             document_id=str(request["documentId"]),

@@ -34,6 +34,7 @@ def run_isolated(
     expected_sha256: str,
     document_id: str,
     limits: PdfLimits | None = None,
+    iug_en_formatting: bool = False,
 ) -> dict[str, Any]:
     """Analyze a PDF in a child process and return its artifact."""
     limits = limits or PdfLimits.default()
@@ -45,6 +46,7 @@ def run_isolated(
             "sha256": expected_sha256,
             "documentId": document_id,
             "limits": limits.as_json(),
+            "iugEnFormatting": iug_en_formatting,
         }
     ).encode("utf-8")
     payload = len(request).to_bytes(8, "big") + request + data

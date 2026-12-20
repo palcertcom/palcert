@@ -1,0 +1,393 @@
+"""Read-only IUG English PDF layout measurements, isolated from semantic analysis.
+
+Only structural labels, coordinates and counts can leave the worker. No title,
+author, citation values, links, metadata or arbitrary page text are returned.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import re
+from collections import Counter
+from contextlib import closing
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pikepdf
+import pypdfium2 as pdfium
+
+from app.pdf.analyzer import verify_source
+from app.pdf.destinations import MAX_LINK_ANNOTATIONS
+from app.pdf.errors import PdfAnalysisError, PdfFailure
+from app.pdf.extract import _text_state_size, _vertical_scale
+from app.pdf.inspect import open_document, read_features, read_page_attributes
+from app.pdf.isolation import run_isolated
+from app.pdf.limits import PdfLimits
+
+PT = 72 / 25.4
+SCALE = 2
+# Visible ink, not the extent of a space or an image's white padding.
+INK = [255 if x < 196 else 0 for x in range(256)]
+LABEL = r"(?:[1-9][0-9]{0,4}|[IVXLCDM]{1,12})"
+LEADER = re.compile(r"\.\s*(" + LABEL + r")\s*$")
+ITEM = re.compile(r"^(Figure|Table)\s*\(([0-9]{1,4}\.[0-9]{1,4})\)")
+HEADINGS = {
+    "Table of Contents": "contents",
+    "List of Figures": "figures",
+    "List of Tables": "tables",
+}
+SIDES = {"left": 35, "right": 30, "top": 30, "bottom": 30}
+
+
+@dataclass
+class Sheet:
+    number: int
+    label: str | None = None
+    center_offset_mm: float | None = None
+    insets: dict[str, float] = field(default_factory=dict)
+    caption_sizes: dict[str, float | None] = field(default_factory=dict)
+    captions: list[str] = field(default_factory=list)
+    index: str | None = None
+    rows: list[tuple[str | None, str]] = field(default_factory=list)
+    targets: list[int | None] = field(default_factory=list)
+    reference_starts: int | None = None
+    reviews: list[str] = field(default_factory=list)
+    size_ok: bool | None = None
+
+
+def _links(page: Any, numbers: dict[Any, int]) -> list[int | None]:
+    """Take only explicit page destinations. Never follow URLs or infer unresolved targets."""
+    rows: list[tuple[float, int | None]] = []
+    for annotation in page.obj.get("/Annots", []):
+        if str(annotation.get("/Subtype")) != "/Link":
+            continue
+        rect = annotation.get("/Rect")
+        if not isinstance(rect, pikepdf.Array) or len(rect) != 4:
+            return []
+        top = max(float(rect[1]), float(rect[3]))
+        dest = annotation.get("/Dest")
+        action = annotation.get("/A")
+        if action is not None:
+            dest = action.get("/D") if str(action.get("/S")) == "/GoTo" else None
+        target = None
+        if isinstance(dest, pikepdf.Array) and len(dest) >= 2:
+            target = numbers.get(getattr(dest[0], "objgen", None))
+        rows.append((top, target))
+    if len({y for y, _ in rows}) != len(rows):
+        return []
+    return [n for _, n in sorted(rows, key=lambda row: -row[0])]
+
+
+def _ink(page: Any, sheet: Sheet, limits: PdfLimits) -> None:
+    w, h = page.get_size()
+    if not (math.isfinite(w) and math.isfinite(h) and w > 0 and h > 0) or (
+        math.ceil(w * SCALE) * math.ceil(h * SCALE) > limits.max_render_pixels
+    ):
+        raise PdfAnalysisError(PdfFailure.LIMIT_EXCEEDED, "render pixel limit")
+    with closing(page.render(scale=SCALE, grayscale=True, draw_annots=False)) as bitmap:
+        ink = bitmap.to_pil().point(INK)
+    # Isolate the footer only when its label is independently readable.
+    cut = round((h - 75) * SCALE) if sheet.label else ink.height
+    if sheet.label:
+        foot = ink.crop((0, cut, ink.width, ink.height)).getbbox()
+        if foot and (foot[2] - foot[0]) / SCALE < 65 and (foot[3] - foot[1]) / SCALE < 25:
+            center = (foot[0] + foot[2]) / (2 * SCALE)
+            sheet.center_offset_mm = round((center - (w + 5 * PT) / 2) / PT, 3)
+        else:
+            sheet.reviews.append("FOOTER_GEOMETRY")
+    bounds = ink.crop((0, 0, ink.width, cut)).getbbox()
+    if not bounds:
+        sheet.reviews.append("FOOTER_ONLY" if sheet.label else "EMPTY_OR_LOW_CONTRAST")
+        return
+    x, y, right, bottom = (a / SCALE for a in bounds)
+    sheet.insets = {
+        side: round(value / PT, 3)
+        for side, value in zip(SIDES, (x, w - right, y, h - bottom), strict=True)
+    }
+
+
+def _reference_layout(text: Any, limits: PdfLimits) -> int:
+    """Count left-edge lines of a hanging layout, never infer a bibliographic record."""
+    count = text.count_rects()
+    if count > limits.max_objects_per_page:
+        raise PdfAnalysisError(PdfFailure.LIMIT_EXCEEDED, "rectangle limit")
+    # Group fragments into visual lines before considering the left edge.
+    rects = sorted(
+        (float(y), float(x)) for i in range(count) for x, y, _, _ in [text.get_rect(i)] if y > 75
+    )
+    starts: list[tuple[float, float]] = []
+    for y, x in rects:
+        if not starts or y - starts[-1][0] > 3:
+            starts.append((y, x))
+        else:
+            starts[-1] = (starts[-1][0], min(starts[-1][1], x))
+    return sum(abs(x - 35 * PT) <= 2 for _, x in starts)
+
+
+def _caption_size(text: Any, marker: str) -> float | None:
+    """Only a uniquely located caption label has a measurable style in this profile."""
+    with closing(text.search(marker, match_case=True)) as search:
+        found = search.get_next()
+        if found is None or search.get_next() is not None:
+            return None
+    start, length = found
+    sizes = set()
+    for index in range(start, start + length):
+        if text.get_text_range(index, 1).isspace():
+            continue
+        size = _text_state_size(text, index)
+        if size is None:
+            return None
+        sizes.add(round(float(size * _vertical_scale(text, index)), 2))
+    return sizes.pop() if len(sizes) == 1 else None
+
+
+def _read_sheet(
+    page: Any,
+    sheet: Sheet,
+    limits: PdfLimits,
+    remaining: int,
+    previous: str | None,
+    references: bool,
+) -> tuple[int, bool]:
+    w, h = page.get_size()
+    if not (w >= 150 and h >= 200 and math.isfinite(w + h)):
+        sheet.reviews.append("UNSUPPORTED_BOX")
+        return remaining, False
+    sheet.size_ok = abs(w - 210 * PT) <= 0.5 and abs(h - 297 * PT) <= 0.5
+    with closing(page.get_textpage()) as text:
+        count = text.count_chars()
+        if count < 0 or count > remaining:
+            raise PdfAnalysisError(PdfFailure.LIMIT_EXCEEDED, "text limit")
+        label = text.get_text_bounded(0, 0, w, 75).strip()
+        if re.fullmatch(LABEL, label):
+            sheet.label = label
+        elif sheet.number > 1:
+            sheet.reviews.append("FOOTER_UNREADABLE")
+        lines = [s.strip() for s in text.get_text_bounded(0, 75, w, h).splitlines() if s.strip()]
+        heading = lines[0] if lines else ""
+        if heading in {"References", "Bibliography"}:
+            references = True
+        elif heading in {"Appendix", "Appendices"} or heading.startswith("Appendix "):
+            references = False
+        if references:
+            sheet.reference_starts = _reference_layout(text, limits)
+        rows = []
+        for line in lines:
+            item = ITEM.match(line)
+            key = " ".join(item.groups()) if item else None
+            leader = LEADER.search(line)
+            if item and line[item.end() :].lstrip().startswith(":"):
+                key = " ".join(item.groups())
+                if len(sheet.captions) >= 100:
+                    raise PdfAnalysisError(PdfFailure.LIMIT_EXCEEDED, "caption limit")
+                sheet.captions.append(key)
+                size = _caption_size(text, item[0])
+                sheet.caption_sizes[key] = size if sheet.captions.count(key) == 1 else None
+            elif leader:
+                rows.append((key, leader[1]))
+        sheet.index = HEADINGS.get(heading)
+        if sheet.index is None and previous and rows and len(rows) == len(lines):
+            sheet.index = previous
+        if sheet.index:
+            sheet.rows = rows
+            if not rows or len(rows) != len(lines) - int(heading in HEADINGS):
+                sheet.reviews.append("INDEX_ROWS_INCOMPLETE")
+    _ink(page, sheet, limits)
+    return remaining - count, references
+
+
+def _indexes(sheets: list[Sheet]) -> list[dict[str, Any]]:
+    results = []
+    labels = Counter(s.label for s in sheets if s.label)
+    captions = Counter(key for s in sheets for key in s.captions)
+    for s in sheets:
+        if not s.index:
+            continue
+        if len(s.rows) != len(s.targets) or "INDEX_ROWS_INCOMPLETE" in s.reviews:
+            s.reviews.append("INDEX_LINK_COVERAGE")
+            continue
+        for i, ((key, printed), target) in enumerate(zip(s.rows, s.targets, strict=True), 1):
+            actual = sheets[target - 1] if target else None
+            status = "REVIEW"
+            if actual and actual.label and labels[actual.label] == 1:
+                if s.index == "contents" and printed == actual.label:
+                    status = "MATCH"
+                elif (
+                    key
+                    and key.startswith({"tables": "Table ", "figures": "Figure "}.get(s.index, "!"))
+                    and captions[key] == 1
+                    and key in actual.captions
+                ):
+                    status = "MATCH" if actual.label == printed else "MISMATCH"
+            results.append(
+                {
+                    "index": s.index,
+                    "page": s.number,
+                    "row": i,
+                    "item": key,
+                    "printed": printed,
+                    "targetPage": target,
+                    "footer": actual.label if actual else None,
+                    "status": status,
+                }
+            )
+    return results
+
+
+def _report(sheets: list[Sheet]) -> dict[str, Any]:
+    issues: list[dict[str, Any]] = []
+    review: list[dict[str, Any]] = []
+    offsets = []
+    numbered = [s.number for s in sheets if s.label == "1"]
+    body = numbered[0] if len(numbered) == 1 else None
+    if body is None:
+        review.append({"code": "BODY_START_UNRESOLVED"})
+    indexes = _indexes(sheets)
+    for s in sheets:
+        review.extend({"code": c, "page": s.number} for c in s.reviews)
+        if s.size_ok is False:
+            issues.append({"code": "NOT_A4", "page": s.number})
+        if s.center_offset_mm is not None and abs(s.center_offset_mm) > 1:
+            offsets.append({"page": s.number, "mm": s.center_offset_mm})
+        if body and s.number >= body:
+            if s.label != str(s.number - body + 1):
+                review.append({"code": "PAGE_SEQUENCE", "page": s.number})
+            for side, mm in s.insets.items():
+                # The last visible pixel can extend one raster cell past the ink.
+                if mm + 1 / (PT * SCALE) < SIDES[side] - 0.5:
+                    destination = issues if s.label and s.size_ok and not s.reviews else review
+                    destination.append(
+                        {
+                            "code": "VISIBLE_INSET",
+                            "page": s.number,
+                            "side": side,
+                            "measuredMm": mm,
+                            "requiredMm": SIDES[side],
+                        }
+                    )
+    if offsets:
+        issues.append({"code": "FOOTER_OFFSET", "locations": offsets})
+    for sheet in sheets:
+        for key, size in sheet.caption_sizes.items():
+            if size is None:
+                review.append(
+                    {"code": "CAPTION_FONT_UNRESOLVED", "page": sheet.number, "item": key}
+                )
+            elif abs(size - 12) > 0.1:
+                issues.append(
+                    {
+                        "code": "CAPTION_FONT_SIZE",
+                        "page": sheet.number,
+                        "item": key,
+                        "measuredPt": size,
+                        "requiredPt": 12,
+                    }
+                )
+    for row in indexes:
+        if row["status"] != "MATCH":
+            destination = issues if row["status"] == "MISMATCH" else review
+            destination.append(
+                {"code": "INDEX_PAGE" if destination is issues else "INDEX_UNVERIFIED", **row}
+            )
+    for kind in HEADINGS.values():
+        if not any(s.index == kind for s in sheets):
+            review.append({"code": "INDEX_UNOBSERVED", "index": kind})
+    return {
+        "profile": "IUG_EN_PDF_LAYOUT_V1",
+        "scope": "FORMATTING_ONLY",
+        "pageCount": len(sheets),
+        "bodyStart": body,
+        "issues": issues,
+        "review": review,
+        "indexChecks": indexes,
+        "measurements": [
+            {
+                "page": s.number,
+                "number": s.label,
+                "a4": s.size_ok,
+                "captionLabelSizesPt": s.caption_sizes,
+                "visibleMm": s.insets,
+                "footerOffsetMm": s.center_offset_mm,
+                "referenceLeftEdgeLines": s.reference_starts,
+            }
+            for s in sheets
+        ],
+        "notEvaluated": ["SEMANTIC_CONTENT", "CITATION_LINKING", "WORD_STYLE_SETTINGS"],
+        "status": "REVIEW_REQUIRED",
+    }
+
+
+def inspect_formatting(
+    data: bytes, *, expected_sha256: str, document_id: str, limits: PdfLimits | None = None
+) -> dict[str, object]:
+    """Worker entry point. Use run_isolated with iug_en_formatting=True for uploads."""
+    del document_id
+    verify_source(data, expected_sha256)
+    limits = limits or PdfLimits.default()
+    if len(data) > limits.max_bytes:
+        raise PdfAnalysisError(PdfFailure.LIMIT_EXCEEDED, "byte limit")
+    sheets: list[Sheet] = []
+    budget = limits.max_text_chars
+    references = False
+    with open_document(data) as pdf:
+        if not 0 < len(pdf.pages) <= limits.max_pages:
+            raise PdfAnalysisError(PdfFailure.LIMIT_EXCEEDED, "page limit")
+        attrs = read_page_attributes(pdf)
+        if sum(a.annotation_count for a in attrs) > MAX_LINK_ANNOTATIONS:
+            raise PdfAnalysisError(PdfFailure.LIMIT_EXCEEDED, "annotation limit")
+        features = read_features(pdf)
+        numbers = {p.objgen: i for i, p in enumerate(pdf.pages, 1)}
+        with closing(pdfium.PdfDocument(data)) as doc:
+            if len(doc) != len(attrs):
+                raise PdfAnalysisError(PdfFailure.DOCUMENT_INVALID, "page count disagreement")
+            for i, attr in enumerate(attrs):
+                sheet = Sheet(i + 1)
+                previous = sheets[-1].index if sheets else None
+                sheets.append(sheet)
+                with closing(doc[i]) as page:
+                    if attr.user_unit != 1 or page.get_rotation() or page.get_bbox()[:2] != (0, 0):
+                        sheet.reviews.append("UNSUPPORTED_GEOMETRY")
+                        references = False
+                        continue
+                    budget, references = _read_sheet(
+                        page, sheet, limits, budget, previous, references
+                    )
+                if sheet.index:
+                    sheet.targets = _links(pdf.pages[i], numbers)
+    out = _report(sheets)
+    out["sourceSha256"] = expected_sha256.lower()
+    out["technicalInventory"] = {
+        "attachments": features.attachment_count,
+        "activeContent": features.active_content_present,
+    }
+    if len(json.dumps(out)) > limits.max_artifact_bytes:
+        raise PdfAnalysisError(PdfFailure.LIMIT_EXCEEDED, "result limit")
+    return out
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("pdf", type=Path)
+    args = parser.parse_args()
+    limits = PdfLimits.default()
+    with args.pdf.open("rb") as src:
+        data = src.read(limits.max_bytes + 1)
+    if len(data) > limits.max_bytes:
+        raise PdfAnalysisError(PdfFailure.LIMIT_EXCEEDED, "byte limit")
+    digest = hashlib.sha256(data).hexdigest()
+    result = run_isolated(
+        data, expected_sha256=digest, document_id="layout", limits=limits, iug_en_formatting=True
+    )
+    with args.pdf.open("rb") as src:
+        if hashlib.file_digest(src, "sha256").hexdigest() != digest:
+            raise PdfAnalysisError(PdfFailure.SOURCE_INTEGRITY_FAILED)
+    print(json.dumps(result, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

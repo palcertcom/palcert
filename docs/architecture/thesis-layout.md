@@ -186,6 +186,49 @@ single-column body width in points. `DECLARED` is an absolute preference,
 grid of an automatic table. A positive difference does not prove a printed
 margin violation. The reference renderer does not resize the document.
 
+### English thesis PDF formatting only
+
+For the English IUG template, run this read-only command from
+`services/document-engine` with the same pinned dependencies as the PDF worker.
+
+```sh
+python -m app.pdf.formatting input.pdf > layout.json
+```
+
+The command uses the isolated worker and verifies the source digest before
+parsing and again after the worker returns. Its result has a distinct profile,
+`IUG_EN_PDF_LAYOUT_V1`. It cannot be stored as a general PDF analysis artifact
+or override a published rule. The existing general analysis endpoint and
+cache remain unchanged. Do not pass layout-only submissions through citation
+analysis. The layout path never calls the metadata, citation or bibliography
+parsers. It emits structural identifiers and measurements, never prose,
+authors, reference values, file names or link URLs. Technical inventory counts
+remain separate from layout findings.
+
+- Use an upright, zero-origin PDF with legible footer numbers and direct
+  internal index links. Unsupported geometry, uncertain index rows, missing
+  evidence and pages with only a footer need review. A unique Arabic numeral
+  1 in the footer starts the main body. Front matter has no body-margin verdict.
+- Measure A4 within half a point. Render at 144 dpi in grayscale without
+  annotations and count ink below 196. The bottom 75 points are reserved for
+  an independently readable footer. Compare the other ink to a 35 mm left
+  and 30 mm top, right and bottom inset. Allow 0.5 mm plus one pixel of
+  sampling uncertainty. Flag a footer offset above 1 mm from the text area's
+  center. These are screening tolerances, not institutional policy. There is
+  no inference of Word margins, tabs, fields or paragraph styles.
+- Match printed dot-leader numbers to the destination page's visible footer.
+  A figure or table mismatch also requires the corresponding unique, numbered
+  caption on that destination. A contents mismatch requires human review.
+  Measure the size of a uniquely located caption marker against 12 pt with
+  a 0.1 pt tolerance. Do not apply a body font rule to every text object.
+- Walk pages up to the PDF worker limits. In a section headed References or
+  Bibliography, count geometric lines starting near the left edge per page
+  until an appendix heading. This is a hanging-layout diagnostic. It does
+  not segment, match, verify or assess reference entries, even on long PDFs.
+
+Run `python -m pytest tests/pdf/test_formatting.py` for generated fixtures.
+The report retains a review status. It does not grant academic approval.
+
 ### Selecting the IUG citation guide
 
 Use the [graduate directory](https://research.iugaza.edu.ps/قوالب-وطرق-التوثيق-المعتمدة/)
