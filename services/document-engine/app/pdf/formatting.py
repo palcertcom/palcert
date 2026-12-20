@@ -32,7 +32,7 @@ PT = 72 / 25.4
 SCALE = 2
 # Visible ink, not the extent of a space or an image's white padding.
 INK = [255 if x < 196 else 0 for x in range(256)]
-LABEL = r"(?:[1-9][0-9]{0,4}|[IVXLCDM]{1,12})"
+LABEL = r"(?:[1-9][0-9]{0,4}|[IVXLCDMivxlcdm]{1,12})"
 LEADER = re.compile(r"\.\s*(" + LABEL + r")\s*$")
 ITEM = re.compile(r"^(Figure|Table)\s*\(([0-9]{1,4}\.[0-9]{1,4})\)")
 HEADINGS = {
@@ -181,7 +181,12 @@ def _read_sheet(
             item = ITEM.match(line)
             key = " ".join(item.groups()) if item else None
             leader = LEADER.search(line)
-            if item and line[item.end() :].lstrip().startswith(":"):
+            if (
+                item
+                and not leader
+                and heading not in HEADINGS
+                and line[item.end() :].lstrip().startswith(":")
+            ):
                 key = " ".join(item.groups())
                 if len(sheet.captions) >= 100:
                     raise PdfAnalysisError(PdfFailure.LIMIT_EXCEEDED, "caption limit")
@@ -373,6 +378,7 @@ def inspect_formatting(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pdf", type=Path)
+    parser.add_argument("--arabic", action="store_true", help="use Arabic IUG layout measurements")
     args = parser.parse_args()
     limits = PdfLimits.default()
     with args.pdf.open("rb") as src:
@@ -381,7 +387,12 @@ def main() -> None:
         raise PdfAnalysisError(PdfFailure.LIMIT_EXCEEDED, "byte limit")
     digest = hashlib.sha256(data).hexdigest()
     result = run_isolated(
-        data, expected_sha256=digest, document_id="layout", limits=limits, iug_en_formatting=True
+        data,
+        expected_sha256=digest,
+        document_id="layout",
+        limits=limits,
+        iug_en_formatting=not args.arabic,
+        iug_ar_formatting=args.arabic,
     )
     with args.pdf.open("rb") as src:
         if hashlib.file_digest(src, "sha256").hexdigest() != digest:

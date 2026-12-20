@@ -35,8 +35,11 @@ def run_isolated(
     document_id: str,
     limits: PdfLimits | None = None,
     iug_en_formatting: bool = False,
+    iug_ar_formatting: bool = False,
 ) -> dict[str, Any]:
     """Analyze a PDF in a child process and return its artifact."""
+    if iug_ar_formatting and iug_en_formatting:
+        raise ValueError("select one formatting profile")
     limits = limits or PdfLimits.default()
     # The limits travel with the request. The child enforces them on itself
     # (address space, CPU) and passes them to the analyzer; the parent enforces
@@ -47,6 +50,7 @@ def run_isolated(
             "documentId": document_id,
             "limits": limits.as_json(),
             "iugEnFormatting": iug_en_formatting,
+            "iugArFormatting": iug_ar_formatting,
         }
     ).encode("utf-8")
     payload = len(request).to_bytes(8, "big") + request + data

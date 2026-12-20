@@ -212,3 +212,21 @@ def test_source_digest_before_parse_and_worker_reproducibility():
         data, expected_sha256=digest, document_id="test", iug_en_formatting=True
     ) == inspect(data)
     assert hashlib.sha256(data).hexdigest() == digest
+
+
+def test_colon_in_index_is_not_a_second_caption():
+    pdf = document()
+    fonts = {"F1": font(pdf)}
+    pdf.pages.append(
+        page(
+            pdf,
+            text("List of Tables", x=110)
+            + text("Table (1.3): Demo .... 3", x=110, y=600, size=9)
+            + text("ii", x=302, y=55),
+            fonts=fonts,
+        )
+    )
+    report = inspect(serialize(pdf))
+    first = report["measurements"][0]
+    assert first["captionLabelSizesPt"] == {}
+    assert first["number"] == "ii"

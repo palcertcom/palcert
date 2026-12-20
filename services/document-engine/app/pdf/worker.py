@@ -97,6 +97,10 @@ def main() -> int:
 
     try:
         operation = inspect_formatting if request.get("iugEnFormatting") is True else analyze
+        if request.get("iugArFormatting") is True:
+            from app.pdf.arabic_formatting import inspect_arabic
+
+            operation = inspect_arabic
         artifact = operation(
             data,
             expected_sha256=str(request["sha256"]),

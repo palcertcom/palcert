@@ -1,0 +1,663 @@
+// All measurements stay in the browser. Only structural labels, counts and
+// coordinates pass from a page to the cross-page decision stage.
+const mm = 25.4 / 72;
+const label = /^(?:[0-9]{1,5}|[ivxlcdm]{1,10}|[أ-غف-ي])$/i;
+const normalize = (s) =>
+  s
+    .normalize('NFKC')
+    .replace(/[\u200b-\u200f\u202a-\u202e\u0640]|[\u064b-\u065f]/g, '')
+    .replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) & 15))
+    .trim();
+const makeItem = (t, v) => ({
+  s: normalize(t.str),
+  x: t.transform[4] - v.viewBox[0],
+  y: v.viewBox[3] - t.transform[5],
+  w: t.width,
+  size: t.height,
+});
+const number = (s) => (/^[1-9]\d{0,4}$/.test(s || '') ? Number(s) : null);
+
+function bounds(ctx, w, h, scale, footer) {
+  const data = ctx.getImageData(0, 0, w, h).data;
+  let left = w,
+    right = -1,
+    top = h,
+    bottom = -1;
+  const x0 = footer ? Math.floor((footer.x - 1) * scale) : 0,
+    x1 = footer ? Math.ceil((footer.x + footer.w + 1) * scale) : 0;
+  const y0 = footer ? Math.floor((footer.y - footer.size * 1.15) * scale) : h,
+    y1 = footer ? Math.ceil((footer.y + footer.size * 0.4) * scale) : h;
+  let fl = w,
+    fr = -1;
+  for (let y = 0; y < h; y++) {
+    let a = w,
+      b = -1;
+    for (let x = 0, i = y * w * 4; x < w; x++, i += 4) {
+      if (data[i] + 2 * data[i + 1] + data[i + 2] >= 784) continue;
+      if (y >= y0 && y < y1 && x >= x0 && x < x1) {
+        fl = Math.min(fl, x);
+        fr = Math.max(fr, x);
+        continue;
+      }
+      if (x < a) a = x;
+      b = x;
+    }
+    if (b >= 0) {
+      left = Math.min(a, left);
+      right = Math.max(b, right);
+      top = Math.min(top, y);
+      bottom = y;
+    }
+  }
+  return {
+    ink: right < 0 ? null : [left, top, right + 1, bottom + 1].map((x) => x / scale),
+    center: fr < 0 ? null : (fl + fr + 1) / (2 * scale),
+  };
+}
+
+function caption(s) {
+  const m = s.match(/^(Figure|Table)\s*[()]?\s*(\d{1,4}\.\d{1,4})\s*\)?\s*:/i);
+  return m ? m[1].toLowerCase() + ' ' + m[2] : null;
+}
+function englishRows(items) {
+  return items
+    .filter((t) => /^(?:Figure|Table)(?:\s|$)/i.test(t.s))
+    .map((t) => {
+      const parts = items.filter((p) => p.size > 3 && Math.abs(p.y - t.y) < 2.5 && p.x >= t.x - 1);
+      const s = parts
+        .map((p) => p.s)
+        .join('')
+        .slice(0, 55);
+      const id =
+        caption(s) ||
+        (t.size < 10 &&
+        parts[1] &&
+        /^\d+$/.test(parts[1].s) &&
+        parts[2]?.s === '.' &&
+        /^\d+$/.test(parts[3]?.s)
+          ? caption(
+              parts
+                .slice(0, 4)
+                .map((p) => p.s)
+                .join('') + ':',
+            )
+          : null);
+      return id ? { id, size: t.size, y: t.y } : null;
+    })
+    .filter(Boolean);
+}
+function extractRows(items, links, ar) {
+  const rows = [];
+  let pending = null,
+    unread = 0;
+  for (const link of links) {
+    const local = items
+      .filter((it) => it.y >= link.top - 0.15 && it.y <= link.bottom + 0.15)
+      .sort((a, b) => a.x - b.x);
+    const edge = ar ? local[0] : local.at(-1);
+    let val = edge?.s.replace(/^[. …]+|[. …]+$/g, '') || '';
+    if (!ar && /^\d+$/.test(val)) {
+      let right = edge.x;
+      for (let i = local.length - 2; i >= 0 && val.length < 5; i--) {
+        const prev = local[i];
+        if (
+          !/^\d{1,4}$/.test(prev.s) ||
+          Math.abs(right - prev.x - prev.w) > 1.4 ||
+          Math.abs(prev.y - edge.y) > 1
+        )
+          break;
+        val = prev.s + val;
+        right = prev.x;
+      }
+    }
+    const clear = label.test(val) && (ar ? edge.x < 125 : edge.x + edge.w > 440);
+    if (!clear) {
+      if (pending) unread++;
+      pending = link;
+      continue;
+    }
+    if (
+      pending &&
+      (!link.target || pending.target !== link.target || pending.anchor !== link.anchor)
+    )
+      unread++;
+    const prefix = local
+      .map((p) => p.s)
+      .join('')
+      .slice(0, 48);
+    const m = prefix.match(/^(Figure|Table)\s*\(?([0-9]{1,4}\.[0-9]{1,4})/i);
+    rows.push({
+      printed: val,
+      target: link.target,
+      id: m ? m[1].toLowerCase() + ' ' + m[2] : null,
+    });
+    pending = null;
+  }
+  return { rows, unread: unread + Number(!!pending) };
+}
+
+export function summarize(items, links, view, page, ar, measure) {
+  const { width: w, height: h } = view;
+  const f = items
+    .filter(
+      (t) =>
+        t.y > h - 91 &&
+        Math.abs(t.x + t.w / 2 - w / 2) < 32 &&
+        t.size <= 21 &&
+        (label.test(t.s) || /^[0-9.]{1,5}$/.test(t.s)),
+    )
+    .sort((a, b) => b.y - a.y)[0];
+  const body = items.filter((t) => t !== f);
+  const first = body
+    .slice(0, 8)
+    .map((t) => t.s)
+    .join(' ')
+    .slice(0, 140);
+  const intro = body
+    .slice(0, 14)
+    .some((t) => t.size >= (ar ? 14.7 : 12.6) && /(مقدم[ةه]|introduction)/i.test(t.s));
+  const index =
+    links.length > 0 &&
+    (body.some((t) => /\.{3}|…/.test(t.s)) ||
+      /list of|table of contents|فهرس/i.test(first) ||
+      (links.length >= 3 && body.some((t) => /^(?:Figure|Table)\s*\(/i.test(t.s))));
+  const { rows, unread } = index ? extractRows(body, links, ar) : { rows: [], unread: 0 };
+  const heading = body
+    .filter((t) => t.size >= 17)
+    .map((t) => t.s)
+    .join(' ')
+    .slice(0, 90);
+  const separator = body.length < 18 && body.some((t) => t.size >= 23);
+  const appendix = /(?:appendi[xc]|[مﻣ]لاحق|مالحق)/i.test(heading);
+  const refs = /(?:references|bibliography|[مﻣ]راجع|مصادر)/i.test(heading);
+  const { ink, center } = measure(f);
+  const margins =
+    ink && [ink[0], w - ink[2], ink[1], h - ink[3]].map((x) => Math.round(x * mm * 100) / 100);
+  if (body.filter((t) => /^(?:Figure|Table)(?:\s|$)/i.test(t.s)).length > 200)
+    throw new Error('LIMIT');
+  const caps = index ? [] : englishRows(body);
+  const arabicCaptions =
+    ar && !index ? body.filter((t) => /^جدول(?:\s|$)/.test(t.s) && t.size > 10 && t.size < 13) : [];
+  if (arabicCaptions.length > 200) throw new Error('LIMIT');
+  const small = arabicCaptions.some((c) =>
+    body.some(
+      (t) =>
+        t.y > c.y + 8 &&
+        t.y < Math.min(c.y + 240, h - 80) &&
+        t.size >= 8.9 &&
+        t.size < 10.85 &&
+        /[\p{Letter}\d]{2}/u.test(t.s),
+    ),
+  );
+  const body13 =
+    !ar && body.filter((t) => t.s.length >= 54 && t.size > 12.65 && t.size < 13.2).length >= 2;
+  const title =
+    page === 1
+      ? body.filter((t) => t.y > h * 0.22 && t.y < h * 0.48 && t.s.length >= 10 && t.size > 17)
+      : [];
+  const bigTitle = title.some((t) => t.size > 20.4);
+  const arabic = body.reduce((a, t) => a + (t.s.match(/[ء-ي]/g)?.length || 0), 0);
+  const latin = body.reduce((a, t) => a + (t.s.match(/[A-Za-z]/g)?.length || 0), 0);
+  return {
+    page,
+    letter: f?.s || null,
+    offset:
+      center === null ? null : Math.round(((center - w / 2) * mm + (ar ? 2.5 : -2.5)) * 100) / 100,
+    margins,
+    rows,
+    unread,
+    index,
+    separator,
+    intro,
+    appendix,
+    refs,
+    small,
+    body13,
+    bigTitle,
+    caps,
+    arTables: arabicCaptions.length,
+    arabic,
+    latin,
+    thin: body.length === 0 || !ink,
+    a4: Math.abs(w * mm - 210) < 0.3 && Math.abs(h * mm - 297) < 0.3,
+    hasAbstract: /abstract/i.test(first),
+    hasContent: body.length > 4,
+  };
+}
+export async function readPages(pdf, ar, canvas, progress, signal) {
+  const pages = [];
+  let count = 0,
+    budget = 0,
+    annotations = 0;
+  const check = () => {
+    if (signal?.aborted) throw new Error('CANCEL');
+  };
+  if (pdf.numPages > 400) throw new Error('LIMIT');
+  for (let n = 1; n <= pdf.numPages; n++) {
+    check();
+    progress(n, pdf.numPages);
+    const p = await pdf.getPage(n);
+    try {
+      const v = p.getViewport({ scale: 1 });
+      if (
+        p.rotate ||
+        p.userUnit !== 1 ||
+        v.width < 150 ||
+        v.height < 200 ||
+        v.width * v.height > 1200000 ||
+        v.width > 1600 ||
+        v.height > 2000
+      )
+        throw new Error('GEOMETRY');
+      const items = (await p.getTextContent()).items
+        .filter((t) => t.str?.trim())
+        .map((t) => makeItem(t, v));
+      count += items.length;
+      budget += items.reduce((n, t) => n + t.s.length, 0);
+      if (items.length > 16000 || count > 800000 || budget > 8000000) throw new Error('LIMIT');
+      const annots = (await p.getAnnotations({ intent: 'display' })).filter(
+        (t) => t.dest && t.rect,
+      );
+      annotations += annots.length;
+      if (annots.length > 250 || annotations > 4000) throw new Error('LIMIT');
+      const links = [];
+      for (const a of annots) {
+        let target = null,
+          anchor;
+        try {
+          const dest = typeof a.dest === 'string' ? await pdf.getDestination(a.dest) : a.dest;
+          if (dest) {
+            target = 1 + (Number.isInteger(dest[0]) ? dest[0] : await pdf.getPageIndex(dest[0]));
+            anchor = dest[3];
+          }
+        } catch {
+          target = null;
+        }
+        const [x, y, r, b] = v.convertToViewportRectangle(a.rect);
+        links.push({
+          top: Math.min(y, b),
+          bottom: Math.max(y, b),
+          left: Math.min(x, r),
+          right: Math.max(x, r),
+          target,
+          anchor,
+        });
+      }
+      links.sort((a, b) => a.top - b.top);
+      const scale = Math.min(2.5, Math.sqrt(3600000 / (v.width * v.height)));
+      const viewport = p.getViewport({ scale });
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true, alpha: false });
+      const job = p.render({ canvasContext: ctx, canvas, viewport, annotationMode: 0 });
+      const stop = () => job.cancel();
+      signal?.addEventListener('abort', stop, { once: true });
+      try {
+        await job.promise;
+      } finally {
+        signal?.removeEventListener('abort', stop);
+      }
+      check();
+      pages.push(
+        summarize(items, links, v, n, ar, (ft) =>
+          bounds(ctx, canvas.width, canvas.height, scale, ft),
+        ),
+      );
+    } finally {
+      p.cleanup();
+    }
+  }
+  canvas.width = canvas.height = 1;
+  return pages;
+}
+
+export function decide(pages, ar) {
+  const findings = [],
+    review = [];
+  const add = (code, positions, title, fix, possible = false) => {
+    const list = [...new Set(positions)].sort((a, b) => a - b);
+    if (list.length) (possible ? review : findings).push({ code, pages: list, title, fix });
+  };
+  const ids = (a, fn) => a.filter(fn).map((t) => t.page);
+  const arabic = pages.reduce((s, p) => s + p.arabic, 0),
+    latin = pages.reduce((s, p) => s + p.latin, 0);
+  const lang = ar ? 'ar' : 'en';
+  const result = (stats) => ({
+    lang,
+    total: pages.length,
+    findings,
+    review,
+    stats,
+    verdict: findings.length ? 'fail' : review.length ? 'review' : 'pass',
+  });
+  const a4 = pages.filter((p) => p.a4).length;
+  const stats = {
+    a4,
+    links: 0,
+    matched: 0,
+    unverified: 0,
+    marginPages: 0,
+    bodyPages: 0,
+    captions: 0,
+    offSize: 0,
+    corrections: [],
+  };
+  if (arabic + latin < 200 || (ar ? arabic < latin / 2 : latin < arabic / 2)) {
+    add(
+      'language',
+      [1],
+      'تعذّر تحديد لغة المتن أو قراءة النص',
+      'تحقق من اختيار لغة الرسالة ومن وجود طبقة نص قابلة للقراءة، ثم أعد الفحص.',
+      true,
+    );
+    return result(stats);
+  }
+  add(
+    'paper',
+    ids(pages, (t) => !t.a4),
+    'حجم الورقة غير مطابق',
+    'اختر A4 بمقاس 21 × 29.7 سم لجميع المقاطع.',
+  );
+  add(
+    'cover',
+    ids(pages, (t) => t.bigTitle),
+    'عنوان الغلاف يتجاوز 20 نقطة',
+    'طابق حجم العنوان بنموذج الغلاف المعتمد، ثم راجع النسخة المصدّرة.',
+  );
+  const index = pages.filter((p) => p.index);
+  const last = index.at(-1)?.page || 1;
+  const start = pages.find(
+    (p) =>
+      p.page > last &&
+      (number(p.letter) === 1 ||
+        p.intro ||
+        p.separator ||
+        p.letter === '0' ||
+        number(p.letter) === 2),
+  );
+  if (!index.length)
+    add(
+      'missingIndex',
+      [1],
+      'تعذّر التحقق من الفهارس',
+      'راجع وجود فهرس آلي بروابط داخلية وتحقق من أرقامه يدوياً.',
+      true,
+    );
+  if (!start || pages.length < 3) {
+    add(
+      'body',
+      [last],
+      'بداية المتن غير مؤكدة',
+      'راجع المقدمة وترقيمها وفواصل الفصول يدوياً.',
+      true,
+    );
+    return result(stats);
+  }
+  const preliminary = pages.slice(1, index[0] ? index[0].page - 1 : start.page - 1);
+  if (!ar && !preliminary.some((p) => p.arabic > 400))
+    add(
+      'abstractAr',
+      [1],
+      'لم يتأكد وجود صفحة الملخص العربي',
+      'راجع ترتيب التمهيديات وتحقق من وجود صفحة مستقلة للملخص العربي.',
+      true,
+    );
+  const early = pages
+    .slice(1, start.page - 1)
+    .filter((p) => p.a4 && p.margins && (p.index || p.hasAbstract));
+  add(
+    'prelimMargins',
+    ids(early, (p) => p.margins[0] < (ar ? 29 : 34) || p.margins[1] < (ar ? 34 : 29)),
+    'هوامش الفهارس أو الملخص',
+    'اضبط الهامش ' +
+      (ar ? 'الأيمن' : 'الأيسر') +
+      ' على 35 مم والمقابل على 30 مم. راجع موضع أرقام الفهرس.',
+  );
+  const abs = preliminary.find((p) => p.hasAbstract);
+  if (
+    abs &&
+    ar &&
+    preliminary.includes(pages[abs.page]) &&
+    pages[abs.page].latin > 250 &&
+    pages[abs.page].arabic < 20
+  )
+    add(
+      'abstractEn',
+      [abs.page, abs.page + 1],
+      'احتمال امتداد الملخص الإنجليزي إلى صفحتين',
+      'تحقق من حدود الملخص، ثم اضبط التباعد وفاصل الصفحة ليتسع في صفحة واحدة.',
+      true,
+    );
+  const main = pages.slice(start.page - 1);
+  const end = main.find((t) => t.appendix)?.page || pages.length + 1;
+  const core = main.filter((p) => p.page < end);
+  const digits = main.filter((p) => p.letter);
+  const consistent = digits.filter((p) => number(p.letter) === p.page - start.page + 1).length;
+  const reliable = digits.length > 0 && consistent >= 0.85 * digits.length;
+  const declared = main.find((t) => !t.separator && t.hasContent);
+  if (!reliable && declared?.intro)
+    add(
+      'introReview',
+      [declared.page],
+      'رقم بداية المقدمة غير موثوق',
+      'تحقق بصرياً من بدء المقدمة بالرقم 1 بعد فاصل الفصل.',
+      true,
+    );
+  if (!reliable)
+    add(
+      'digits',
+      digits.length ? digits.map((t) => t.page) : [start.page],
+      'ترميز الترقيم غير موثوق',
+      'قارن أرقام التذييل بصرياً بالفهرس وتأكد من أن المقدمة تبدأ بالرقم 1. لا تغيّر رقماً اعتماداً على النص المستخرج وحده.',
+      true,
+    );
+  if (reliable) {
+    add(
+      'sequence',
+      ids(main, (t) => !t.separator && number(t.letter) !== t.page - start.page + 1),
+      'تسلسل الترقيم يحتاج إلى تدقيق',
+      'راجع فواصل المقاطع والأرقام المطبوعة، وحافظ على استمرار الترقيم.',
+      true,
+    );
+    if (
+      declared?.intro &&
+      number(declared.letter) > 1 &&
+      start.separator &&
+      !start.letter &&
+      !start.intro
+    )
+      add(
+        'intro',
+        [declared.page],
+        'ترقيم المقدمة يبدأ بعد 1',
+        'ابدأ مقطع المقدمة بالرقم 1 مع إخفاء الترقيم على الفاصل.',
+      );
+  }
+  if (ar) {
+    const front = pages.slice(1, start.page - 1).filter((t) => /^[أ-ي]$/.test(t.letter));
+    if (front.length > 2 && front[0].letter === 'أ')
+      add(
+        'letters',
+        ids(front, (p, i) => i < 28 && p.letter !== 'أبتثجحخدذرزسشصضطظعغفقكلمنهوي'[i]),
+        'تسلسل حروف التمهيديات',
+        'استخدم الترتيب أ، ب، ت، ث، ج، ح وفق القالب، ثم حدّث فهرس المحتويات.',
+      );
+    add(
+      'separator',
+      ids(main, (p) => p.separator && number(p.letter)),
+      'رقم ظاهر على فاصل',
+      'راجع الفاصل المستقل وأخفِ رقم الصفحة إن كان فاصل فصل. أبقِ تسلسل بقية الصفحات.',
+      true,
+    );
+  }
+  add(
+    'scan',
+    ids(pages, (t) => t.thin && !t.separator),
+    'صفحة تحتاج إلى مراجعة بصرية',
+    'تحقق من الصفحات المصوّرة أو التي لا يظهر فيها سوى التذييل. لا تحذف صفحة آلياً.',
+    true,
+  );
+  const limits = ar ? [30, 35, 30, 30] : [35, 30, 30, 30];
+  const sides = ['الأيسر', 'الأيمن', 'العلوي', 'السفلي'];
+  const within = core.filter((t) => t.a4 && !t.thin && !t.separator && t.margins);
+  stats.bodyPages = core.length;
+  const refs = core.find((p) => p.refs)?.page ?? Infinity;
+  const affected = new Set(),
+    borderline = new Set();
+  for (let i = 0; i < 4; i++) {
+    const bad = ids(within, (p) => {
+      const gap = limits[i] - p.margins[i];
+      if (p.page >= refs && gap > 0.5 && gap <= 0.85) {
+        borderline.add(p.page);
+        return false;
+      }
+      return gap > 0.65;
+    });
+    bad.forEach((n) => affected.add(n));
+    add(
+      'inset' + i,
+      bad,
+      'تجاوز الهامش ' + sides[i],
+      'اترك ' +
+        limits[i] +
+        ' مم من حافة الورقة. ' +
+        (i < 2
+          ? 'اضبط إزاحة الفقرات وعرض الجداول والأشكال ضمن 14.5 سم.'
+          : 'راجع مواضع النص والحواشي وفواصل الصفحات.'),
+    );
+  }
+  stats.marginPages = affected.size;
+  add(
+    'borderline',
+    [...borderline].filter((n) => !affected.has(n)),
+    'هوامش قريبة من الحد في المراجع',
+    'قِس الإزاحة في الملف المصدر، فقد يختلف موضع حافة الحرف باختلاف العرض.',
+    true,
+  );
+  add(
+    'appendix',
+    ids(main, (t) => t.page >= end && t.margins?.some((x, i) => x < limits[i] - 0.65)),
+    'هوامش الملاحق',
+    'راجع حدود النماذج الأصلية ومتطلبات الكلية قبل تغيير حجمها.',
+    true,
+  );
+  const offsets = pages.filter((t) => t.offset !== null && Math.abs(t.offset) > 1.4);
+  add(
+    'footer',
+    ids(offsets, (t) => Math.abs(t.offset) > 3.2),
+    'ترقيم خارج وسط المتن',
+    'وسّط الأرقام داخل مساحة الكتابة وراجع المسافات البادئة في تذييل كل مقطع.',
+  );
+  add(
+    'nearFooter',
+    ids(offsets, (t) => Math.abs(t.offset) <= 3.2),
+    'موضع التذييل',
+    'قارن مركز الأرقام بمركز مساحة المتن بعد ضبط الهوامش.',
+    true,
+  );
+  const caps = core.flatMap((p) => p.caps.map((c) => ({ ...c, page: p.page })));
+  stats.captions = caps.length + core.reduce((s, p) => s + p.arTables, 0);
+  const occurrences = new Map();
+  for (const c of caps) occurrences.set(c.id, (occurrences.get(c.id) || 0) + 1);
+  const wrong = caps.filter((c) => Math.abs(c.size - 12) > 0.15);
+  stats.offSize = wrong.length;
+  add(
+    'captions',
+    wrong.map((t) => t.page),
+    'حجم ' + wrong.length + ' من تسميات الجداول والأشكال',
+    'وحّد حجم التسمية على 12 نقطة. ضع عنوان الجدول أعلاه وتسمية الشكل أسفله.',
+  );
+  add(
+    'table',
+    ids(core, (p) => p.small),
+    'حروف صغيرة قرب عنوان جدول',
+    'تأكد من أنها داخل الخلايا وليست أسساً أو حواشي. الحد الأدنى لخط الخلايا العربية 11 نقطة.',
+    true,
+  );
+  add(
+    'body13',
+    ids(core, (p) => p.body13),
+    'خط فقرات المتن يقارب 13 نقطة',
+    'اضبط نص المتن الإنجليزي على Times New Roman بحجم 12، واستثنِ العناوين والجداول.',
+  );
+  const tables = caps.filter((c) => c.id.startsWith('table '));
+  const chapter = (c) => c.id.split(' ')[1].split('.')[0];
+  add(
+    'chapter',
+    tables
+      .filter(
+        (c, i) =>
+          i > 0 &&
+          i < tables.length - 1 &&
+          chapter(c) !== chapter(tables[i - 1]) &&
+          chapter(tables[i - 1]) === chapter(tables[i + 1]),
+      )
+      .map((c) => c.page),
+    'تسلسل أرقام الجداول',
+    'راجع رقم الفصل في التسمية بين الجدولين المحيطين بها، ثم حدّث قائمة الجداول.',
+    true,
+  );
+  const mismatches = [],
+    unknown = [],
+    conflicts = [];
+  for (const p of index) {
+    stats.unverified += p.unread;
+    if (p.unread || !p.rows.length) unknown.push(p.page);
+    for (const row of p.rows) {
+      stats.links++;
+      const dst = pages[row.target - 1];
+      if (!dst || (!reliable && /\d/.test(row.printed)) || !dst.letter) {
+        stats.unverified++;
+        unknown.push(p.page);
+        continue;
+      }
+      if (row.printed === dst.letter) {
+        stats.matched++;
+        continue;
+      }
+      if (row.id && occurrences.get(row.id) === 1 && dst.caps.some((c) => c.id === row.id)) {
+        mismatches.push(p.page);
+        stats.corrections.push({ id: row.id, printed: row.printed, correct: dst.letter });
+      } else {
+        conflicts.push(p.page);
+        stats.corrections.push({ index: p.page, printed: row.printed, target: dst.letter });
+      }
+    }
+  }
+  add(
+    'mismatch',
+    mismatches,
+    'أرقام غير مطابقة في الفهرس (' + mismatches.length + ')',
+    'حدّث الفهرس كاملاً بعد تثبيت توزيع الصفحات. طابق كل رقم مع تذييل الصفحة التي تحمل التسمية.',
+  );
+  add(
+    'links',
+    conflicts,
+    'اختلاف بين رقم الفهرس ووجهة الرابط',
+    'افتح الرابط وحدد موضع العنوان، ثم صحّح الوجهة أو الرقم وحدّث الفهرس.',
+  );
+  add(
+    'unread',
+    unknown,
+    'مداخل لم يثبت تطابقها',
+    'راجع الروابط التي تصل إلى فواصل بلا أرقام أو تذييلات غير مقروءة. لم تُحسب هذه الحالات أخطاء.',
+    true,
+  );
+  if (core.some((p) => !p.thin && !p.separator && p.arabic + p.latin < 15 && !p.caps.length))
+    add(
+      'image',
+      ids(core, (p) => !p.thin && !p.separator && p.arabic + p.latin < 15 && !p.caps.length),
+      'نص محدود أو صفحة مصوّرة',
+      'تحقق من قياسات الصفحة بصرياً.',
+      true,
+    );
+  if (!within.length || !stats.links || !stats.matched)
+    add(
+      'coverage',
+      [start.page],
+      'قياسات غير مكتملة',
+      'راجع الهوامش والفهارس قبل إصدار أي حكم بالمطابقة.',
+      true,
+    );
+  return result(stats);
+}

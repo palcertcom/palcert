@@ -1,0 +1,102 @@
+<!doctype html>
+<html dir="rtl" lang="ar">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; img-src 'self' blob: data:; font-src 'self' blob: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>PalCert | فحص تنسيق الرسائل</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./app.mjs"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <strong dir="ltr">Pal<span>Cert</span></strong
+        ><span>نسخة تجريبية خاصة</span>
+      </nav>
+    </header>
+    <main>
+      <section id="entry">
+        <h1>فحص تنسيق الرسائل الجامعية</h1>
+        <p>
+          اختر ملف الرسالة للحصول على تقرير بالمخالفات وطريقة تصحيحها وفق قوالب الجامعة الإسلامية
+          بغزة.
+        </p>
+        <div class="card">
+          <button id="drop" type="button">
+            <svg
+              width="48"
+              height="48"
+              viewBox="0 0 48 48"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.1"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path
+                d="M10 5h19l9 9v26q0 3-3 3H10q-3 0-3-3V8q0-3 3-3ZM28 6v10h9M22 36V21m-6 6 6-6 6 6"
+              />
+            </svg>
+            <b id="filename" dir="auto">اختر ملف PDF أو اسحبه إلى هنا</b
+            ><small id="size">حتى 50 ميغابايت و400 صفحة</small>
+          </button>
+          <input id="file" type="file" accept=".pdf,application/pdf" hidden />
+          <div class="options">
+            <label
+              >لغة الرسالة<select id="language">
+                <option value="auto">تحديد تلقائي</option>
+                <option value="ar">العربية</option>
+                <option value="en">الإنجليزية</option>
+              </select></label
+            >
+            <label
+              >اسم الباحث <small> (اختياري)</small
+              ><input
+                type="text"
+                id="student"
+                maxlength="70"
+                placeholder="لإظهاره في التقرير فقط"
+                autocomplete="off"
+            /></label>
+          </div>
+          <div class="actions">
+            <button id="run" disabled>ابدأ فحص التنسيق</button
+            ><button id="demo" class="light">جرّب ملفاً اصطناعياً</button>
+          </div>
+        </div>
+        <p class="privacy">تتم قراءة الملف داخل متصفحك فقط. لا نرسله إلى الخادم ولا نعدّل الأصل.</p>
+      </section>
+      <section class="card" id="busy" hidden>
+        <h2>جارٍ فحص التنسيق</h2>
+        <p role="status" id="step"></p>
+        <progress id="meter" max="1" value="0"></progress
+        ><button class="light" id="cancel">إلغاء الفحص</button>
+      </section>
+      <p id="error" role="alert" hidden></p>
+      <section id="result" hidden>
+        <div class="actions">
+          <button id="download">تنزيل التقرير PDF</button
+          ><button class="light" id="reset">فحص رسالة أخرى</button>
+        </div>
+        <article class="card">
+          <p id="info" dir="auto"></p>
+          <div id="verdict" tabindex="-1">
+            <h1 id="headline"></h1>
+            <span id="status"></span>
+          </div>
+          <div id="details"></div>
+        </article>
+      </section>
+      <footer>
+        الفحص للتنسيق فقط. لا يقيّم المحتوى ولا يُعدّ اعتماداً نهائياً للرسالة.
+        <a id="guide" rel="noreferrer" target="_blank">قوالب الجامعة</a>
+      </footer>
+    </main>
+  </body>
+</html>
