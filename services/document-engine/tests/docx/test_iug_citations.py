@@ -44,7 +44,7 @@ def test_directory_is_unambiguous_and_no_unlisted_template_gets_a_style():
 def test_same_faculty_and_language_distinct_guides(program, style, guide):
     result = citation_profile("كلية الآداب", program, "ar")
     assert result["expectedStyle"] == style and result["guide"] == guide
-    assert result["status"] == ("GUIDE_IDENTIFIED" if style == "APA_7" else "REVIEW_REQUIRED")
+    assert result["status"] == ("GUIDE_IDENTIFIED" if style != "CHICAGO" else "REVIEW_REQUIRED")
 
 
 def test_no_inferred_chicago_variant_or_edition():
@@ -72,7 +72,9 @@ def test_math_has_front_matter_but_no_citation_style():
 
 
 def test_explicit_aliases_only():
-    assert citation_profile("الشريعة والقانون", "القانون العام", "ar")["reason"] == "GUIDE_DETAILS"
+    assert (
+        citation_profile("الشريعة والقانون", "القانون العام", "ar")["citationSystem"] == "FOOTNOTES"
+    )
     assert citation_profile("الآداب", "اللغة الإنجليزية", "EN")["expectedStyle"] == "APA_7"
     for faculty, program in [("الآداب", ""), ("الهندسة", "التاريخ"), ("", "الصحافة")]:
         result = citation_profile(faculty, program, "ar")

@@ -17,10 +17,28 @@ class Guide(NamedTuple):
 # shortened links or infer a style from a shared download target.
 APA = Guide("APA_7", "admin-3.docx")
 EDUCATION = Guide("APA_7", "edu-2.docx")
-HUMANITIES = Guide("IUG_HUMANITIES_SHARIA_ISLAMIC", "IUG_HUMANITIES", "GUIDE_DETAILS")
+HUMANITIES = Guide("IUG_HUMANITIES_SHARIA_ISLAMIC", "IUG_HUMANITIES")
 HISTORY = Guide("CHICAGO", "IUG_HISTORY", "CHICAGO_VARIANT")
 REGIONAL = Guide("CHICAGO", "IUG_REGIONAL_STUDIES", "CHICAGO_VARIANT")
 MATH = Guide(None, "IUG_MATH_LATEX", "BIBLIOGRAPHY_STYLE")
+
+# Official Word downloads behind the directory, checked separately on 2026-12-20.
+# Local review never fetches a URL or trusts a document-supplied guide.
+_UPLOADS = "https://research.iugaza.edu.ps/wp-content/uploads/"
+GUIDES = {
+    APA.reference: (
+        _UPLOADS + "2021/12/admin-3.docx",
+        "c79ae1c90da2f730562ba3a7ffbf2b01684d306f4e87c3b6463e70c20ecc80ae",
+    ),
+    EDUCATION.reference: (
+        _UPLOADS + "2021/12/edu-2.docx",
+        "018f8e1919f4514ade60e9bbd6b76aee2583668b8f3d831a8b1a12de2d2dde18",
+    ),
+    HUMANITIES.reference: (
+        _UPLOADS + "2022/01/طريقة-التوثيق-الجديد-للتخصصات-الانسانية-والشرعية-والإسلامية.docx",
+        "ca2d57f645258360c0319c2282f7b0816896871a3b14b015a33330414001bdd1",
+    ),
+}
 
 AR = ("ar",)
 EN = ("en",)
@@ -110,6 +128,25 @@ def citation_profile(faculty: str, program: str, language: str) -> dict[str, Any
     else:
         result["templateLanguage"] = lang
     result.update(expectedStyle=guide.style, guide=guide.reference)
+    if guide.style == "CHICAGO":
+        result.update(
+            examples="https://www.scribbr.com/chicago-style/citation-examples/",
+            manual="https://www.chicagomanualofstyle.org/tools_citationguide.html",
+        )
     if guide.pending:
         return {**result, "reason": guide.pending}
+    url, digest = GUIDES[guide.reference]
+    result.update(guideUrl=url, guideSha256=digest)
+    if guide == HUMANITIES:
+        result.update(
+            citationSystem="FOOTNOTES",
+            arabicSort="TITLE_THEN_AUTHOR",
+            footnoteRestart="eachPage",
+        )
+    else:
+        result.update(
+            citationSystem="AUTHOR_DATE",
+            arabicSort="AUTHOR_FAMILY",
+            conflicts=["FIRST_CITATION_THREE_TO_FIVE_AUTHORS", "BLOCK_QUOTATION_FORMAT"],
+        )
     return {**result, "status": "GUIDE_IDENTIFIED"}

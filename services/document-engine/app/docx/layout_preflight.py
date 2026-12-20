@@ -16,6 +16,7 @@ from app.docx.calibration_tables import table_insets
 from app.docx.document import read_document
 from app.docx.font_policy import policy_trial, select_policy
 from app.docx.iug_citations import citation_profile
+from app.docx.iug_review import review_citations
 from app.docx.layout_worker import available_variants, reference_fonts
 from app.docx.limits import AnalyzerLimits
 from app.docx.model import StructuralModel
@@ -162,6 +163,7 @@ def inspect_template(
     source: Path,
     preview: Path | None = None,
     *,
+    citation: dict[str, Any] | None = None,
     names: bool = False,
     font_dir: Path | None = None,
     expected_font_digest: str | None = None,
@@ -192,7 +194,19 @@ def inspect_template(
     digest = hashlib.sha256(data).hexdigest()
     package = DocxPackage.open(io.BytesIO(data), limits, warnings)
     try:
-        result_doc = read_document(package, limits, warnings, index_elements=approved_calibration)
+        result_doc = read_document(
+            package,
+            limits,
+            warnings,
+            index_elements=approved_calibration
+            or bool(
+                citation
+                and (
+                    citation.get("citationSystem") == "FOOTNOTES"
+                    or citation.get("expectedStyle") == "CHICAGO"
+                )
+            ),
+        )
         offsets = picture_offsets(result_doc) if approved_calibration else {}
         model = result_doc.model
         margins = (
@@ -200,6 +214,7 @@ def inspect_template(
             if approved_calibration
             else None
         )
+        review = review_citations(data, result_doc, citation) if citation else None
         del result_doc
     finally:
         package.close()
@@ -213,6 +228,8 @@ def inspect_template(
         "tableWidths": _tables(model),
         "warnings": sorted({str(w.code) for w in warnings.all()}),
     }
+    if review is not None:
+        result["citationReview"] = review
     if expected_font_digest is not None and font_dir is None:
         raise ValueError("Font digest requires a candidate pack")
     if font_dir is not None:
@@ -315,7 +332,7 @@ def main() -> None:
         "--iug-citation",
         nargs=3,
         metavar=("FACULTY", "PROGRAM", "LANGUAGE"),
-        help="Look up the expected IUG guide separately from measurements (Arabic labels, ar/en)",
+        help="Review citations separately from measurements (Arabic faculty, program, ar/en)",
     )
     parser.add_argument("--font-names", action="store_true", help="Include up to 64 missing faces")
     parser.add_argument(
@@ -343,14 +360,27 @@ def main() -> None:
         action="store_true",
         help="Test flow conditional on private bullet fit without rendering the missing glyph",
     )
+    parser.add_argument(
+        "--chicago-system",
+        choices=("notes-bibliography", "author-date"),
+        help="Focus the Chicago example review without assigning a program policy",
+    )
     args = parser.parse_args()
     if args.review and not (args.approved_calibration and args.preview):
         parser.error("--review requires --approved-calibration and --preview")
+
+    profile = citation_profile(*args.iug_citation) if args.iug_citation else None
+
+    if args.chicago_system:
+        if not profile or profile.get("expectedStyle") != "CHICAGO":
+            parser.error("--chicago-system requires a listed Chicago program and template")
+        profile["chicagoReviewSystem"] = args.chicago_system
 
     def run() -> dict[str, Any]:
         return inspect_template(
             args.source,
             args.preview,
+            citation=profile,
             names=args.font_names,
             calibrate=args.calibrate,
             approved_calibration=args.approved_calibration,
@@ -367,8 +397,8 @@ def main() -> None:
     if args.review:
         review = Review.model_validate_json(_read(args.review, 4 * 1024 * 1024))
         result["calibrationReview"] = assess(result, run(), review)
-    if args.iug_citation:
-        result["citationProfile"] = citation_profile(*args.iug_citation)
+    if profile:
+        result["citationProfile"] = profile
     print(json.dumps(result, sort_keys=True))
 
 

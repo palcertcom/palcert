@@ -206,22 +206,94 @@ pair or template language requires review. Never infer the program from
 the text or fall back to a college-wide rule. For a bilingual program, use
 the selected template while preserving the program's guide.
 
-- APA 7 covers 30 programs. Keep the four Education programs tied to their
-  distinct guide. A different link alone establishes no difference in rules.
-- History and Regional and International Studies use Chicago. Confirm the
-  edition and [citation system](https://www.chicagomanualofstyle.org/tools_citationguide.html)
-  for each before checking notes or author-date citations.
-- Nine programs use the university's humanities, Sharia and Islamic studies
-  guide. Its detailed requirements still need verification.
-- Mathematics lists LaTeX and four front matter components. Leave the
-  bibliography style open, even though its link is shared with APA rows.
+The local command now also emits a separate [citation review](../../services/document-engine/app/docx/iug_review.py).
+It reads the same DOCX snapshot. The profile names the expected guide and
+retains its source URL and SHA-256 where available. The review reports counts,
+manual checks and up to 32 locations by one-based main-story paragraph ordinal.
+It never returns prose, source keys, author names or note IDs. It never updates
+a Word field, contacts a website or sets a grade. The ordinary preflight
+without a program stays unchanged.
 
-`GUIDE_IDENTIFIED` only reports an expected guide. `compliance` remains
-`NOT_EVALUATED` for all entries. No lookup reads document content, updates
-citations or changes evidence, calibration outcomes or published standards.
-For independent evaluation, review in-text citations, notes where applicable
-and reference entries against the same confirmed program guide. Record
-missing evidence separately from violations.
+#### What the guide changes
+
+- The directory links 26 programs to [admin-3](https://research.iugaza.edu.ps/wp-content/uploads/2021/12/admin-3.docx)
+  and four Education programs to [edu-2](https://research.iugaza.edu.ps/wp-content/uploads/2021/12/edu-2.docx).
+  Both use author and date. The review compares simple narrative and
+  parenthetical forms to entries, including Arabic digits, undated works,
+  year suffixes and multiple works. It distinguishes one candidate from
+  several or none. A closing quotation mark followed by a citation with
+  no recognized locator prompts review. Bracketed verse and hadith patterns
+  indicate shape only. Verify the text, attribution and source manually.
+- The [humanities, Sharia and Islamic studies guide](https://research.iugaza.edu.ps/wp-content/uploads/2022/01/طريقة-التوثيق-الجديد-للتخصصات-الانسانية-والشرعية-والإسلامية.docx)
+  applies to nine programs. Check footnote targets, superscript runs,
+  surrounding parentheses and page restart settings. A
+  [section override](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.footnoteproperties)
+  takes precedence over a document setting. Missing settings stay unknown.
+  Verify the printed sequence on each page. Repeated sources need the
+  preceding citation and actual page boundary. Review title, author,
+  volume and page in context. Scripture, hadith, manuscripts, interviews
+  and other special types require their own source checks.
+- Both local guide families place Arabic entries before foreign entries.
+  Compare simple Arabic leading keys by author family for APA and title
+  for humanities, ignoring initial ال, ابن and أبو. Review author ties,
+  complex names and ambiguous alphabetization by hand. In humanities check
+  numbered Arabic entries with an unnumbered Quran exception. For Latin
+  entries inspect author order and explicit left alignment. The supplied
+  templates show a hanging indent of 0.63 cm. A missing measurement stays
+  unknown. For example, the Arabic template uses justified alignment on
+  the foreign example, even though the written guide specifies left alignment.
+- Mathematics specifies a LaTeX workflow with four front matter components.
+  No bibliography style follows from that choice or a shared link. Unknown
+  programs, unlisted template languages and Mathematics get a Word inventory
+  without style-specific checks.
+
+#### Ambiguities in the APA guides
+
+Both linked Word guides list all three to five authors on first mention.
+[APA 7](https://apastyle.apa.org/instructional-aids/test-apa-style-knowledge.pdf)
+generally abbreviates from the first mention unless that creates ambiguity.
+The local guides describe quotes shorter and longer than 40 words and show
+quotation marks for the latter. [APA block quotations](https://apastyle.apa.org/style-grammar-guidelines/citations/quotations)
+start at 40 words and omit the marks. Keep both differences visible for
+review. Do not infer a violation from either convention.
+
+#### Chicago comparison for the two programs
+
+History and Regional and International Studies have separate directory links.
+Neither establishes a verified system or edition here. Avoid following the
+short links at runtime. The [Chicago manual](https://www.chicagomanualofstyle.org/tools_citationguide.html)
+describes two systems. Use the [Scribbr examples](https://www.scribbr.com/chicago-style/citation-examples/)
+as an 18th edition comparison, with the program edition left open.
+
+```sh
+python -m app.docx.layout_preflight thesis.docx --iug-citation "الآداب" "التاريخ" ar --chicago-system notes-bibliography
+python -m app.docx.layout_preflight thesis.docx --iug-citation "الاقتصاد والعلوم الإدارية" "دراسات إقليمية ودولية" ar --chicago-system author-date
+```
+
+These commands demonstrate both options. Either program may use either
+review focus. Omitting the option compares both without selecting one.
+The notes review separates footnotes and endnotes, checks marker targets
+and superscripts and counts possible full and shortened notes. The
+author-date review compares names and years, including undated works,
+and flags a possible extra comma before the year. Both patterns can occur
+in the same document, including legitimate explanatory notes. Verify the
+first use of each source, exceptions and source-specific punctuation
+before deciding. The option is rejected outside a listed Chicago combination.
+
+#### Reading the output
+
+Read `citationReview.word.coverage` before using a count. Only native
+fields and exact Word source links use the existing evidence producer.
+A missing Word bibliography field can coexist with a typed bibliography.
+A missing match in parsed text does not establish that a reference is absent.
+The optional scan considers visible main-story text outside tables and
+cached contents. It recognizes common list headings, Word bibliography
+output and explicit Bibliography styles. It skips long paragraphs and
+limits the candidate and reference scans to 5,000 items each. Check the
+reported counters for skipped, unclassified or capped input. Lists in
+tables, images, multi-paragraph entries and complex names need review.
+No heuristic enters the fact set, calibration verdict or published standard.
+`GUIDE_IDENTIFIED` is a lookup result. Compliance stays `NOT_EVALUATED`.
 
 ### Testing an institution's fonts
 
