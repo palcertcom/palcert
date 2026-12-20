@@ -15,6 +15,7 @@ from app.docx.calibration_review import Review, assess
 from app.docx.calibration_tables import table_insets
 from app.docx.document import read_document
 from app.docx.font_policy import policy_trial, select_policy
+from app.docx.iug_citations import citation_profile
 from app.docx.layout_worker import available_variants, reference_fonts
 from app.docx.limits import AnalyzerLimits
 from app.docx.model import StructuralModel
@@ -310,6 +311,12 @@ def main() -> None:
     parser.add_argument(
         "--review", type=Path, help="Check independent observations against two approved runs"
     )
+    parser.add_argument(
+        "--iug-citation",
+        nargs=3,
+        metavar=("FACULTY", "PROGRAM", "LANGUAGE"),
+        help="Look up the expected IUG guide separately from measurements (Arabic labels, ar/en)",
+    )
     parser.add_argument("--font-names", action="store_true", help="Include up to 64 missing faces")
     parser.add_argument(
         "--font-dir", type=Path, help="Local trusted candidate fonts for a separate trial"
@@ -360,6 +367,8 @@ def main() -> None:
     if args.review:
         review = Review.model_validate_json(_read(args.review, 4 * 1024 * 1024))
         result["calibrationReview"] = assess(result, run(), review)
+    if args.iug_citation:
+        result["citationProfile"] = citation_profile(*args.iug_citation)
     print(json.dumps(result, sort_keys=True))
 
 

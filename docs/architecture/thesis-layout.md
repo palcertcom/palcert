@@ -186,6 +186,43 @@ single-column body width in points. `DECLARED` is an absolute preference,
 grid of an automatic table. A positive difference does not prove a printed
 margin violation. The reference renderer does not resize the document.
 
+### Selecting the IUG citation guide
+
+Use the [graduate directory](https://research.iugaza.edu.ps/قوالب-وطرق-التوثيق-المعتمدة/)
+as a separate input to calibration. The [directory snapshot](../../services/document-engine/app/docx/iug_citations.py)
+covers the 39 rows checked on 2026-12-20. The first row groups four programs.
+Supply the Arabic faculty and program labels and the thesis template language.
+The optional faculty prefix `كلية` and repeated spaces are ignored. The printed
+`القانون العالم` also accepts [القانون العام](https://newstdpost.iugaza.edu.ps/programe/برنامج-ماجستير-القانون-العام/).
+Both spellings of `اللغة الإنجليزية` in the directory and program input work.
+
+```sh
+python -m app.docx.layout_preflight thesis.docx --iug-citation "كلية الآداب" "التاريخ" ar
+python -m app.docx.layout_preflight thesis.docx --iug-citation "الهندسة" "هندسة الحاسوب" en
+```
+
+Read `citationProfile` separately from geometry. An unlisted faculty/program
+pair or template language requires review. Never infer the program from
+the text or fall back to a college-wide rule. For a bilingual program, use
+the selected template while preserving the program's guide.
+
+- APA 7 covers 30 programs. Keep the four Education programs tied to their
+  distinct guide. A different link alone establishes no difference in rules.
+- History and Regional and International Studies use Chicago. Confirm the
+  edition and [citation system](https://www.chicagomanualofstyle.org/tools_citationguide.html)
+  for each before checking notes or author-date citations.
+- Nine programs use the university's humanities, Sharia and Islamic studies
+  guide. Its detailed requirements still need verification.
+- Mathematics lists LaTeX and four front matter components. Leave the
+  bibliography style open, even though its link is shared with APA rows.
+
+`GUIDE_IDENTIFIED` only reports an expected guide. `compliance` remains
+`NOT_EVALUATED` for all entries. No lookup reads document content, updates
+citations or changes evidence, calibration outcomes or published standards.
+For independent evaluation, review in-text citations, notes where applicable
+and reference entries against the same confirmed program guide. Record
+missing evidence separately from violations.
+
 ### Testing an institution's fonts
 
 Run a separate trial only with trusted, licensed files in a private local
