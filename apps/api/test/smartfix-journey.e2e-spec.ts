@@ -468,6 +468,7 @@ describe('SmartFix - journey (e2e)', () => {
     }
     it('never accepts measurement consent for sharing a document or reserves without explicit consent', async () => {
       const { checkId } = await completedCheck();
+      await ensureSmartFixPrice(context);
       const quote = await quoteForSmartFix(context, student.userId);
       const before = await available();
       const mock = planner();
