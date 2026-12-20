@@ -26,6 +26,7 @@ from typing import Any
 
 from app.pdf.errors import PdfAnalysisError, PdfFailure
 from app.pdf.limits import PdfLimits
+from app.pdf.pagination import NumberingPolicy
 
 
 def run_isolated(
@@ -36,10 +37,13 @@ def run_isolated(
     limits: PdfLimits | None = None,
     iug_en_formatting: bool = False,
     iug_ar_formatting: bool = False,
+    numbering: NumberingPolicy | None = None,
 ) -> dict[str, Any]:
     """Analyze a PDF in a child process and return its artifact."""
     if iug_ar_formatting and iug_en_formatting:
         raise ValueError("select one formatting profile")
+    if numbering is not None and not iug_en_formatting:
+        raise ValueError("numbering requires the decimal English layout profile")
     limits = limits or PdfLimits.default()
     # The limits travel with the request. The child enforces them on itself
     # (address space, CPU) and passes them to the analyzer; the parent enforces
@@ -51,6 +55,7 @@ def run_isolated(
             "limits": limits.as_json(),
             "iugEnFormatting": iug_en_formatting,
             "iugArFormatting": iug_ar_formatting,
+            "numbering": numbering.model_dump() if numbering else None,
         }
     ).encode("utf-8")
     payload = len(request).to_bytes(8, "big") + request + data

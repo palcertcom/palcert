@@ -207,18 +207,25 @@ remain separate from layout findings.
 
 - Use an upright, zero-origin PDF with legible footer numbers and direct
   internal index links. Unsupported geometry, uncertain index rows, missing
-  evidence and pages with only a footer need review. A unique Arabic numeral
-  1 in the footer starts the main body. Front matter has no body-margin verdict.
+  evidence and pages with only a footer remain separate diagnostics. The
+  numbering policy below determines the body start. Front matter has no
+  body-margin verdict.
 - Measure A4 within half a point. Render at 144 dpi in grayscale without
   annotations and count ink below 196. The bottom 75 points are reserved for
-  an independently readable footer. Compare the other ink to a 35 mm left
+  an independently readable footer. For a single isolated decimal text
+  rectangle near the horizontal center that crosses or sits just above that
+  boundary, extend the band to 88 pt. Compare other ink to a 35 mm left
   and 30 mm top, right and bottom inset. Allow 0.5 mm plus one pixel of
   sampling uncertainty. Flag a footer offset above 1 mm from the text area's
   center. These are screening tolerances, not institutional policy. There is
   no inference of Word margins, tabs, fields or paragraph styles.
-- Match printed dot-leader numbers to the destination page's visible footer.
+- Match printed dot-leader numbers to the destination page's resolved number.
   A figure or table mismatch also requires the corresponding unique, numbered
-  caption on that destination. A contents mismatch requires human review.
+  caption on that destination. A wrapped row needs one annotation per line
+  and the same destination on all fragments. Without a dot leader, accept a
+  table or figure suffix only on a positive caption and page match.
+  A discrepancy with an inferred contents number produces INDEX_PAGE.
+  Direct contents discrepancies retain the existing conservative verdict.
   Measure the size of a uniquely located caption marker against 12 pt with
   a 0.1 pt tolerance. Do not apply a body font rule to every text object.
 - Walk pages up to the PDF worker limits. In a section headed References or
@@ -226,7 +233,48 @@ remain separate from layout findings.
   until an appendix heading. This is a hanging-layout diagnostic. It does
   not segment, match, verify or assess reference entries, even on long PDFs.
 
-Run `python -m pytest tests/pdf/test_formatting.py` for generated fixtures.
+#### Logical page numbers for the English layout profile
+
+The caller selects a trusted policy for the organization, document standard
+and version before starting the isolated worker. Pass the validated
+`NumberingPolicy` to `run_isolated(..., iug_en_formatting=True, numbering=policy)`
+or use `--numbering-policy /private/selected-policy.json` in the command above.
+Never load this from a submitted PDF. There is no process-global selector.
+The built-in policy for this local English IUG command is
+
+```json
+{
+  "organization": "IUG",
+  "standard": "EN_THESIS",
+  "version": "1",
+  "first_number": 1,
+  "count_dividers": true,
+  "start_after_roman": true,
+  "max_gap": 1
+}
+```
+
+A unique printed first number normally starts the decimal sequence. When
+permitted, a short Chapter 1 / Introduction divider with no printed number
+can start it after two consecutive Roman labels and before two unique
+decimal footers at the required offsets. Other gaps need two unique
+printed anchors in the same uninterrupted sequence. A conflicting label,
+a duplicate candidate or unsupported geometry prevents bridging the gap.
+An uncounted divider is skipped when calculating positions and cannot
+serve as an anchor. Set max_gap to 0 to disable inference or 1–8 to bound
+the number of missing labels between printed anchors.
+
+The input to inference excludes all index values. The report keeps
+`footer` and the measurement's `number` null on unprinted pages. Each
+index result separates `resolvedNumber`, `numberStatus`, `numberSource`
+and the physical `anchors` from its broader caption-aware status.
+Insufficient evidence yields UNRESOLVED for the number comparison.
+No field, printed footer or PDF byte is modified. This policy controls
+decimal pagination only. It does not change margins, the independent
+third-page check, Arabic glyph handling or the general analysis endpoint.
+
+Run `python -m pytest tests/pdf/test_formatting.py tests/pdf/test_pagination.py`
+for generated fixtures.
 The report retains a review status. It does not grant academic approval.
 
 ### Selecting the IUG citation guide

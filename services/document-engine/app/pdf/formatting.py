@@ -27,6 +27,14 @@ from app.pdf.extract import _text_state_size, _vertical_scale
 from app.pdf.inspect import open_document, read_features, read_page_attributes
 from app.pdf.isolation import run_isolated
 from app.pdf.limits import PdfLimits
+from app.pdf.pagination import (
+    IUG_EN,
+    Inference,
+    NumberingPolicy,
+    PageEvidence,
+    expected_numbers,
+    resolve_numbers,
+)
 
 PT = 72 / 25.4
 SCALE = 2
@@ -34,7 +42,7 @@ SCALE = 2
 INK = [255 if x < 196 else 0 for x in range(256)]
 LABEL = r"(?:[1-9][0-9]{0,4}|[IVXLCDMivxlcdm]{1,12})"
 LEADER = re.compile(r"\.\s*(" + LABEL + r")\s*$")
-ITEM = re.compile(r"^(Figure|Table)\s*\(([0-9]{1,4}\.[0-9]{1,4})\)")
+ITEM = re.compile(r"^(Figure|Table)\s*(?:[0-9]{1,4})?[()]([0-9]{1,4}\.[0-9]{1,4})\)")
 HEADINGS = {
     "Table of Contents": "contents",
     "List of Figures": "figures",
@@ -58,6 +66,12 @@ class Sheet:
     reviews: list[str] = field(default_factory=list)
     size_ok: bool | None = None
     blank_required: bool | None = None
+    divider: bool = False
+    introduction: bool = False
+    footer_band: float = 75
+    row_lengths: list[int] = field(default_factory=list)
+    blocked: bool = False
+    weak_rows: set[int] = field(default_factory=set)
 
 
 def _links(page: Any, numbers: dict[Any, int]) -> list[int | None]:
@@ -104,7 +118,7 @@ def _ink(page: Any, sheet: Sheet, limits: PdfLimits) -> None:
     with closing(page.render(scale=SCALE, grayscale=True, draw_annots=False)) as bitmap:
         ink = bitmap.to_pil().point(INK)
     # Isolate the footer only when its label is independently readable.
-    cut = round((h - 75) * SCALE) if sheet.label else ink.height
+    cut = round((h - sheet.footer_band) * SCALE) if sheet.label else ink.height
     if sheet.label:
         foot = ink.crop((0, cut, ink.width, ink.height)).getbbox()
         if foot and (foot[2] - foot[0]) / SCALE < 65 and (foot[3] - foot[1]) / SCALE < 25:
@@ -159,6 +173,40 @@ def _caption_size(text: Any, marker: str) -> float | None:
     return sizes.pop() if len(sizes) == 1 else None
 
 
+def _raised_footer(text: Any, sheet: Sheet, w: float, limits: PdfLimits) -> None:
+    # Some Word sections put the footer just above (or across) the 75 pt cut.
+    # Only widen it for a single centered, isolated native decimal label.
+    candidate = text.get_text_bounded(0, 0, w, 88).strip()
+    if not re.fullmatch(r"[1-9][0-9]{0,4}", candidate):
+        return
+    count = text.count_rects()
+    if count > limits.max_objects_per_page:
+        raise PdfAnalysisError(PdfFailure.LIMIT_EXCEEDED, "rectangle limit")
+    bottom = [rect for i in range(count) if (rect := text.get_rect(i))[1] < 88]
+    if len(bottom) == 1:
+        x, y, right, top = bottom[0]
+        if 68 <= y < top <= 88 and abs((x + right - w) / 2) <= 24 and right - x < 65:
+            sheet.footer_band = 88
+            sheet.label = candidate
+        elif not sheet.label:
+            sheet.blocked = True
+
+
+def _group_targets(sheet: Sheet, targets: list[int | None]) -> list[int | None]:
+    """A wrapped entry must link every fragment to the same physical page."""
+    if sum(sheet.row_lengths) != len(targets):
+        return []
+    result = []
+    start = 0
+    for length in sheet.row_lengths:
+        group = targets[start : start + length]
+        if length > 1 and (None in group or len(set(group)) != 1):
+            return []
+        result.append(group[0])
+        start += length
+    return result
+
+
 def _read_sheet(
     page: Any,
     sheet: Sheet,
@@ -179,21 +227,47 @@ def _read_sheet(
         label = text.get_text_bounded(0, 0, w, 75).strip()
         if re.fullmatch(LABEL, label):
             sheet.label = label
-        elif sheet.number > 1:
+        if not label or label.isdecimal():
+            _raised_footer(text, sheet, w, limits)
+        if not sheet.label and sheet.number > 1:
+            sheet.blocked = sheet.blocked or bool(label)
             sheet.reviews.append("FOOTER_UNREADABLE")
-        lines = [s.strip() for s in text.get_text_bounded(0, 75, w, h).splitlines() if s.strip()]
+        lines = [
+            s.strip()
+            for s in text.get_text_bounded(0, sheet.footer_band, w, h).splitlines()
+            if s.strip()
+        ]
         heading = lines[0] if lines else ""
+        if 1 <= len(lines) <= 4:
+            sheet.divider = bool(
+                re.fullmatch(r"Chapter\s+\d{1,3}", heading, re.I)
+                or heading in {"References", "Bibliography", "Appendix", "Appendices"}
+            )
+            sheet.introduction = bool(
+                re.fullmatch(r"Chapter\s+1", heading, re.I)
+                and len(lines) > 1
+                and lines[1].casefold() == "introduction"
+            )
         if heading in {"References", "Bibliography"}:
             references = True
         elif heading in {"Appendix", "Appendices"} or heading.startswith("Appendix "):
             references = False
         if references:
             sheet.reference_starts = _reference_layout(text, limits)
-        rows = []
-        for line in lines:
+        rows: list[tuple[str | None, str]] = []
+        index = HEADINGS.get(heading)
+        possible_index = index or previous
+        pending = 0
+        pending_key = None
+        for line in lines[int(index is not None) :]:
             item = ITEM.match(line)
             key = " ".join(item.groups()) if item else None
             leader = LEADER.search(line)
+            if not leader and item and index in {"tables", "figures"}:
+                # A long linked caption may leave room for only a space.
+                leader = re.search(r"\s([1-9][0-9]{0,4})$", line)
+                if leader:
+                    sheet.weak_rows.add(len(rows) + 1)
             if (
                 item
                 and not leader
@@ -204,22 +278,34 @@ def _read_sheet(
                 if len(sheet.captions) >= 100:
                     raise PdfAnalysisError(PdfFailure.LIMIT_EXCEEDED, "caption limit")
                 sheet.captions.append(key)
-                size = _caption_size(text, item[0])
-                sheet.caption_sizes[key] = size if sheet.captions.count(key) == 1 else None
+                # Alternative field/parenthesis forms identify destinations only.
+                # Keep the existing font check limited to canonical markers.
+                if re.match(r"^(Figure|Table)\s*\(", item[0]):
+                    size = _caption_size(text, item[0])
+                    sheet.caption_sizes[key] = size if sheet.captions.count(key) == 1 else None
+                elif key in sheet.caption_sizes:
+                    sheet.caption_sizes[key] = None
             elif leader:
-                rows.append((key, leader[1]))
-        sheet.index = HEADINGS.get(heading)
-        if sheet.index is None and previous and rows and len(rows) == len(lines):
-            sheet.index = previous
+                if pending and key:
+                    sheet.reviews.append("INDEX_ROWS_INCOMPLETE")
+                rows.append((pending_key or key, leader[1]))
+                sheet.row_lengths.append(pending + 1)
+                pending, pending_key = 0, None
+            elif possible_index:
+                pending += 1
+                if pending > 1 and key:
+                    sheet.reviews.append("INDEX_ROWS_INCOMPLETE")
+                pending_key = pending_key or key
+        sheet.index = index or (previous if rows and not pending else None)
         if sheet.index:
             sheet.rows = rows
-            if not rows or len(rows) != len(lines) - int(heading in HEADINGS):
+            if not rows or pending or sum(sheet.row_lengths) != len(lines) - int(index is not None):
                 sheet.reviews.append("INDEX_ROWS_INCOMPLETE")
     _ink(page, sheet, limits)
     return remaining - count, references
 
 
-def _indexes(sheets: list[Sheet]) -> list[dict[str, Any]]:
+def _indexes(sheets: list[Sheet], inferred: dict[int, Inference]) -> list[dict[str, Any]]:
     results = []
     labels = Counter(s.label for s in sheets if s.label)
     captions = Counter(key for s in sheets for key in s.captions)
@@ -232,16 +318,26 @@ def _indexes(sheets: list[Sheet]) -> list[dict[str, Any]]:
         for i, ((key, printed), target) in enumerate(zip(s.rows, s.targets, strict=True), 1):
             actual = sheets[target - 1] if target else None
             status = "REVIEW"
+            estimate = inferred.get(target) if target else None
+            number = estimate.label if estimate else None
             if actual and actual.label and labels[actual.label] == 1:
-                if s.index == "contents" and printed == actual.label:
-                    status = "MATCH"
+                number = actual.label
+            if actual and number:
+                if s.index == "contents" and (estimate or printed == number):
+                    status = "MATCH" if printed == number else "MISMATCH"
                 elif (
                     key
                     and key.startswith({"tables": "Table ", "figures": "Figure "}.get(s.index, "!"))
                     and captions[key] == 1
                     and key in actual.captions
                 ):
-                    status = "MATCH" if actual.label == printed else "MISMATCH"
+                    status = "MATCH" if number == printed else "MISMATCH"
+            # A bare trailing number could belong to a title. Only accept it
+            # with positive confirmation from both destination and caption.
+            if i in s.weak_rows and status != "MATCH":
+                status = "REVIEW"
+                number = None
+                estimate = None
             results.append(
                 {
                     "index": s.index,
@@ -251,23 +347,50 @@ def _indexes(sheets: list[Sheet]) -> list[dict[str, Any]]:
                     "printed": printed,
                     "targetPage": target,
                     "footer": actual.label if actual else None,
+                    "resolvedNumber": number,
+                    "numberSource": estimate.method
+                    if estimate
+                    else ("PRINTED" if number else None),
+                    "anchors": list(estimate.anchors) if estimate else [],
+                    "numberStatus": (
+                        ("MATCH" if number == printed else "MISMATCH") if number else "UNRESOLVED"
+                    ),
                     "status": status,
                 }
             )
     return results
 
 
-def _report(sheets: list[Sheet]) -> dict[str, Any]:
+def _report(sheets: list[Sheet], policy: NumberingPolicy) -> dict[str, Any]:
     issues: list[dict[str, Any]] = []
     review: list[dict[str, Any]] = []
     offsets = []
-    numbered = [s.number for s in sheets if s.label == "1"]
-    body = numbered[0] if len(numbered) == 1 else None
+    evidence = [
+        PageEvidence(
+            s.label,
+            s.divider,
+            s.introduction,
+            not s.blocked
+            and not s.blank_required
+            and s.size_ok is not None
+            and not set(s.reviews).intersection(
+                {"UNSUPPORTED_GEOMETRY", "EMPTY_OR_LOW_CONTRAST", "FOOTER_GEOMETRY"}
+            ),
+        )
+        for s in sheets
+    ]
+    body, inferred = resolve_numbers(evidence, policy)
+    expected = expected_numbers(evidence, body, policy)
     if body is None:
         review.append({"code": "BODY_START_UNRESOLVED"})
-    indexes = _indexes(sheets)
+    indexes = _indexes(sheets, inferred)
     for s in sheets:
-        review.extend({"code": c, "page": s.number} for c in s.reviews)
+        estimate = inferred.get(s.number)
+        review.extend(
+            {"code": c, "page": s.number}
+            for c in s.reviews
+            if not (estimate and s.divider and c == "FOOTER_UNREADABLE")
+        )
         if s.size_ok is False:
             issues.append({"code": "NOT_A4", "page": s.number})
         if s.number == 3:
@@ -278,7 +401,8 @@ def _report(sheets: list[Sheet]) -> dict[str, Any]:
         if s.center_offset_mm is not None and abs(s.center_offset_mm) > 1:
             offsets.append({"page": s.number, "mm": s.center_offset_mm})
         if body and s.number >= body:
-            if s.label != str(s.number - body + 1):
+            required = str(expected[s.number]) if s.number in expected else None
+            if (estimate.label if estimate else s.label) != required:
                 review.append({"code": "PAGE_SEQUENCE", "page": s.number})
             for side, mm in s.insets.items():
                 # The last visible pixel can extend one raster cell past the ink.
@@ -327,6 +451,16 @@ def _report(sheets: list[Sheet]) -> dict[str, Any]:
         "scope": "FORMATTING_ONLY",
         "pageCount": len(sheets),
         "bodyStart": body,
+        "numberingPolicy": policy.model_dump(),
+        "inferredNumbers": [
+            {
+                "page": page,
+                "number": item.label,
+                "method": item.method,
+                "anchors": list(item.anchors),
+            }
+            for page, item in inferred.items()
+        ],
         "issues": issues,
         "review": review,
         "indexChecks": indexes,
@@ -349,7 +483,12 @@ def _report(sheets: list[Sheet]) -> dict[str, Any]:
 
 
 def inspect_formatting(
-    data: bytes, *, expected_sha256: str, document_id: str, limits: PdfLimits | None = None
+    data: bytes,
+    *,
+    expected_sha256: str,
+    document_id: str,
+    limits: PdfLimits | None = None,
+    numbering: NumberingPolicy = IUG_EN,
 ) -> dict[str, object]:
     """Worker entry point. Use run_isolated with iug_en_formatting=True for uploads."""
     del document_id
@@ -390,8 +529,8 @@ def inspect_formatting(
                         page, sheet, limits, budget, previous, references
                     )
                 if sheet.index:
-                    sheet.targets = _links(pdf.pages[i], numbers)
-    out = _report(sheets)
+                    sheet.targets = _group_targets(sheet, _links(pdf.pages[i], numbers))
+    out = _report(sheets, numbering)
     out["sourceSha256"] = expected_sha256.lower()
     out["technicalInventory"] = {
         "attachments": features.attachment_count,
@@ -406,7 +545,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pdf", type=Path)
     parser.add_argument("--arabic", action="store_true", help="use Arabic IUG layout measurements")
+    parser.add_argument("--numbering-policy", type=Path, help="trusted scoped JSON policy")
     args = parser.parse_args()
+    policy = None
+    if args.numbering_policy:
+        if args.arabic:
+            parser.error("decimal numbering requires the English layout profile")
+        with args.numbering_policy.open("rb") as stream:
+            raw = stream.read(4097)
+        if len(raw) > 4096:
+            parser.error("numbering policy exceeds 4096 bytes")
+        policy = NumberingPolicy.model_validate_json(raw)
     limits = PdfLimits.default()
     with args.pdf.open("rb") as src:
         data = src.read(limits.max_bytes + 1)
@@ -420,6 +569,7 @@ def main() -> None:
         limits=limits,
         iug_en_formatting=not args.arabic,
         iug_ar_formatting=args.arabic,
+        numbering=policy,
     )
     with args.pdf.open("rb") as src:
         if hashlib.file_digest(src, "sha256").hexdigest() != digest:
