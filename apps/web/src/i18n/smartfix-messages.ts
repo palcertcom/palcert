@@ -24,6 +24,13 @@ export interface SmartFixMessages {
   readonly intro: string;
   readonly originalSafe: string;
   readonly aiConsent: string;
+  readonly comparison: string;
+  readonly printReport: string;
+  readonly downloadWord: string;
+  readonly comparisonRows: readonly [string, string, string, string, string];
+  readonly docxMode: string;
+  readonly docxConsent: string;
+  readonly docxScope: string;
   readonly aiScope: string;
   readonly aiBundled: string;
   readonly aiApprove: string;
@@ -91,6 +98,21 @@ export interface SmartFixMessages {
 }
 
 const en: SmartFixMessages = {
+  comparison: 'Formatting check before and after correction',
+  printReport: 'Print report or save as PDF',
+  downloadWord: 'Download the corrected Word copy',
+  comparisonRows: [
+    'Rules passed',
+    'Rules failed',
+    'Review required',
+    'Indeterminate',
+    'Violations',
+  ],
+  docxMode: 'Correct the complete Word file with Claude',
+  docxConsent:
+    'I am authorized to share the entire file with Anthropic and agree to this transfer and the displayed reservation.',
+  docxScope:
+    'Claude receives the complete DOCX, including images and metadata, formatting errors, applicable rules and an approved public template when available for up to 3 rounds. PalCert requests file deletion after each round. Execution containers may retain data for up to 30 days. Only verified formatting changes are applied to a separate copy. Passing the check does not grant academic approval.',
   aiApprove: 'Approve the plan and correct',
   aiBundled:
     'AI planning is included in the correction price. Review the plan before approving execution; no second reservation or separate AI charge.',
@@ -257,6 +279,21 @@ const en: SmartFixMessages = {
 };
 
 const ar: SmartFixMessages = {
+  comparison: 'نتيجة فحص التنسيق قبل التصحيح وبعده',
+  printReport: 'طباعة التقرير أو حفظه بصيغة PDF',
+  downloadWord: 'تنزيل نسخة Word المصححة',
+  comparisonRows: [
+    'قواعد اجتازت الفحص',
+    'قواعد لم تجتز الفحص',
+    'تحتاج مراجعة',
+    'نتائج غير محسومة',
+    'المخالفات',
+  ],
+  docxMode: 'تصحيح ملف Word كاملًا باستخدام Claude',
+  docxConsent:
+    'أملك صلاحية مشاركة الملف كاملًا مع Anthropic وأوافق على إرساله وحجز المبلغ المعروض.',
+  docxScope:
+    'يتلقى Claude ملف Word كاملًا بصوره وبياناته الوصفية، ومخالفات التنسيق والقواعد المعنية والقالب العام المعتمد إن توفر، في 3 جولات كحد أقصى. يطلب PalCert حذف الملفات بعد كل جولة. قد تبقى بيانات بيئة التنفيذ حتى 30 يومًا. تُطبّق تغييرات التنسيق التي اجتازت التحقق على نسخة مستقلة. اجتياز الفحص لا يمنح اعتمادًا أكاديميًا.',
   aiApprove: 'اعتمد الخطة وابدأ التصحيح',
   aiBundled:
     'تخطيط الذكاء الاصطناعي ضمن سعر التصحيح. راجع الخطة قبل الموافقة على تنفيذها؛ لا يُحجز المبلغ مرتين ولا توجد رسوم منفصلة للذكاء الاصطناعي.',

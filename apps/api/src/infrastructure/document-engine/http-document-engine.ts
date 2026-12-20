@@ -248,10 +248,13 @@ export class HttpDocumentEngine extends DocumentEnginePort {
         {
           rules: request.rules,
           source: request.source,
+          ...(request.candidateDocx ? { candidateLength: request.candidateDocx.length } : {}),
           ...(request.aiTargets ? { aiTargets: request.aiTargets } : {}),
           ...(request.includeAIContext ? { includeAIContext: true } : {}),
         },
-        request.content,
+        request.candidateDocx
+          ? Buffer.concat([request.content, request.candidateDocx])
+          : request.content,
       ),
       engine.analysisTimeoutMs,
       {
@@ -262,6 +265,13 @@ export class HttpDocumentEngine extends DocumentEnginePort {
     );
 
     const responseBytes = Buffer.from(await response.arrayBuffer());
+    if (
+      request.candidateDocx &&
+      response.headers.get('x-palcert-candidate-sha256') !==
+        createHash('sha256').update(request.candidateDocx).digest('hex')
+    ) {
+      throw new DocumentEngineError('ENGINE', null, 'missing document verification');
+    }
     const frame = request.includeAIContext ? decodeFrame(responseBytes) : null;
     const planBytes = frame?.document ?? responseBytes;
     const declared = response.headers.get('x-palcert-plan-sha256') ?? '';

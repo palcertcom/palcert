@@ -89,7 +89,11 @@ def build_router(settings: Settings) -> APIRouter:
     @router.post("/plan")
     async def plan(request: Request) -> Response:
         """Decide what could be corrected. Free, and writes nothing."""
-        payload, document = await _read_frame(request, settings)
+        payload, document = await _read_frame(request, settings, planning=True)
+        candidate = None
+        if "candidateLength" in payload:
+            length = payload["candidateLength"]
+            candidate, document = document[-length:], document[:-length]
         document_id = (request.headers.get(DOCUMENT_ID_HEADER) or "").strip()
         if not document_id or len(document_id) > 200:
             raise AppError(ErrorCode.VALIDATION_FAILED, "a document id header is required")
@@ -119,7 +123,7 @@ def build_router(settings: Settings) -> APIRouter:
                 else plan_for_document(plan_request)
             )
             context = (
-                formatting_context(plan_request, built, payload["rules"])
+                formatting_context(plan_request, built, payload["rules"], candidate=candidate)
                 if payload.get("includeAIContext") is True
                 else None
             )
@@ -140,6 +144,11 @@ def build_router(settings: Settings) -> APIRouter:
             media_type="application/octet-stream" if context is not None else "application/json",
             headers={
                 PLAN_SHA_HEADER: sha256_hex(body),
+                **(
+                    {"x-palcert-candidate-sha256": sha256_hex(candidate)}
+                    if candidate is not None
+                    else {}
+                ),
                 "x-palcert-action-count": str(len(built.actions)),
                 "x-palcert-rule-count": str(len(built.rules)),
                 "x-palcert-refusal": built.refusal.value if built.refusal else "",
@@ -184,7 +193,9 @@ def build_router(settings: Settings) -> APIRouter:
     return router
 
 
-async def _read_frame(request: Request, settings: Settings) -> tuple[dict[str, Any], bytes]:
+async def _read_frame(
+    request: Request, settings: Settings, *, planning: bool = False
+) -> tuple[dict[str, Any], bytes]:
     data = await request.body()
     if not data:
         raise AppError(ErrorCode.VALIDATION_FAILED, "the request carried no body")
@@ -194,7 +205,19 @@ async def _read_frame(request: Request, settings: Settings) -> tuple[dict[str, A
         raise AppError(ErrorCode.VALIDATION_FAILED, str(error)) from error
     if not document:
         raise AppError(ErrorCode.VALIDATION_FAILED, "the request carried no document")
-    if len(document) > settings.max_document_bytes:
+    length = 0
+    if "candidateLength" in payload:
+        length = payload["candidateLength"]
+        if (
+            not planning
+            or payload.get("includeAIContext") is not True
+            or not isinstance(payload.get("aiTargets"), list)
+            or type(length) is not int
+            or not 0 < length < len(document)
+            or length > settings.max_document_bytes
+        ):
+            raise AppError(ErrorCode.VALIDATION_FAILED, "invalid candidate frame")
+    if len(document) - length > settings.max_document_bytes:
         raise AppError(
             ErrorCode.INVALID_DOCUMENT,
             "the document exceeds the engine's size limit",

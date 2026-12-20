@@ -10,6 +10,7 @@ import {
 import { CurrentUser, RequirePermissions } from '../../auth/decorators/auth.decorators';
 import {
   CheckParamDto,
+  FullDocxPlanDto,
   PlanSmartFixDto,
   PlanParamDto,
   SmartFixRequestParamDto,
@@ -93,7 +94,28 @@ export class SmartFixController {
     @Req() request: AuthenticatedRequest,
   ): Promise<SmartFixPlanView> {
     const plan = await this.plans.plan(principal.userId, params.checkId, contextOf(request), {
-      ...body,
+      priceQuoteId: body.priceQuoteId,
+      formattingAIConsentVersion: body.formattingAIConsentVersion,
+      useAI: true,
+    });
+    const artifact = await this.plans.artifact(principal.userId, plan.id);
+    return this.reads.plan(principal.userId, plan.id, artifact.plan);
+  }
+
+  @Post('checks/:checkId/full-document-plan')
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @RequirePermissions(Permission.SMARTFIX_CREATE_SELF)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Send the full Word file to Claude for a verified formatting plan' })
+  async fullDocxPlan(
+    @Body() body: FullDocxPlanDto,
+    @Param() params: CheckParamDto,
+    @CurrentUser() principal: RequestPrincipal,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<SmartFixPlanView> {
+    const plan = await this.plans.plan(principal.userId, params.checkId, contextOf(request), {
+      priceQuoteId: body.priceQuoteId,
+      fullDocumentConsentVersion: body.fullDocumentConsentVersion,
       useAI: true,
     });
     const artifact = await this.plans.artifact(principal.userId, plan.id);

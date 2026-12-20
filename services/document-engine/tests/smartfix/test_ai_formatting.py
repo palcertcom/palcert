@@ -188,3 +188,52 @@ def test_ai_provenance_survives_plan_hash_and_execution() -> None:
     assert SmartFixPlan.from_json(plan.to_json()).hash_hex() == plan.hash_hex()
     result = apply_plan(req.content, req.expected_sha256, plan.to_json(), plan.hash_hex())
     assert result.manifest.integrity.mismatches() == ()
+
+
+def test_external_candidate_must_match_safe_replay(client: Any) -> None:
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from app.smartfix.api import DOCUMENT_ID_HEADER
+    from app.smartfix.framing import decode, encode
+
+    original = doc()
+    rules = [size("SIZE", "GREATER_THAN", {"type": "NUMBER", "number": 10})]
+    targets = [{"ruleCode": "SIZE", "kind": "NUMBER", "value": "12"}]
+    req = request(original, rules, targets)
+    plan = plan_for_document(req)
+    corrected = apply_plan(original, req.expected_sha256, plan.to_json(), plan.hash_hex()).content
+
+    def submit(candidate: bytes, length: Any = None) -> Any:
+        frame = encode(
+            {
+                "rules": rules,
+                "source": req.source.to_json(),
+                "includeAIContext": True,
+                "aiTargets": targets,
+                "candidateLength": len(candidate) if length is None else length,
+            },
+            original + candidate,
+        )
+        return client.post("/smartfix/plan", content=frame, headers={DOCUMENT_ID_HEADER: "test"})
+
+    result = submit(corrected)
+    assert result.status_code == 200
+    assert decode(result.content)[0]["complete"] is True
+    assert result.headers["x-palcert-candidate-sha256"] == hashlib.sha256(corrected).hexdigest()
+    for invalid in [original, b"broken", doc("different"), b""]:
+        assert 400 <= submit(invalid).status_code < 500
+    for length in [-1, True, "5", len(original) + len(corrected)]:
+        assert 400 <= submit(corrected, length).status_code < 500
+    for mode in ["text", "embedded", "repacked"]:
+        output = BytesIO()
+        with ZipFile(BytesIO(corrected)) as source, ZipFile(output, "w") as target:
+            for name in source.namelist():
+                data = source.read(name)
+                if name == "word/document.xml":
+                    data = data.replace(b"Research", b"Changed") if mode == "text" else data + b"\n"
+                target.writestr(name, data)
+            if mode == "embedded":
+                target.writestr("word/vbaProject.bin", b"unexpected")
+        assert (submit(output.getvalue()).status_code == 200) == (mode == "repacked")
+    assert req.expected_sha256 == hashlib.sha256(original).hexdigest()

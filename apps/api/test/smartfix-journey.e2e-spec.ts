@@ -466,6 +466,26 @@ describe('SmartFix - journey (e2e)', () => {
         priceQuoteId,
       });
     }
+    it('never accepts measurement consent for sharing a document or reserves without explicit consent', async () => {
+      const { checkId } = await completedCheck();
+      const quote = await quoteForSmartFix(context, student.userId);
+      const before = await available();
+      const mock = planner();
+      for (const body of [
+        { priceQuoteId: quote.id },
+        { priceQuoteId: quote.id, fullDocumentConsentVersion: SMARTFIX_AI_CONSENT_VERSION },
+      ]) {
+        const result = await student.client.post(
+          `${API}/smartfix/checks/${checkId}/full-document-plan`,
+          body,
+        );
+        expect(result.status).toBeGreaterThanOrEqual(400);
+        expect(result.status).toBeLessThan(500);
+      }
+      expect(mock).not.toHaveBeenCalled();
+      expect(await context.adminDb.smartFixPlanningReservation.count()).toBe(0);
+      expect(await available()).toBe(before);
+    });
     it('reserves before AI, recovers a retry, and charges that purchase once on delivery', async () => {
       const { checkId } = await completedCheck();
       const quote = await fundForSmartFix(context, student.userId);

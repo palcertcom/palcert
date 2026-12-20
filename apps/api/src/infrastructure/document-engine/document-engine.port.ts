@@ -169,6 +169,7 @@ export interface DocxPropertyDescriptor {
 export interface PlanSmartFixRequest {
   readonly signal?: AbortSignal;
   readonly aiTargets?: readonly AIFormattingTarget[];
+  readonly candidateDocx?: Buffer;
   readonly includeAIContext?: boolean;
   /** Opaque to the engine. Correlation only. */
   readonly documentId: string;

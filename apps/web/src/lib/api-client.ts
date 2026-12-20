@@ -2132,10 +2132,15 @@ export const smartFixApi = {
   /** Deterministic preview is free; AI reserves the quoted SMARTFIX price. */
   plan: (
     checkId: string,
-    options: { useAI?: boolean; formattingAIConsentVersion?: string; priceQuoteId?: string } = {},
+    options: {
+      useAI?: boolean;
+      formattingAIConsentVersion?: string;
+      fullDocumentConsentVersion?: string;
+      priceQuoteId?: string;
+    } = {},
   ) =>
     apiRequest<SmartFixPlanResponse>(
-      `/smartfix/checks/${checkId}/${options.useAI ? 'ai-plan' : 'plan'}`,
+      `/smartfix/checks/${checkId}/${options.fullDocumentConsentVersion !== undefined ? 'full-document-plan' : options.useAI ? 'ai-plan' : 'plan'}`,
       {
         method: 'POST',
         body: options,

@@ -3,6 +3,7 @@ import { SMARTFIX_ENGINE_VERSION, SMARTFIX_AI_CONSENT_VERSION } from '@palcert/c
 import { describe, expect, it, vi } from 'vitest';
 import {
   SmartFixManifestPanel,
+  SmartFixSection,
   SmartFixPlanPanel,
   SmartFixPurchasePanel,
   SmartFixStatusPanel,
@@ -153,6 +154,78 @@ function api(overrides: Partial<SmartFixApi> = {}): SmartFixApi {
 // ---------------------------------------------------------------------------
 
 describe('SmartFixPlanPanel', () => {
+  it('compares only matching completed checks and exposes the verified copy', async () => {
+    const { checksApi } = await import('@/lib/api-client');
+    const read = vi.spyOn(checksApi, 'get').mockImplementation(
+      async (id) =>
+        ({
+          id,
+          status: 'COMPLETED',
+          standardVersionId: 'std',
+          documentId: 'doc',
+          documentVersionId: id === 'check-1' ? 'v1' : 'v2',
+          standardName: 'Version 1',
+          counts: {
+            failedRules: id === 'check-1' ? 4 : 0,
+            passedRules: 2,
+            reviewRequiredRules: 0,
+            indeterminateRules: 0,
+            totalViolations: 0,
+          },
+        }) as ApiClient.CheckResponse,
+    );
+    try {
+      render(
+        <SmartFixSection
+          checkId="check-1"
+          locale="ar"
+          api={api()}
+          requestsFor={async () => [
+            request({
+              status: 'DELIVERED',
+              correctedDocumentVersionId: 'v2',
+              recheckCheckId: 'check-2',
+            }),
+          ]}
+          manifestFor={async () => manifest()}
+        />,
+      );
+      expect(await screen.findByRole('button', { name: ar.downloadWord })).toBeEnabled();
+      expect(screen.getByRole('region', { name: ar.comparison })).toHaveTextContent('4');
+      expect(screen.getByRole('button', { name: ar.printReport })).toBeEnabled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+  it('requires separate file consent for this check and price', async () => {
+    vi.stubEnv('NEXT_PUBLIC_SMARTFIX_CLAUDE_DOCX_ENABLED', 'true');
+    try {
+      const client = api();
+      const view = render(<SmartFixPlanPanel checkId="check-1" locale="ar" api={client} />);
+      fireEvent.click(screen.getByRole('checkbox', { name: ar.docxMode }));
+      expect(screen.getByRole('checkbox', { name: ar.aiConsent })).toBeDisabled();
+      const consent = await screen.findByRole('checkbox', { name: ar.docxConsent });
+      expect(consent).not.toBeChecked();
+      const submit = screen.getByRole('button', { name: ar.aiReserveAndPlan });
+      expect(submit).toBeDisabled();
+      fireEvent.click(consent);
+      expect(submit).toBeEnabled();
+      view.rerender(<SmartFixPlanPanel checkId="check-2" locale="ar" api={client} />);
+      expect(screen.getByRole('checkbox', { name: ar.docxMode })).not.toBeChecked();
+      expect(client.plan).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('checkbox', { name: ar.docxMode }));
+      fireEvent.click(await screen.findByRole('checkbox', { name: ar.docxConsent }));
+      fireEvent.click(screen.getByRole('button', { name: ar.aiReserveAndPlan }));
+      await waitFor(() =>
+        expect(client.plan).toHaveBeenCalledWith('check-2', {
+          fullDocumentConsentVersion: 'claude-full-docx-v1',
+          priceQuoteId: 'quote-1',
+        }),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it('requests AI only after the formatting data notice is explicitly selected', async () => {
     const client = api();
     render(<SmartFixPlanPanel checkId="check-1" locale="ar" api={client} />);

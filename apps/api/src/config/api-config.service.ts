@@ -213,6 +213,21 @@ export class ApiConfigService {
    * configuration: it is read once, by the provider adapter, and never travels
    * anywhere else (§8).
    */
+  get approvedDocxTemplate(): string | undefined {
+    return this.env.SMARTFIX_CLAUDE_TEMPLATE;
+  }
+
+  get fullDocxEnabled(): boolean {
+    return (
+      this.env.SMARTFIX_CLAUDE_DOCX_ENABLED === true &&
+      this.env.AI_ENABLED &&
+      this.env.AI_PRIMARY_PROVIDER === 'anthropic' &&
+      this.env.AI_PROVIDER_RETENTION_POLICY === 'PROVIDER_STANDARD' &&
+      !!this.env.ANTHROPIC_API_KEY &&
+      !this.env.ANTHROPIC_BASE_URL
+    );
+  }
+
   get ai(): {
     enabled: boolean;
     provider: 'anthropic' | 'fake';

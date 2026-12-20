@@ -2,6 +2,7 @@
 import type { SmartFixPlan } from './generated.js';
 export type SmartFixAIPlanning = NonNullable<SmartFixPlan['aiPlanning']>;
 export const SMARTFIX_AI_CONSENT_VERSION = '1';
+export const SMARTFIX_DOCX_CONSENT_VERSION = 'claude-full-docx-v1';
 export const SMARTFIX_AI_MAX_ROUNDS = 3;
 export const SMARTFIX_AI_MAX_TARGETS = 512;
 

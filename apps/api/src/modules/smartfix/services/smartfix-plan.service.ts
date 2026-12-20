@@ -4,6 +4,7 @@ import {
   PalCertErrorCode,
   SMARTFIX_PLAN_TTL_MINUTES,
   SMARTFIX_AI_CONSENT_VERSION,
+  SMARTFIX_DOCX_CONSENT_VERSION,
   canCompleteSmartFixPlan,
 } from '@palcert/contracts';
 import { SmartFixAIPlannerService } from './smartfix-ai-planner.service';
@@ -57,7 +58,12 @@ export class SmartFixPlanService {
     userId: string,
     checkId: string,
     request: RequestContext,
-    options: { useAI?: boolean; formattingAIConsentVersion?: string; priceQuoteId?: string } = {},
+    options: {
+      useAI?: boolean;
+      formattingAIConsentVersion?: string;
+      fullDocumentConsentVersion?: string;
+      priceQuoteId?: string;
+    } = {},
   ): Promise<SmartFixPlan> {
     const check = await this.loadCorrectableCheck(userId, checkId);
     const snapshot = await this.catalogue.snapshotForVersion(check.standardVersionId);
@@ -103,16 +109,29 @@ export class SmartFixPlanService {
       factSchemaVersion: check.factSchemaVersion,
     };
 
-    if (options.useAI && options.formattingAIConsentVersion !== SMARTFIX_AI_CONSENT_VERSION) {
+    const fullDocx = options.fullDocumentConsentVersion !== undefined;
+    if (
+      fullDocx &&
+      (!options.useAI ||
+        options.fullDocumentConsentVersion !== SMARTFIX_DOCX_CONSENT_VERSION ||
+        options.formattingAIConsentVersion !== undefined)
+    ) {
+      throw new AppError(PalCertErrorCode.AI_CONSENT_REQUIRED, {
+        message: 'Full Word document consent is required.',
+      });
+    }
+    if (
+      options.useAI &&
+      !fullDocx &&
+      options.formattingAIConsentVersion !== SMARTFIX_AI_CONSENT_VERSION
+    ) {
       throw new AppError(PalCertErrorCode.AI_CONSENT_REQUIRED, {
         message:
           'Agree to sharing formatting measurements and standard rules with the AI provider.',
       });
     }
     if (options.useAI) {
-      // Refusals first: the audit below records that measurements are about to
-      // be shared with the provider, which is untrue for a refused request.
-      this.aiPlanner.assertEnabled();
+      this.aiPlanner.assertEnabled(fullDocx);
       if (!options.priceQuoteId)
         throw new AppError(PalCertErrorCode.VALIDATION_FAILED, {
           message: 'Confirm a SMARTFIX price quote before AI planning.',
@@ -125,7 +144,7 @@ export class SmartFixPlanService {
         requestId: request.requestId,
         ipAddress: request.ipAddress,
         afterState: {
-          consentVersion: SMARTFIX_AI_CONSENT_VERSION,
+          consentVersion: fullDocx ? SMARTFIX_DOCX_CONSENT_VERSION : SMARTFIX_AI_CONSENT_VERSION,
           documentSha256: digest,
           standardContentHash: check.standardContentHash,
         },
@@ -151,6 +170,7 @@ export class SmartFixPlanService {
     try {
       const planned = options.useAI
         ? await this.aiPlanner.plan(planningInput, {
+            ...(fullDocx ? { fullDocumentConsentVersion: options.fullDocumentConsentVersion } : {}),
             ownerUserId: userId,
             planId,
             requestId: request.requestId,

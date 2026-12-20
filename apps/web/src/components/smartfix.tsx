@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   canCompleteSmartFixPlan,
   SMARTFIX_AI_CONSENT_VERSION,
+  SMARTFIX_DOCX_CONSENT_VERSION,
 } from '@palcert/contracts/smartfix/client';
 import { getBillingMessages } from '@/i18n/billing-messages';
 import type { Locale } from '@/i18n/locales';
@@ -11,6 +12,9 @@ import { getSmartFixMessages } from '@/i18n/smartfix-messages';
 import {
   ApiError,
   balanceApi,
+  checksApi,
+  documentsApi,
+  type CheckResponse,
   smartFixApi,
   type MoneyResponse,
   type PriceQuoteResponse,
@@ -59,7 +63,11 @@ function atLeast(money: MoneyResponse, other: MoneyResponse): boolean {
  * the reason. Showing only the first list would let somebody buy a correction
  * believing it addresses their whole report.
  */
-export function SmartFixPlanPanel({
+export function SmartFixPlanPanel(props: Parameters<typeof PlanPanel>[0]): React.JSX.Element {
+  return <PlanPanel key={props.checkId} {...props} />;
+}
+
+function PlanPanel({
   checkId,
   locale,
   api = DEFAULT_API,
@@ -73,12 +81,16 @@ export function SmartFixPlanPanel({
   const messages = getSmartFixMessages(locale);
   const [plan, setPlan] = useState<SmartFixPlanResponse | null>(null);
   const [planning, setPlanning] = useState(false);
-  const [useAI, setUseAI] = useState(false);
+  const [measurements, setMeasurements] = useState(false);
+  const [full, setFull] = useState(false);
+  const [approvedQuote, approveQuote] = useState<string | null>(null);
+  const useAI = measurements || full;
   const [aiQuote, setAIQuote] = useState<PriceQuoteResponse | null>(null);
   const [aiAvailable, setAIAvailable] = useState<MoneyResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const billing = getBillingMessages(locale);
   useEffect(() => {
+    approveQuote(null);
     setAIQuote(null);
     setAIAvailable(null);
     if (!useAI) return;
@@ -98,20 +110,26 @@ export function SmartFixPlanPanel({
     return () => {
       stopped = true;
     };
-  }, [api, useAI, locale]);
+  }, [api, useAI, locale, full]);
 
   const makePlan = useCallback(async () => {
-    if (useAI && aiQuote === null) return;
+    if (useAI && (aiQuote === null || (full && approvedQuote !== aiQuote.id))) return;
+    approveQuote(null);
     setPlanning(true);
     setError(null);
     try {
-      const created = useAI
+      const created = full
         ? await api.plan(checkId, {
-            useAI: true,
-            formattingAIConsentVersion: SMARTFIX_AI_CONSENT_VERSION,
+            fullDocumentConsentVersion: SMARTFIX_DOCX_CONSENT_VERSION,
             priceQuoteId: aiQuote!.id,
           })
-        : await api.plan(checkId);
+        : useAI
+          ? await api.plan(checkId, {
+              useAI: true,
+              formattingAIConsentVersion: SMARTFIX_AI_CONSENT_VERSION,
+              priceQuoteId: aiQuote!.id,
+            })
+          : await api.plan(checkId);
       setPlan(created);
       onPlanned?.(created);
     } catch (caught) {
@@ -119,7 +137,7 @@ export function SmartFixPlanPanel({
     } finally {
       setPlanning(false);
     }
-  }, [api, checkId, locale, onPlanned, useAI, aiQuote]);
+  }, [api, checkId, locale, onPlanned, useAI, aiQuote, full, approvedQuote]);
 
   if (plan === null) {
     return (
@@ -130,13 +148,27 @@ export function SmartFixPlanPanel({
         <label>
           <input
             type="checkbox"
-            checked={useAI}
-            disabled={planning}
-            onChange={(event) => setUseAI(event.target.checked)}
+            checked={measurements}
+            disabled={planning || full}
+            onChange={(event) => setMeasurements(event.target.checked)}
           />
           {messages.aiConsent}
         </label>
-        <p>{messages.aiScope}</p>
+        {!full && <p>{messages.aiScope}</p>}
+        {process.env.NEXT_PUBLIC_SMARTFIX_CLAUDE_DOCX_ENABLED === 'true' && (
+          <>
+            <label>
+              <input
+                type="checkbox"
+                checked={full}
+                disabled={planning || measurements}
+                onChange={(event) => setFull(event.target.checked)}
+              />
+              {messages.docxMode}
+            </label>
+            {full && <p>{messages.docxScope}</p>}
+          </>
+        )}
         {useAI && aiQuote && (
           <>
             <p>
@@ -146,6 +178,17 @@ export function SmartFixPlanPanel({
             <p>{billing.chargedOnDelivery}</p>
             <p>{billing.releasedIfIncomplete}</p>
             <p>{messages.aiBundled}</p>
+            {full && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={approvedQuote === aiQuote.id}
+                  disabled={planning}
+                  onChange={(event) => approveQuote(event.target.checked ? aiQuote.id : null)}
+                />
+                {messages.docxConsent}
+              </label>
+            )}
             {aiAvailable && !atLeast(aiAvailable, aiQuote.amount) && (
               <p role="alert">{messages.errors.INSUFFICIENT_BALANCE}</p>
             )}
@@ -157,6 +200,7 @@ export function SmartFixPlanPanel({
           onClick={() => void makePlan()}
           disabled={
             planning ||
+            (full && approvedQuote !== aiQuote?.id) ||
             (useAI &&
               (aiQuote === null || aiAvailable === null || !atLeast(aiAvailable, aiQuote.amount)))
           }
@@ -535,6 +579,100 @@ function renderValue(
   return value.text ?? notSet;
 }
 
+function Comparison({
+  request,
+  locale,
+}: {
+  request: SmartFixRequestResponse;
+  locale: Locale;
+}): React.JSX.Element | null {
+  const m = getSmartFixMessages(locale);
+  const [pair, setPair] = useState<[CheckResponse, CheckResponse] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let stopped = false;
+    const afterId = request.recheckCheckId;
+    if (!afterId || !request.correctedDocumentVersionId) return;
+    void Promise.all([checksApi.get(request.checkId), checksApi.get(afterId)])
+      .then(([before, after]) => {
+        if (stopped) return;
+        if (
+          before.id !== request.checkId ||
+          after.id !== afterId ||
+          before.documentId !== after.documentId ||
+          before.standardVersionId !== after.standardVersionId ||
+          after.documentVersionId !== request.correctedDocumentVersionId ||
+          before.status !== 'COMPLETED' ||
+          after.status !== 'COMPLETED' ||
+          !before.counts ||
+          !after.counts
+        ) {
+          setError(m.errors.SMARTFIX_NOT_AVAILABLE!);
+          return;
+        }
+        setPair([before, after]);
+      })
+      .catch((caught) => {
+        if (!stopped) setError(describe(caught, locale));
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [locale, m, request]);
+  if (!pair) return error ? <p role="alert">{error}</p> : null;
+  const [before, after] = pair;
+  const keys = [
+    'passedRules',
+    'failedRules',
+    'reviewRequiredRules',
+    'indeterminateRules',
+    'totalViolations',
+  ] as const;
+  async function download() {
+    try {
+      const file = await documentsApi.downloadAuthorization(
+        after.documentId,
+        after.documentVersionId,
+      );
+      const url = new URL(file.url, window.location.origin);
+      if (url.protocol !== 'https:' && url.origin !== window.location.origin) throw new Error();
+      window.location.assign(url.href);
+    } catch (caught) {
+      setError(describe(caught, locale));
+    }
+  }
+  return (
+    <section aria-label={m.comparison}>
+      <h3>{m.comparison}</h3>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{before.standardName}</th>
+            <th scope="col">{m.columnBefore}</th>
+            <th scope="col">{m.columnAfter}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {keys.map((key, i) => (
+            <tr key={key}>
+              <th scope="row">{m.comparisonRows[i]}</th>
+              <td>{before.counts![key]}</td>
+              <td>{after.counts![key]}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <button type="button" onClick={() => void download()}>
+        {m.downloadWord}
+      </button>
+      <button type="button" onClick={() => window.print()}>
+        {m.printReport}
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}
+
 /**
  * SmartFix, from the check report (§112).
  *
@@ -543,7 +681,11 @@ function renderValue(
  * *after* the findings — a correction is something a person decides on once
  * they have read what is wrong, not a button that pre-empts reading.
  */
-export function SmartFixSection({
+export function SmartFixSection(props: Parameters<typeof Correction>[0]): React.JSX.Element {
+  return <Correction key={props.checkId} {...props} />;
+}
+
+function Correction({
   checkId,
   locale,
   api = DEFAULT_API,
@@ -577,6 +719,34 @@ export function SmartFixSection({
   }, [checkId, requestsFor]);
 
   useEffect(() => {
+    if (!request || !IN_FLIGHT.includes(request.status)) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const next = await smartFixApi.get(request.id);
+        if (
+          !stopped &&
+          next.id === request.id &&
+          next.checkId === checkId &&
+          next.status !== request.status
+        ) {
+          setRequest(next);
+          return;
+        }
+      } catch {
+        /* A transient failure must not create another correction. */
+      }
+      if (!stopped) timer = setTimeout(() => void poll(), 5000);
+    };
+    timer = setTimeout(() => void poll(), 3000);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [checkId, request]);
+
+  useEffect(() => {
     if (request === null || request.status !== 'DELIVERED') return;
     let cancelled = false;
     void (async () => {
@@ -597,19 +767,18 @@ export function SmartFixSection({
     return (
       <>
         <SmartFixStatusPanel request={request} locale={locale} api={api} onCancelled={setRequest} />
+        {request.status === 'DELIVERED' && (
+          <Comparison key={request.id} request={request} locale={locale} />
+        )}
         {manifest !== null && <SmartFixManifestPanel manifest={manifest} locale={locale} />}
       </>
     );
   }
 
-  if (plan === null) {
-    return <SmartFixPlanPanel checkId={checkId} locale={locale} api={api} onPlanned={setPlan} />;
-  }
-
   return (
     <>
       <SmartFixPlanPanel checkId={checkId} locale={locale} api={api} onPlanned={setPlan} />
-      {canCompleteSmartFixPlan(plan) && (
+      {plan && canCompleteSmartFixPlan(plan) && (
         <SmartFixPurchasePanel plan={plan} locale={locale} api={api} onStarted={setRequest} />
       )}
     </>
