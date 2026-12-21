@@ -201,3 +201,72 @@ def test_numbering_status_is_independent_of_document_verdict():
     assert pagination(pages, [], IUG_AR, [])["numberingStatus"] == "UNRESOLVED"
     wrong = [Entry(1, "contents", 1, "4", 2)]
     assert pagination(pages, wrong, IUG_AR, [])["numberingStatus"] == "MISMATCH"
+
+
+def test_unprinted_dividers_do_not_hide_a_printed_reversal():
+    def heading(body, number=None):
+        labels = [Label(290, 50, number)] if number else []
+        return footer(labels, 595, {"_labelInk": bool(labels)}, body)
+
+    pages = [
+        *[PageEvidence(None, eligible=False)] * 12,
+        heading("الفصل الأول"),
+        PageEvidence("1"),
+        PageEvidence("2"),
+        PageEvidence("3"),
+        heading("والمراجع المصادر"),
+        PageEvidence("5"),
+        heading("العامة الفهارس\nنص"),
+        heading("العامة الفهارس", "4"),
+        heading("المالحق"),
+        heading("المالحق", "6"),
+    ]
+    issues = []
+    rows = [Entry(10, "contents", 1, "6", 22)]
+    report = pagination(pages, rows, IUG_AR, issues)
+    assert report["bodyStart"] == 14
+    assert report["indexChecks"][0]["status"] == "MATCH"
+    assert report["unresolvedPages"] == report["unresolvedDividerPages"] == [17, 19, 21]
+    assert report["sequenceConflicts"] == [20, 22]
+    assert not report["inferredNumbers"]
+    assert report["numberingStatus"] == "MISMATCH"
+    assert issues == [
+        {
+            "code": "BODY_NUMBER_REGRESSION",
+            "previousPage": 18,
+            "previousNumber": "5",
+            "page": 20,
+            "number": "4",
+        }
+    ]
+    excluded = pagination(pages, rows, policy(count_dividers=False), [])
+    assert excluded["unresolvedPages"] == []
+    assert excluded["sequenceConflicts"] == [18, 20]
+    assert excluded["numberingStatus"] == "MISMATCH"
+
+
+@pytest.mark.parametrize("heading", ["الفهارس العامة", "العامة الفهارس"])
+def test_general_indexes_do_not_inherit_references(heading):
+    assert _section(heading, "references", False) == "general_indexes"
+    assert _section("نص " + heading + " في الكتاب", "references", False) == "references"
+
+
+def test_unreadable_footer_is_not_an_unprinted_divider_or_proof_of_reversal():
+    unknown = footer([], 595, {"_labelInk": True}, "الملاحق")
+    pages = [PageEvidence("1"), PageEvidence("4"), unknown, PageEvidence("3")]
+    issues = []
+    report = pagination(pages, [], IUG_AR, issues)
+    assert report["unresolvedPages"] == [3]
+    assert report["unresolvedDividerPages"] == []
+    assert report["numberingStatus"] == "UNRESOLVED"
+    assert not issues
+
+
+def test_excluded_divider_keeps_numbered_short_page_in_sequence():
+    blank = footer([], 595, {"_labelInk": False}, "الملاحق")
+    printed = footer([Label(290, 50, "2")], 595, {"_labelInk": True}, "الملاحق")
+    pages = [PageEvidence("1"), blank, printed]
+    rows = [Entry(1, "contents", 1, "2", 3)]
+    report = pagination(pages, rows, policy(count_dividers=False), [])
+    assert report["numberingStatus"] == "MATCH"
+    assert not report["unresolvedPages"] and not report["inferredNumbers"]

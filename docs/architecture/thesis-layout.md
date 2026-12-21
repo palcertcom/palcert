@@ -322,6 +322,15 @@ and the destination. It cannot tell which field the author intended.
 record printed departures from the configured run, and `unresolvedPages`
 lists unconfirmed gaps after a recognized start. A correct link can coexist
 with incorrect front-matter lettering or a later sequence conflict.
+`unresolvedDividerPages` is the subset of those gaps with a recognized
+short heading and an empty central footer band. A numbered page repeating
+the heading stays in the run even when the policy excludes dividers.
+The general indexes section is reported as `general_indexes`.
+A decrease between printed decimal labels, including across unnumbered
+dividers, raises `BODY_NUMBER_REGRESSION` and makes the numbering result
+`MISMATCH`. An unreadable page interrupts this comparison. No inferred
+value or index label is used as evidence of a decrease.
+
 Use `max_gap: 0` for a direct-only control. Run
 `python -m pytest tests/pdf/test_arabic_pagination.py tests/pdf/test_arabic_formatting.py`
 with generated examples. Never commit private PDFs or extracted fonts.

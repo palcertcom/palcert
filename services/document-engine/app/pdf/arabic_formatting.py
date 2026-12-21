@@ -46,6 +46,8 @@ def _section(heading: str, previous: str, linked: bool) -> str:
         previous = "unclassified"
     if "الفصل" in words and len(words) <= 4:
         return "body"
+    if words == {"الفهارس", "العامة"}:
+        return "general_indexes"
     if words & {"المراجع", "والمراجع"} and len(words) <= 5:
         return "references"
     if words & {"الملاحق", "المالحق"} and len(words) <= 3:

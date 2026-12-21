@@ -73,7 +73,8 @@ def footer(labels: list[Label], width: float, item: dict[str, Any], body: str) -
         return PageEvidence(None, divider, intro, eligible=not candidates)
     if value is None:
         return PageEvidence(None, eligible=False)
-    return PageEvidence(value, divider, intro)
+    # A short numbered section can repeat the title of its unnumbered divider.
+    return PageEvidence(value)
 
 
 def entries(
@@ -153,6 +154,28 @@ def pagination(
             issues.append({"code": "FRONT_LETTER_SEQUENCE", "page": i, "previousPage": previous})
     expected = expected_numbers(pages, start, policy)
     gaps = [i for i in expected if not pages[i - 1].label and i not in inferred]
+    divider_gaps = [i for i in gaps if pages[i - 1].eligible and pages[i - 1].divider]
+    # A backwards step is measurable even when the intervening divider
+    # has no reliable logical number. Do not bridge unreadable pages.
+    prior: tuple[int, str] | None = None
+    if start is not None:
+        for i, page in enumerate(pages[start - 1 :], start):
+            if page.eligible and page.divider and page.label is None:
+                continue
+            if not page.eligible or not page.label or not page.label.isdecimal():
+                prior = None
+                continue
+            if prior and int(page.label) < int(prior[1]):
+                issues.append(
+                    {
+                        "code": "BODY_NUMBER_REGRESSION",
+                        "previousPage": prior[0],
+                        "previousNumber": prior[1],
+                        "page": i,
+                        "number": page.label,
+                    }
+                )
+            prior = i, page.label
     conflicts = [
         i
         for i, number in expected.items()
@@ -166,11 +189,13 @@ def pagination(
         or any(check["status"] == "UNRESOLVED" for check in checks)
     )
     status = "UNRESOLVED" if unresolved else "MATCH"
-    if any(issue["code"] in {"INDEX_PAGE", "FRONT_LETTER_SEQUENCE"} for issue in issues):
+    mismatches = {"INDEX_PAGE", "FRONT_LETTER_SEQUENCE", "BODY_NUMBER_REGRESSION"}
+    if any(issue["code"] in mismatches for issue in issues):
         status = "MISMATCH"
     return {
         "numberingStatus": status,
         "unresolvedPages": gaps,
+        "unresolvedDividerPages": divider_gaps,
         "sequenceConflicts": conflicts,
         "numberingPolicy": policy.model_dump(),
         "bodyStart": start,
