@@ -797,7 +797,7 @@ def test_docx_v7_gains_no_heuristic_citation_discovery() -> None:
     from app.docx.analyzer import analyze as analyze_docx
     from app.docx.artifact import ANALYZER_VERSION as DOCX_ANALYZER_VERSION
 
-    assert DOCX_ANALYZER_VERSION == "7"
+    assert DOCX_ANALYZER_VERSION == "9"
 
     from tests.docx.builder import DocxBuilder, paragraph, style, styles_part
 

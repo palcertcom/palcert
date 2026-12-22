@@ -6,6 +6,9 @@ requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.32.0",
+    "typst==0.15.2",
+    # Only for glyph coverage in operator-provided reference font files.
+    "fonttools==4.69.1",
     "pydantic>=2.9.0",
     "pydantic-settings>=2.6.0",
     "structlog>=24.4.0",
@@ -27,6 +30,8 @@ dependencies = [
     # PalCert will not take on a strong-copyleft obligation for convenience.
     "pypdfium2==5.13.0",
     "pikepdf==10.13.0.post1",
+    # Transitive pikepdf dependency. See scripts/ci/pillow_guard.py before upgrading.
+    "Pillow==13.0.0",
 ]
 
 [project.optional-dependencies]
@@ -46,6 +51,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["app"]
+
+[tool.setuptools.package-data]
+app = ["docx/reference.typ"]
 
 [tool.ruff]
 line-length = 100
@@ -85,7 +93,7 @@ disallow_untyped_defs = true
 # anyway; what matters is that PalCert's own use of it is typed, which strict
 # mode still enforces at every call site.
 [[tool.mypy.overrides]]
-module = ["pypdfium2", "pypdfium2.*"]
+module = ["pypdfium2", "pypdfium2.*", "fontTools.ttLib"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

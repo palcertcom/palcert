@@ -101,3 +101,35 @@ def caption_kind(sequence_name: str | None) -> str | None:
         return None
     normalized = sequence_name.strip().lower()
     return normalized.upper() if normalized in CAPTION_SEQUENCE_NAMES else None
+
+
+def index_kind(instruction: str) -> str:
+    r"""Distinguish a contents field from \c, \a or custom style indexes.
+
+    Word localizes the style list separator. Only an explicit heading list or
+    outline switch establishes contents when an unfamiliar style is present.
+    """
+    tokens = _tokenize(instruction.casefold())[1:]
+    kinds: set[str] = set()
+    for i, switch in enumerate(tokens):
+        if switch not in {r"\c", r"\a", r"\t", r"\f"}:
+            continue
+        arg = tokens[i + 1] if i + 1 < len(tokens) else ""
+        styles = arg.replace(";", ",").split(",")[::2] if switch == r"\t" else [arg]
+        for style in styles:
+            key = "".join(style.split()).replace("ـ", "")
+            if switch == r"\f":
+                kinds.add("OTHER")
+            elif key in {"table", "tables", "جدول", "الجداول", "جداول"} or (
+                key.startswith("جد") and key.endswith("ل") and set(key[2:-1]) == {"و"}
+            ):
+                kinds.add("TABLE")
+            elif key in {"figure", "figures", "شكل", "الشكل", "الأشكال", "رسم"}:
+                kinds.add("FIGURE")
+            elif switch == r"\t" and key.rstrip("123456789") in {"heading", "عنوان"}:
+                kinds.add("CONTENTS")
+            else:
+                kinds.add("OTHER")
+    if not kinds or r"\o" in tokens or r"\u" in tokens:
+        kinds.add("CONTENTS")
+    return next(iter(kinds)) if len(kinds) == 1 else "MIXED"

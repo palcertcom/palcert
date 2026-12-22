@@ -223,3 +223,10 @@ snapshot موجودة، ويترك receiver معطّلًا. إذا انقطع ا
 - [OpenSSH: authorized_keys وrestrict وcommand](https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT)
 - [Docker: إيقاف الحاويات والمهلة](https://docs.docker.com/reference/cli/docker/container/stop/)
 - [Nginx: التحكم والإغلاق التدريجي](https://nginx.org/en/docs/control.html)
+
+## تعليق النشر عند دمج محدد
+
+عند اعتماد الدمج دون النشر ضع العلامة `[hold-deploy]` في عنوان التزام الدمج على
+`main`. تستمر فحوص الإصدار وبناء الصور، ويتخطى مسار الإصدار خطوة الترقية الآلية
+إلى التجربة والإنتاج لهذا الالتزام. لا يتغير متغير المستودع. يحتاج أي إصدار لاحق
+إلى مراعاة التغييرات المضمّنة فيه عند اتخاذ قرار النشر.

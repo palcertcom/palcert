@@ -155,6 +155,10 @@ class EffectiveParagraphProperties:
     on_off: dict[str, Resolved[bool]] = field(default_factory=dict)
     numbering_id: int | None = None
     numbering_level: int | None = None
+    # Keep automatic spacing distinct from the numeric fallback in the file.
+    contextual_spacing: bool = False
+    before_auto: bool = False
+    after_auto: bool = False
 
 
 def resolve_fonts(
@@ -338,6 +342,7 @@ def resolve_paragraph_properties(
     alignment: Resolved[str] | None = None
     line_spacing: Resolved[Fraction] | None = None
     line_mode: Resolved[LineSpacingMode] | None = None
+    before_auto = after_auto = contextual_spacing = False
     before: Resolved[Fraction] | None = None
     after: Resolved[Fraction] | None = None
     indent_start: Resolved[Fraction] | None = None
@@ -355,6 +360,12 @@ def resolve_paragraph_properties(
             style_id = paragraph.style_id
 
         spacing: RawSpacing = paragraph.spacing
+        if paragraph.contextual_spacing is not None:
+            contextual_spacing = paragraph.contextual_spacing
+        if spacing.before_auto is not None:
+            before_auto = spacing.before_auto
+        if spacing.after_auto is not None:
+            after_auto = spacing.after_auto
         if spacing.before_twips is not None:
             before = Resolved(twips_to_points(spacing.before_twips), layer.source, layer.style_id)
         if spacing.after_twips is not None:
@@ -396,6 +407,9 @@ def resolve_paragraph_properties(
         alignment=alignment,
         line_spacing=line_spacing,
         line_spacing_mode=line_mode,
+        contextual_spacing=contextual_spacing,
+        before_auto=before_auto,
+        after_auto=after_auto,
         spacing_before_points=before,
         spacing_after_points=after,
         indent_start_points=indent_start,

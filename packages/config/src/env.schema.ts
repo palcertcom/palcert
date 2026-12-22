@@ -225,6 +225,13 @@ export const storageEnvSchema = z.object({
   // every environment had one. It was the sole coercion left in this schema;
   // every other flag already used the enum, which accepts only
   // true/false/1/0 and rejects anything else instead of guessing.
+  // Whole document transfer is never enabled by the general AI setting.
+  // Optional allowlist entry, version UUID + standard hash + approved public template hash.
+  SMARTFIX_CLAUDE_TEMPLATE: z
+    .string()
+    .regex(/^[a-f0-9-]{36}:[a-f0-9]{64}:[a-f0-9]{64}$/)
+    .optional(),
+  SMARTFIX_CLAUDE_DOCX_ENABLED: booleanFromEnv.prefault('false'),
   AI_ENABLED: booleanFromEnv.prefault('false'),
   AI_PRIMARY_PROVIDER: z.enum(['anthropic', 'fake']).prefault('anthropic'),
   /**

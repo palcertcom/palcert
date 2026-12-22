@@ -93,13 +93,30 @@ def main() -> int:
     # Imported here, after the limits are in place: the parser must never run
     # unbounded, not even while loading.
     from app.pdf.analyzer import analyze
+    from app.pdf.formatting import inspect_formatting
 
     try:
-        artifact = analyze(
+        operation = inspect_formatting if request.get("iugEnFormatting") is True else analyze
+        if request.get("iugArFormatting") is True:
+            from app.pdf.arabic_formatting import inspect_arabic
+
+            operation = inspect_arabic
+        options: dict[str, Any] = {}
+        if request.get("numbering") is not None:
+            from app.pdf.pagination import ArabicNumberingPolicy, NumberingPolicy
+
+            if request.get("iugArFormatting") is True:
+                options["numbering"] = ArabicNumberingPolicy.model_validate(request["numbering"])
+            elif operation is inspect_formatting:
+                options["numbering"] = NumberingPolicy.model_validate(request["numbering"])
+            else:
+                raise ValueError("incompatible numbering profile")
+        artifact = operation(
             data,
             expected_sha256=str(request["sha256"]),
             document_id=str(request["documentId"]),
             limits=limits,
+            **options,
         )
     except PdfAnalysisError as error:
         json.dump({"error": {"code": str(error.code), "detail": error.detail}}, sys.stdout)

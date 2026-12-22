@@ -334,7 +334,12 @@ jobs:
           cache: pip
 
       - name: Install dependencies
-        run: pip install -e ".[dev]"
+        run: |
+          python -m venv "$RUNNER_TEMP/engine-ci"
+          source "$RUNNER_TEMP/engine-ci/bin/activate"
+          pip install -e ".[dev]"
+          python ../../scripts/ci/pillow_guard.py prune
+          echo "$RUNNER_TEMP/engine-ci/bin" >> "$GITHUB_PATH"
 
       - name: Lint
         run: ruff check .
@@ -458,6 +463,11 @@ jobs:
           load: true
           cache-from: type=gha,scope=engine
           cache-to: type=gha,mode=max,scope=engine
+
+      - name: Verify absence of ImageMath in the final runtime image
+        run: |
+          docker run --rm --network none --entrypoint python -i palcert/document-engine:ci \
+            - verify < scripts/ci/pillow_guard.py
 
       # What each image actually carries. Checkpoint 20.1 found the web image
       # shipping the whole monorepo's devDependencies — vitest, eslint, the
@@ -756,7 +766,13 @@ jobs:
           .audit-venv/bin/pip install --quiet pip-audit
           .audit-venv/bin/pip install --quiet -e ".[dev]"
           .audit-venv/bin/pip freeze --exclude-editable > audit-requirements.txt
-          .audit-venv/bin/pip-audit --strict --no-deps -r audit-requirements.txt
+          guard=../../scripts/ci/pillow_guard.py
+          .audit-venv/bin/python ../../scripts/ci/test_pillow_guard.py
+          .audit-venv/bin/python "$guard" prune
+          status=0
+          .audit-venv/bin/pip-audit --strict --no-deps -r audit-requirements.txt \
+            --format json --output "$RUNNER_TEMP/pip-audit.json" || status=$?
+          .audit-venv/bin/python "$guard" audit "$RUNNER_TEMP/pip-audit.json" "$status"
 
       # The scan itself is unchanged: same action, same default rule set, same
       # non-zero exit on any finding. Only the SARIF *artifact upload* is off.

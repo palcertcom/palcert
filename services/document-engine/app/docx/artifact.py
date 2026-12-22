@@ -68,7 +68,9 @@ ANALYZER_NAME = "palcert-docx"
 #: font coverage to visible evidence, independently for family and size.
 #: Old global PARTIAL coverage and unresolved overrides must not be reused.
 #: Version 7 adds bounded bilingual abstract measurements and their coverage.
-ANALYZER_VERSION = "7"
+#: Version 8 separates index families and adds bounded reference pagination.
+#: Version 9 applies exact line spacing to the first and final lines.
+ANALYZER_VERSION = "9"
 
 #: The *envelope's* version, which is not the structural model's.
 #:
@@ -290,7 +292,14 @@ def structural_model_json(model: StructuralModel, retain_text: bool = True) -> d
                                 "rowIndex": cell.row_index,
                                 "columnIndex": cell.column_index,
                                 "gridSpan": cell.grid_span,
-                                "widthTwips": cell.width_twips,
+                                "widthTwips": cell.width_twips
+                                if cell.width_type == "dxa"
+                                else None,
+                                **(
+                                    {"widthType": cell.width_type, "widthValue": cell.width_twips}
+                                    if cell.width_type != "dxa"
+                                    else {}
+                                ),
                                 "paragraphIds": list(cell.paragraph_ids),
                             }
                             for cell in row.cells

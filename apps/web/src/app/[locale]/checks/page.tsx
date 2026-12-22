@@ -69,10 +69,17 @@ export default function ChecksPage() {
       <PageHeader
         title={messages.myChecks}
         actions={
-          <Link className="pc-btn" href={`/${locale}/checks/new`}>
-            <Icon name="plus" size={18} />
-            {messages.newCheck}
-          </Link>
+          <>
+            {process.env.NEXT_PUBLIC_FORMATTING_PILOT === 'true' && (
+              <a className="pc-btn pc-btn-secondary" href="/formatting-pilot/index.html">
+                {locale === 'ar' ? 'فحص تنسيق الرسائل التجريبي' : 'Thesis formatting pilot'}
+              </a>
+            )}
+            <Link className="pc-btn" href={`/${locale}/checks/new`}>
+              <Icon name="plus" size={18} />
+              {messages.newCheck}
+            </Link>
+          </>
         }
       />
 

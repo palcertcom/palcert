@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from fractions import Fraction
 
+from app.docx.anchors import Anchor
 from app.docx.nodes import NodeLocator, Story
 from app.docx.numbering import ResolvedNumbering
 from app.docx.properties import (
@@ -106,6 +107,10 @@ class FieldNode:
     instruction_keyword: str
     #: For SEQ, the sequence name ("Figure", "Table"): caption evidence (§64).
     sequence_name: str | None = None
+    # Internal only. Never serialize field switches, style names or instructions.
+    index_kind: str | None = None
+    final: bool = True
+    nested_in_index: bool = False
 
     def to_json(self) -> dict[str, object]:
         payload: dict[str, object] = {
@@ -127,6 +132,8 @@ class DrawingNode:
     height_emu: int | None
     has_alternative_text: bool
     relationship_id: str | None
+    no_wrap: bool = False
+    anchor: Anchor | None = None
 
     def to_json(self) -> dict[str, object]:
         payload: dict[str, object] = {
@@ -160,6 +167,7 @@ class EquationNode:
     legacy_class: str | None = None
     #: A legacy object's rendered picture is in the package.
     preview_available: bool = False
+    preview_points: tuple[float, float] | None = None
     #: False when PalCert knows an equation is here but cannot read its maths
     #: (a legacy object's native data is never parsed, let alone executed).
     semantics_available: bool = True
@@ -197,6 +205,8 @@ class RunNode:
     effective: EffectiveRunProperties
     segments: tuple[SegmentNode, ...]
     character_style_id: str | None = None
+    # Offsets replace separator spaces for layout only, never in the text layer.
+    breaks: tuple[tuple[int, str], ...] = ()
 
     @property
     def visible(self) -> bool:
@@ -225,6 +235,14 @@ class ParagraphNode:
     text: str
     # Internal only. Cached TOC results can span many paragraphs.
     in_toc: bool = False
+    # Internal layout input. A paragraph mark has its own formatting, even
+    # when there is no text run. Never add a character to represent it.
+    mark_half_points: int | None = None
+    hidden_mark: bool = False
+    mark_face: tuple[str, float, int, str] | None = None
+    marker: EffectiveRunProperties | None = None
+    default_tab_twips: int | None = None
+    tab_stops: tuple[tuple[int, str], ...] = ()
 
     @property
     def visible_text(self) -> str:
@@ -239,6 +257,9 @@ class TableCellNode:
     grid_span: int
     width_twips: int | None
     paragraph_ids: tuple[str, ...]
+    width_type: str = "dxa"
+    vertical_merge: bool = False
+    no_horizontal_edges: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -247,6 +268,7 @@ class TableRowNode:
     index: int
     cells: tuple[TableCellNode, ...]
     is_header: bool
+    minimum_twips: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,6 +285,11 @@ class TableNode:
     #: True when the table's style carries conditional formatting that Phase 6
     #: does not resolve (§50).
     conditional_formatting_unresolved: bool
+    rtl: bool = False
+    grid: tuple[int, ...] = ()
+    floating: bool = False
+    indent_twips: int | None = 0
+    outer_rules: tuple[int | None, int | None] = (None, None)
 
     @property
     def row_count(self) -> int:
@@ -301,6 +328,7 @@ class StoryNode:
     part_name: str | None
     section_index: int | None
     paragraph_ids: tuple[str, ...]
+    drawing_owner: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

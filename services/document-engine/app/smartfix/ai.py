@@ -12,6 +12,7 @@ from app.engine.evaluation.engine import DeterministicRuleEngine
 from app.engine.facts.model import ScopeKind
 from app.engine.facts.selection import FactIndex
 from app.engine.rules.outcomes import EvaluationMode, Outcome
+from app.smartfix.candidate import verify_candidate
 from app.smartfix.capability import (
     CONTENT_CHANGE_OPERATORS,
     Fixability,
@@ -105,7 +106,11 @@ def attach_targets(rules: tuple[PlannerRule, ...], payload: Any) -> tuple[Planne
 
 
 def formatting_context(
-    request: PlanRequest, plan: SmartFixPlan, payload: list[dict[str, Any]]
+    request: PlanRequest,
+    plan: SmartFixPlan,
+    payload: list[dict[str, Any]],
+    *,
+    candidate: bytes | None = None,
 ) -> dict[str, Any]:
     """All-rule preview results; bounded formatting observations, never prose.
 
@@ -127,6 +132,17 @@ def formatting_context(
             content=corrected.content,
             expected_sha256=corrected.sha256,
             source=replace(request.source, document_sha256=corrected.sha256),
+        )
+    if candidate is not None:
+        from app.smartfix.model import sha256_hex
+
+        verify_candidate(preview.content, candidate, request.limits)
+        digest = sha256_hex(candidate)
+        preview = replace(
+            preview,
+            content=candidate,
+            expected_sha256=digest,
+            source=replace(preview.source, document_sha256=digest),
         )
     _, _, facts = _plan_once(preview)
     results = DeterministicRuleEngine().evaluate_all(facts, [r.definition for r in request.rules])

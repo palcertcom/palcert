@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from xml.etree.ElementTree import Element
 
 from app.docx.namespaces import Namespaces
+from app.docx.units import parse_int
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +26,7 @@ class DocumentSettings:
     track_changes_enabled: bool = False
     rtl_gutter: bool = False
     present: bool = False
+    default_tab_twips: int | None = None
     #: w:themeFontLang selects supplemental theme fonts, independently of w:lang.
     theme_font_languages: dict[str, str] = field(default_factory=dict)
 
@@ -53,7 +55,9 @@ def parse_settings(root: Element | None, namespaces: Namespaces) -> DocumentSett
             value = theme_language.get(namespaces.qn(f"w:{attribute}"))
             if value is not None:
                 languages[region] = value.strip()
+    tab = root.find(namespaces.qn("w:defaultTabStop"))
     return DocumentSettings(
+        default_tab_twips=parse_int(tab.get(namespaces.qn("w:val"))) if tab is not None else None,
         even_and_odd_headers=_flag(root, namespaces, "w:evenAndOddHeaders"),
         mirror_margins=_flag(root, namespaces, "w:mirrorMargins"),
         gutter_at_top=_flag(root, namespaces, "w:gutterAtTop"),

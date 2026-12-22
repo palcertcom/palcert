@@ -9,7 +9,10 @@ WORKDIR /srv
 FROM base AS build
 COPY services/document-engine/pyproject.toml ./
 COPY services/document-engine/app ./app
-RUN pip install --prefix=/install .
+# Remove the unused native ImageMath extension before copying the prefix.
+RUN --mount=type=bind,source=scripts/ci/pillow_guard.py,target=/pillow_guard.py \
+    pip install --prefix=/install . \
+ && PYTHONPATH=/install/lib/python3.11/site-packages python /pillow_guard.py prune
 
 FROM base AS runtime
 # Refresh only the affected installed packages for each new commit.
@@ -66,6 +69,8 @@ LABEL org.opencontainers.image.revision=${APP_COMMIT} \
       org.opencontainers.image.title="palcert-document-engine"
 
 USER palcert
+RUN --mount=type=bind,source=scripts/ci/pillow_guard.py,target=/pillow_guard.py \
+    python /pillow_guard.py verify
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health/live').status==200 else 1)"

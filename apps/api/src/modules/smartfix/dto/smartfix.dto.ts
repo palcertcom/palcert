@@ -1,6 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsUUID, IsOptional, IsBoolean, IsIn } from 'class-validator';
-import { SMARTFIX_AI_CONSENT_VERSION } from '@palcert/contracts';
+import { SMARTFIX_AI_CONSENT_VERSION, SMARTFIX_DOCX_CONSENT_VERSION } from '@palcert/contracts';
+
+export class FullDocxPlanDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID('4')
+  priceQuoteId!: string;
+
+  @ApiProperty({ enum: [SMARTFIX_DOCX_CONSENT_VERSION] })
+  @IsIn([SMARTFIX_DOCX_CONSENT_VERSION])
+  fullDocumentConsentVersion!: string;
+}
 
 export class PlanSmartFixDto {
   @ApiPropertyOptional({

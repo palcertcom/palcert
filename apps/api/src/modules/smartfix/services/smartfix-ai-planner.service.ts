@@ -9,10 +9,18 @@ import {
   validateSmartFixContract,
   parseAIFormattingProposal,
   SMARTFIX_AI_MAX_ROUNDS,
+  SMARTFIX_DOCX_CONSENT_VERSION,
   type AIFormattingTarget,
   type SmartFixAIContext,
 } from '@palcert/contracts';
 import { createHash } from 'node:crypto';
+import {
+  correctDocx,
+  approvedTemplate,
+  DocxTransferError,
+  DocxCleanupError,
+  DOCX_PROMPT,
+} from '../../../infrastructure/ai/claude-docx';
 import { ApiConfigService } from '../../../config/api-config.service';
 import { SecurityEventService } from '../../auth/services/security-event.service';
 import { SmartFixPlanningBillingService } from './smartfix-planning-billing.service';
@@ -37,6 +45,7 @@ relationships, and independently rechecks EVERY rule. A proposal is not proof of
 An empty targets array means no further justified change is available. It does not mean compliance.`;
 
 interface PlanningAuditContext {
+  fullDocumentConsentVersion?: string;
   ownerUserId: string;
   planId: string;
   requestId: string | null;
@@ -54,8 +63,8 @@ export class SmartFixAIPlannerService {
     private readonly billing: SmartFixPlanningBillingService,
   ) {}
 
-  assertEnabled(): void {
-    if (!this.config.ai.enabled) {
+  assertEnabled(fullDocx = false): void {
+    if (!this.config.ai.enabled || (fullDocx && !this.config.fullDocxEnabled)) {
       throw new AppError(PalCertErrorCode.AI_DISABLED, {
         message: 'AI formatting is not enabled.',
       });
@@ -66,17 +75,22 @@ export class SmartFixAIPlannerService {
     request: PlanSmartFixRequest,
     audit?: PlanningAuditContext,
   ): Promise<PlanSmartFixResult> {
-    this.assertEnabled();
+    const fullDocx = audit?.fullDocumentConsentVersion === SMARTFIX_DOCX_CONSENT_VERSION;
+    this.assertEnabled(fullDocx);
     if (!audit)
       throw new AppError(PalCertErrorCode.SMARTFIX_NOT_AVAILABLE, {
         message: 'A paid planning reservation is required.',
       });
     const controller = new AbortController();
-    const deadline = setTimeout(() => controller.abort(), 90_000);
+    const deadline = setTimeout(() => controller.abort(), fullDocx ? 300_000 : 90_000);
     try {
       return await this.run({ ...request, signal: controller.signal }, audit);
     } catch (error) {
-      if (controller.signal.aborted || error instanceof AIProviderError) {
+      if (
+        controller.signal.aborted ||
+        error instanceof DocxTransferError ||
+        error instanceof AIProviderError
+      ) {
         throw new AppError(
           error instanceof AIProviderError && error.kind === 'OUTPUT_INVALID'
             ? PalCertErrorCode.AI_RESPONSE_INVALID
@@ -96,7 +110,13 @@ export class SmartFixAIPlannerService {
   ): Promise<PlanSmartFixResult> {
     let current = await this.engine.planSmartFix({ ...request, includeAIContext: true });
     if (current.refusal !== null) return current;
+    const fullDocx = audit?.fullDocumentConsentVersion === SMARTFIX_DOCX_CONSENT_VERSION;
+    let working = request.content;
+    let template: Buffer | undefined;
+    let verifiedCopy = false;
     const capabilities = this.provider.getCapabilities();
+    if (fullDocx && capabilities.provider !== 'anthropic')
+      throw this.unavailable('Provider unavailable.');
     let targets: AIFormattingTarget[] = [];
     let feedback: string | null = null;
     let rounds = 0;
@@ -109,6 +129,14 @@ export class SmartFixAIPlannerService {
     for (; rounds < SMARTFIX_AI_MAX_ROUNDS;) {
       request.signal?.throwIfAborted();
       const context = this.context(current, request.rules);
+      if (
+        fullDocx &&
+        (context.complete || !context.rules.some((r) => r.editable && r.outcome === 'FAIL'))
+      ) {
+        if (!rounds) return current;
+        stopReason = 'NO_PROGRESS';
+        break;
+      }
       const userPrompt = JSON.stringify({ context, previousTargets: targets, feedback });
       if (userPrompt.length > Math.min(this.config.ai.maxContextChars, 120_000)) {
         throw this.unavailable('The complete formatting context exceeds the AI planning limit.');
@@ -119,7 +147,7 @@ export class SmartFixAIPlannerService {
       const counted = await this.provider.countTokens({
         signal: request.signal,
         purpose: 'TOKEN_COUNT',
-        systemPrompt: FORMATTING_SYSTEM_PROMPT,
+        systemPrompt: fullDocx ? DOCX_PROMPT : FORMATTING_SYSTEM_PROMPT,
         userPrompt,
       });
       if (
@@ -131,23 +159,42 @@ export class SmartFixAIPlannerService {
       }
       const invocation = {
         round: rounds + 1,
+        ...(fullDocx ? { mode: 'FULL_DOCX' } : {}),
         provider: capabilities.provider,
         model: capabilities.configuredModel,
         contextDigest: createHash('sha256').update(userPrompt).digest('hex'),
       };
       await this.audit(audit, 'SMARTFIX_AI_CALL_STARTED', invocation);
       let response;
+      let external: Buffer | undefined;
       try {
         await this.billing.assertReservationLive(audit.ownerUserId, audit.planId);
-        response = await this.provider.proposeFormatting({
-          signal: request.signal,
-          systemPrompt: FORMATTING_SYSTEM_PROMPT,
-          userPrompt,
-        });
+        if (fullDocx) {
+          if (rounds === 0)
+            template = await approvedTemplate(this.config.approvedDocxTemplate, request.source);
+          const file = await correctDocx(
+            { ...this.config.anthropic, template, maxOutputTokens: this.config.ai.maxOutputTokens },
+            working,
+            userPrompt,
+            request.signal!,
+          );
+          external = file.candidate;
+          response = file;
+        } else
+          response = await this.provider.proposeFormatting({
+            signal: request.signal,
+            systemPrompt: FORMATTING_SYSTEM_PROMPT,
+            userPrompt,
+          });
       } catch (error) {
         await this.audit(audit, 'SMARTFIX_AI_CALL_FAILED', {
           ...invocation,
-          reason: error instanceof AIProviderError ? error.kind : 'UNKNOWN',
+          reason:
+            error instanceof DocxCleanupError
+              ? 'FILE_CLEANUP_FAILED'
+              : error instanceof AIProviderError
+                ? error.kind
+                : 'UNKNOWN',
         });
         throw error;
       }
@@ -184,7 +231,7 @@ export class SmartFixAIPlannerService {
         stopReason = 'NO_PROGRESS';
         break;
       }
-      seen.add(signature);
+      if (!fullDocx) seen.add(signature);
       try {
         // Always replan from the ORIGINAL bytes and original standard. Rejected
         // proposals cannot become approval artifacts or modify the working copy.
@@ -192,15 +239,22 @@ export class SmartFixAIPlannerService {
           ...request,
           includeAIContext: true,
           aiTargets: proposed,
+          ...(external ? { candidateDocx: external } : {}),
         });
         this.context(candidate, request.rules);
+        if (external) {
+          verifiedCopy = true;
+          working = external;
+        }
         current = candidate;
+        seen.add(signature);
         targets = proposed;
         feedback = null;
       } catch (error) {
         if (!(error instanceof DocumentEngineError) || error.kind !== 'DOCUMENT') throw error;
-        feedback =
-          'REJECTED: proposals could not be applied together while preserving content. Revise the targets.';
+        feedback = fullDocx
+          ? 'REJECTED: the DOCX did not match the exact safe replay. Retry from the attached copy. Preserve all other parts and XML structure.'
+          : 'REJECTED: proposals could not be applied together while preserving content. Revise the targets.';
         continue;
       }
       if (current.aiContext?.complete === true) {
@@ -213,6 +267,9 @@ export class SmartFixAIPlannerService {
       }
     }
 
+    if (fullDocx && !verifiedCopy) {
+      throw new AIProviderError('OUTPUT_INVALID', 'No independently verified Word copy');
+    }
     const plan = {
       ...current.plan,
       aiPlanning: {

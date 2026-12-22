@@ -175,6 +175,8 @@ def analyze(request: AnalysisRequest) -> AnalysisOutcome:
         # before it can be stored (§33): an artifact Node would reject must
         # never become a stored record that a check later chokes on.
         assert_analysis_artifact(json.loads(artifact.content))
+        verify_source_integrity(request.content, digest)
+        deadline.check("final integrity")
     except AnalysisArtifactContractError as error:
         raise DocxAnalysisError(DocxErrorCode.ARTIFACT_INVALID, str(error)[:200]) from error
     except ResourceLimitExceededError as error:

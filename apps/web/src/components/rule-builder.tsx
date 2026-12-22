@@ -250,6 +250,36 @@ export interface FieldIssue {
   readonly message: string;
 }
 
+const layoutOptions = {
+  referenceTop: {
+    category: 'PAGINATION',
+    unit: 'POINT',
+    types: ['PARAGRAPH', 'HEADING', 'CAPTION'],
+  },
+  indexLinkFieldCount: { category: 'TABLE_OF_CONTENTS', unit: 'COUNT', types: ['DOCUMENT'] },
+  cachedIndexParagraphCount: { category: 'TABLE_OF_CONTENTS', unit: 'COUNT', types: ['DOCUMENT'] },
+
+  referencePageCount: { category: 'PAGINATION', unit: 'PAGES', types: ['DOCUMENT'] },
+  tableOfContentsPresent: { category: 'TABLE_OF_CONTENTS', unit: '', types: ['DOCUMENT'] },
+  listOfTablesPresent: { category: 'TABLE_OF_CONTENTS', unit: '', types: ['DOCUMENT'] },
+  listOfFiguresPresent: { category: 'TABLE_OF_CONTENTS', unit: '', types: ['DOCUMENT'] },
+  thesisHeadingCount: { category: 'HEADINGS', unit: 'COUNT', types: ['DOCUMENT'] },
+  bodyStyleParagraphCount: { category: 'SECTION_STRUCTURE', unit: 'COUNT', types: ['DOCUMENT'] },
+  bibliographyStyleParagraphCount: { category: 'REFERENCES', unit: 'COUNT', types: ['DOCUMENT'] },
+  referenceStartPage: {
+    category: 'PAGINATION',
+    unit: 'PAGES',
+    types: ['PARAGRAPH', 'HEADING', 'CAPTION'],
+  },
+  referenceEndPage: {
+    category: 'PAGINATION',
+    unit: 'PAGES',
+    types: ['PARAGRAPH', 'HEADING', 'CAPTION'],
+  },
+  captionPosition: { category: 'CAPTIONS', unit: 'TEXT', types: ['TABLE', 'FIGURE'] },
+  captionChapterMatches: { category: 'CAPTIONS', unit: '', types: ['TABLE', 'FIGURE'] },
+} as const;
+
 export function RuleBuilder({
   schema,
   messages,
@@ -276,6 +306,11 @@ export function RuleBuilder({
   onCancel: () => void;
 }) {
   const [draft, setDraft] = useState<RuleDraft>(initial);
+  const presets = Object.entries(layoutOptions).filter(([, option]) =>
+    option.types.some(
+      (kind) => kind === (draft.scopeKind === 'ELEMENT' ? draft.elementType : draft.scopeKind),
+    ),
+  );
 
   /**
    * Whether a rule may block certification in any evaluation mode.
@@ -424,6 +459,44 @@ export function RuleBuilder({
           )}
         </Field>
 
+        {presets.length > 0 && (
+          <label>
+            {messages.layoutPreset}
+            <select
+              value={presets.some(([name]) => name === draft.property) ? draft.property : ''}
+              onChange={(event) => {
+                const property = event.target.value;
+                const option = presets.find(([name]) => name === property)?.[1];
+                if (!option) {
+                  set('property', '');
+                  return;
+                }
+                const text = option.unit === 'TEXT';
+                setDraft((previous) => ({
+                  ...previous,
+                  property,
+                  category: option.category,
+                  evaluationMode: 'DETERMINISTIC',
+                  autofix: 'NONE',
+                  operator: 'EQUALS',
+                  valueType: text ? 'STRING' : option.unit ? 'NUMBER' : 'BOOLEAN',
+                  numberValue: '',
+                  textValue: '',
+                  booleanValue: 'true',
+                  tolerance: '',
+                  unit: text ? '' : option.unit,
+                }));
+              }}
+            >
+              <option value="">—</option>
+              {presets.map(([name]) => (
+                <option key={name} value={name}>
+                  {messages.layoutOptions[name]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {draft.scopeKind === 'SECTION' && (
           <>
             <label>
@@ -438,6 +511,7 @@ export function RuleBuilder({
                   const [sectionKey, property] = event.target.value.split('/');
                   if (!sectionKey || !property) return;
                   const count = property === 'abstractWordCount';
+                  const pages = property === 'abstractPageCount';
                   setDraft((previous) => ({
                     ...previous,
                     sectionKey,
@@ -445,11 +519,15 @@ export function RuleBuilder({
                     category: 'ABSTRACT',
                     evaluationMode: 'DETERMINISTIC',
                     autofix: 'NONE',
-                    operator: count ? 'GREATER_THAN_OR_EQUAL' : 'EQUALS',
-                    valueType: count ? 'NUMBER' : 'BOOLEAN',
+                    operator: pages
+                      ? 'LESS_THAN_OR_EQUAL'
+                      : count
+                        ? 'GREATER_THAN_OR_EQUAL'
+                        : 'EQUALS',
+                    valueType: pages || count ? 'NUMBER' : 'BOOLEAN',
                     booleanValue: 'true',
                     numberValue: '',
-                    unit: count ? 'WORDS' : '',
+                    unit: pages ? 'PAGES' : count ? 'WORDS' : '',
                     tolerance: '',
                   }));
                 }}
@@ -464,6 +542,7 @@ export function RuleBuilder({
                   <optgroup key={key} label={label}>
                     <option value={key + '/abstractPresent'}>{messages.abstractPresence}</option>
                     <option value={key + '/abstractWordCount'}>{messages.abstractMinimum}</option>
+                    <option value={key + '/abstractPageCount'}>{messages.abstractPages}</option>
                   </optgroup>
                 ))}
               </select>
