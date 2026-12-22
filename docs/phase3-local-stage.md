@@ -89,3 +89,23 @@ No independent student document or Word-produced reference is included.
   authenticated or paid production workflow.
 - Repeat CI and release-image checks on the eventual approved branch.
   This local procedure does not authorize a merge, promotion or cutover.
+
+## Temporary Pillow restriction
+
+The engine uses pikepdf, which requires Pillow. For [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
+the container build and disposable CI installs remove both ImageMath and its
+native extension from Pillow 13.0.0. The installed distribution metadata and
+the unfiltered pip-audit result remain intact. The final image must verify the
+modules are absent and that Pillow core and pikepdf can still run. Normal
+workstation installs do not remove these modules. In a **fresh, disposable**
+virtual environment, run the following from the checkout before local testing.
+
+```bash
+python scripts/ci/pillow_guard.py prune
+python scripts/ci/pillow_guard.py verify
+```
+
+The audit rejects other findings, skipped packages, a reported fix or this
+exception on or after 2027-01-15 UTC. Replace the pin with a fixed upstream
+release, remove the exception and rerun both the audit and the image tests
+before that date. Do not carry the exception to a different version.

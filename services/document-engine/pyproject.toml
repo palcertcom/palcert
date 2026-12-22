@@ -30,6 +30,8 @@ dependencies = [
     # PalCert will not take on a strong-copyleft obligation for convenience.
     "pypdfium2==5.13.0",
     "pikepdf==10.13.0.post1",
+    # Transitive pikepdf dependency. See scripts/ci/pillow_guard.py before upgrading.
+    "Pillow==13.0.0",
 ]
 
 [project.optional-dependencies]
