@@ -24,7 +24,7 @@ Three decisions are applied while walking rather than afterwards:
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from xml.etree.ElementTree import Element
 
 from app.docx.anchors import anchor_geometry
@@ -1060,13 +1060,23 @@ def _cell_variant(
         ("lastRow", last_row),
     ):
         if match and (layer := variants.get(key)):
-            result = (
-                layer
-                if result is None
-                else replace(
-                    layer,
-                    run=replace(layer.run, toggles={**result.run.toggles, **layer.run.toggles}),
-                )
+            if result is None:
+                result = layer
+                continue
+            # A single row can match both row conditions. Only explicitly
+            # declared attributes override earlier ones, including zero/False.
+            spacing = layer.paragraph.spacing
+            overrides = {
+                attr.name: value
+                for attr in fields(spacing)
+                if (value := getattr(spacing, attr.name)) is not None
+            }
+            result = replace(
+                layer,
+                run=replace(layer.run, toggles={**result.run.toggles, **layer.run.toggles}),
+                paragraph=replace(
+                    layer.paragraph, spacing=replace(result.paragraph.spacing, **overrides)
+                ),
             )
     return result
 

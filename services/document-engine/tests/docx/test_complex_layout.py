@@ -243,3 +243,37 @@ def test_separate_trial_checks_actual_cmap_and_never_changes_verdict(tmp_path, f
     assert result["reason"] == "LAYOUT_FONT_UNAVAILABLE"
     assert result["referencePageCount"] is None
     assert font_pack_digest(folder) == digest
+
+
+@pytest.mark.parametrize(
+    ("last_spacing", "after"),
+    [
+        ("", "6"),
+        ('<w:pPr><w:spacing w:after="0" w:beforeAutospacing="0"/></w:pPr>', "0"),
+    ],
+)
+def test_single_row_combines_first_and_last_spacing_with_emphasis(last_spacing, after):
+    look = LOOK.replace('lastRow="0"', 'lastRow="1"')
+    first = (
+        '<w:tblStylePr w:type="firstRow"><w:pPr>'
+        '<w:spacing w:before="240" w:after="120" w:line="360" w:lineRule="exact"/>'
+        "</w:pPr><w:rPr><w:i/></w:rPr></w:tblStylePr>"
+    )
+    last = '<w:tblStylePr w:type="lastRow">' + last_spacing + "<w:rPr><w:b/></w:rPr></w:tblStylePr>"
+    single = table(STYLE + look).split("</w:tr>")[0] + "</w:tr></w:tbl>"
+    data = DocxBuilder(
+        body=single + section_properties(),
+        styles=styles_part(
+            style("Shading", style_type="table", name="Shading", extra=first + last)
+        ),
+    ).build()
+    result = analyze(
+        AnalysisRequest("test", data, hashlib.sha256(data).hexdigest(), retain_text=False)
+    )
+    fs = json.loads(result.artifact.content)["factSet"]
+    assert values(fs, "spacingBefore") == ["12"]
+    assert values(fs, "spacingAfter") == [after]
+    assert values(fs, "lineSpacing") == ["18"]
+    assert values(fs, "lineSpacingMode") == ["EXACT"]
+    assert values(fs, "bold") == [True]
+    assert values(fs, "italic") == [True]
