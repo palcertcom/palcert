@@ -251,6 +251,26 @@ export interface FieldIssue {
 }
 
 const layoutOptions = {
+  equationRunSize: { category: 'EQUATIONS', unit: 'POINT', types: ['EQUATION'] },
+  referenceThirdPageBlank: { category: 'PAGINATION', unit: '', types: ['DOCUMENT'] },
+  referenceNumberingContinuous: { category: 'PAGINATION', unit: '', types: ['DOCUMENT'] },
+  indexBookmarksResolved: { category: 'TABLE_OF_CONTENTS', unit: '', types: ['DOCUMENT'] },
+  referenceIndexPagesMatch: { category: 'TABLE_OF_CONTENTS', unit: '', types: ['DOCUMENT'] },
+  referenceChaptersStartPage: { category: 'PAGINATION', unit: '', types: ['DOCUMENT'] },
+  declaredBibliographyStyle: { category: 'CITATIONS', unit: 'TEXT', types: ['DOCUMENT'] },
+  captionSequenceMatches: { category: 'CAPTIONS', unit: '', types: ['TABLE', 'FIGURE'] },
+  tableCellFontSize: { category: 'TABLES', unit: 'POINT', types: ['PARAGRAPH'] },
+  bodyParagraphAlignment: { category: 'TYPOGRAPHY', unit: 'TEXT', types: ['PARAGRAPH'] },
+  bodyFontFamily: { category: 'TYPOGRAPHY', unit: 'TEXT', types: ['PARAGRAPH'] },
+  bodyFontSize: { category: 'TYPOGRAPHY', unit: 'POINT', types: ['PARAGRAPH'] },
+  bodyLanguage: { category: 'TYPOGRAPHY', unit: 'TEXT', types: ['PARAGRAPH'] },
+  bodyLanguageComplexScript: { category: 'TYPOGRAPHY', unit: 'TEXT', types: ['PARAGRAPH'] },
+  bodySpacingBefore: { category: 'TYPOGRAPHY', unit: 'POINT', types: ['PARAGRAPH'] },
+  bodySpacingAfter: { category: 'TYPOGRAPHY', unit: 'POINT', types: ['PARAGRAPH'] },
+  bodyLineSpacing: { category: 'SPACING', unit: 'LINES', types: ['PARAGRAPH'] },
+  bodyLineSpacingMode: { category: 'TYPOGRAPHY', unit: 'TEXT', types: ['PARAGRAPH'] },
+  bodyTextColor: { category: 'TYPOGRAPHY', unit: 'TEXT', types: ['PARAGRAPH'] },
+  bodyUnderline: { category: 'TYPOGRAPHY', unit: 'TEXT', types: ['PARAGRAPH'] },
   referenceTop: {
     category: 'PAGINATION',
     unit: 'POINT',

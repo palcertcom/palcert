@@ -70,7 +70,8 @@ ANALYZER_NAME = "palcert-docx"
 #: Version 7 adds bounded bilingual abstract measurements and their coverage.
 #: Version 8 separates index families and adds bounded reference pagination.
 #: Version 9 applies exact line spacing to the first and final lines.
-ANALYZER_VERSION = "9"
+# Version 10 adds scoped prose, reference folios and native index checks.
+ANALYZER_VERSION = "10"
 
 #: The *envelope's* version, which is not the structural model's.
 #:

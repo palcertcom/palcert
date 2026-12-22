@@ -483,7 +483,7 @@ export function SmartFixStatusPanel({
             </a>
           )}
           {request.recheckCheckId !== null && (
-            <a href={`/checks/${request.recheckCheckId}`}>{messages.openRecheck}</a>
+            <a href={`/${locale}/checks/${request.recheckCheckId}`}>{messages.openRecheck}</a>
           )}
         </>
       )}
@@ -644,6 +644,11 @@ function Comparison({
   return (
     <section aria-label={m.comparison}>
       <h3>{m.comparison}</h3>
+      <p>
+        <a href={`/${locale}/checks/${before.id}`}>{m.beforeReport}</a>
+        {' · '}
+        <a href={`/${locale}/checks/${after.id}`}>{m.afterReport}</a>
+      </p>
       <table>
         <thead>
           <tr>

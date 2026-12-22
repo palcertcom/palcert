@@ -193,6 +193,14 @@ describe('SmartFixPlanPanel', () => {
       expect(await screen.findByRole('button', { name: ar.downloadWord })).toBeEnabled();
       expect(screen.getByRole('region', { name: ar.comparison })).toHaveTextContent('4');
       expect(screen.getByRole('button', { name: ar.printReport })).toBeEnabled();
+      expect(screen.getByRole('link', { name: 'تقرير التدقيق قبل التصحيح' })).toHaveAttribute(
+        'href',
+        '/ar/checks/check-1',
+      );
+      expect(screen.getByRole('link', { name: 'تقرير إعادة التدقيق بعد التصحيح' })).toHaveAttribute(
+        'href',
+        '/ar/checks/check-2',
+      );
     } finally {
       read.mockRestore();
     }
@@ -424,7 +432,7 @@ describe('SmartFixStatusPanel', () => {
     );
     expect(screen.getByRole('link', { name: en.openRecheck })).toHaveAttribute(
       'href',
-      '/checks/check-2',
+      '/en/checks/check-2',
     );
   });
 

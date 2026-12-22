@@ -128,6 +128,128 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+describe('independent standards', () => {
+  it('accepts the reviewed Word hash as a new draft only, never overwrites an existing code', async () => {
+    const word = {
+      contentHash: 'sha256:0ab5df2d75ee8f90373ec4171bc1acf3b41459574fd703b4b458a8431979e1d0',
+      standard: { ...preview().standard, code: 'IUG.PHD.EN.WORD.CE' },
+      version: { ...preview().version, versionLabel: '1.6' },
+    };
+    const text = JSON.stringify(word);
+    const file = new File([text], 'word.palcert.json');
+    Object.defineProperty(file, 'text', { value: () => Promise.resolve(text) });
+    standards.previewImport.mockResolvedValue(
+      preview({
+        packageHash: word.contentHash,
+        standard: word.standard,
+        version: word.version,
+        ruleCount: 45,
+        validRuleCount: 45,
+      }),
+    );
+    standards.importStandard.mockResolvedValue({ standardId: 'word', versionId: 'v16' });
+    render(
+      <StandardImportWizard organizationId="org-b" locale="ar" canCreateStandard template="word" />,
+    );
+    fireEvent.change(screen.getByLabelText(ar.wordChoose), { target: { files: [file] } });
+    await screen.findByTestId('import-summary');
+    expect(standards.previewImport).toHaveBeenCalledWith('org-b', text);
+    expect(standards.importStandard).not.toHaveBeenCalled();
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    const code = screen.getByLabelText(ar.code);
+    expect(code).toHaveValue('IUG.PHD.EN.WORD.CE');
+    const create = screen.getByRole('button', { name: ar.createDraft });
+    fireEvent.change(code, { target: { value: 'aqu-phd' } });
+    expect(create).toBeDisabled();
+    expect(screen.queryByText(ar.importAsVersion)).not.toBeInTheDocument();
+    fireEvent.change(code, { target: { value: word.standard.code } });
+    fireEvent.click(create);
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith('/ar/organizations/org-b/standards/word/versions/v16'),
+    );
+    expect(standards.importStandard).toHaveBeenCalledWith('org-b', {
+      package: text,
+      packageHash: word.contentHash,
+      mode: 'NEW_STANDARD',
+      versionLabel: '1.6',
+      code: word.standard.code,
+      nameEn: word.standard.nameEn,
+      nameAr: word.standard.nameAr,
+      documentTypeId: 'dt-1',
+    });
+  });
+
+  it('refuses an unrelated file in the dedicated Word flow', async () => {
+    const file = new File(['{}'], 'other.json');
+    Object.defineProperty(file, 'text', { value: () => Promise.resolve('{}') });
+    standards.previewImport.mockResolvedValue(preview());
+    render(
+      <StandardImportWizard organizationId="org-b" locale="en" canCreateStandard template="word" />,
+    );
+    fireEvent.change(screen.getByLabelText(en.wordChoose), { target: { files: [file] } });
+    expect(await screen.findByText(en.wordInvalid)).toBeInTheDocument();
+    expect(screen.queryByTestId('import-summary')).not.toBeInTheDocument();
+    expect(standards.importStandard).not.toHaveBeenCalled();
+  });
+
+  it('copies a saved version, requiring a fresh code and explicit type if several match', async () => {
+    const selection = preview().destination;
+    const base = selection.documentTypes[0]!;
+    standards.exportVersion.mockResolvedValue({ text: 'saved rules' });
+    standards.previewImport.mockResolvedValue(
+      preview({
+        destination: {
+          ...selection,
+          documentTypes: [base, { ...base, id: 'other', name: 'Master' }],
+        },
+      }),
+    );
+    standards.importStandard.mockResolvedValue({ standardId: 'copy', versionId: 'new-v' });
+    render(
+      <StandardImportWizard
+        organizationId="org-b"
+        locale="en"
+        canCreateStandard
+        template={{ standardId: 'origin', versionId: 'source' }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: en.copyVersion }));
+    await screen.findByTestId('import-summary');
+    expect(standards.exportVersion).toHaveBeenCalledWith('org-b', 'origin', 'source');
+    expect(standards.previewImport).toHaveBeenCalledWith('org-b', 'saved rules');
+    const create = screen.getByRole('button', { name: en.createDraft });
+    expect(screen.getByLabelText(en.code)).toHaveValue('');
+    fireEvent.change(screen.getByLabelText(en.code), { target: { value: 'CUSTOM.PHD' } });
+    expect(create).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(en.documentType), { target: { value: 'dt-1' } });
+    fireEvent.change(screen.getByLabelText(en.nameAr), { target: { value: 'معيار خاص' } });
+    fireEvent.click(create);
+    await waitFor(() =>
+      expect(standards.importStandard).toHaveBeenCalledWith(
+        'org-b',
+        expect.objectContaining({
+          package: 'saved rules',
+          mode: 'NEW_STANDARD',
+          code: 'CUSTOM.PHD',
+          nameAr: 'معيار خاص',
+        }),
+      ),
+    );
+  });
+
+  it('does not expose templates without create permission', () => {
+    const { container } = render(
+      <StandardImportWizard
+        organizationId="org-b"
+        locale="en"
+        canCreateStandard={false}
+        template="word"
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
 describe('import wizard', () => {
   it('previews before creating anything, then imports exactly what was previewed as a draft', async () => {
     standards.previewImport.mockResolvedValue(preview());

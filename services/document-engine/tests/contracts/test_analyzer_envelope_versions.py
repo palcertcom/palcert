@@ -71,8 +71,8 @@ def test_the_docx_analyzer_version_moved_with_it() -> None:
     The envelope and structural schemas themselves are unchanged.
     """
     artifact = _docx_artifact()
-    assert artifact["analyzer"]["version"] == "9"
-    assert DOCX_ANALYZER_VERSION == "9"
+    assert artifact["analyzer"]["version"] == "10"
+    assert DOCX_ANALYZER_VERSION == "10"
     assert analyzer_identity()["analysisSchemaVersion"] == ENVELOPE_SCHEMA_VERSION
 
 

@@ -678,7 +678,25 @@ def _record_equation(element: Element, context: WalkContext, walk: StoryWalk) ->
     walk.path.push(KIND_EQUATION)
     locator = build_locator(walk.story, walk.path.snapshot())
     walk.path.pop()
-    context.equations.append(EquationNode(locator=locator, display=display))
+    q = context.namespaces.qn
+    sizes = set()
+    complete = True
+    for run in element.iter(f"{{{NS_OFFICE_MATH}}}r"):
+        if not any(t.text and t.text.strip() for t in run.findall(f"{{{NS_OFFICE_MATH}}}t")):
+            continue
+        sz = run.find(q("w:rPr") + "/" + q("w:sz"))
+        val = parse_int(sz.get(q("w:val"))) if sz is not None else None
+        if val is None or not 1 <= val <= 3276:
+            complete = False
+            break
+        sizes.add(val)
+    context.equations.append(
+        EquationNode(
+            locator=locator,
+            display=display,
+            explicit_sizes=tuple(sorted(sizes)) if complete and sizes else None,
+        )
+    )
 
 
 def _record_field(

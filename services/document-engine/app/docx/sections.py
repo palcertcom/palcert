@@ -52,6 +52,9 @@ class PageSetup:
     column_count: int | None = None
     column_space_twips: int | None = None
     section_break_type: str | None = None
+    number_start: int | None = None
+    number_format: str | None = None
+    number_unsupported: bool = False
     title_page: bool = False
     bidi: bool = False
 
@@ -96,7 +99,14 @@ def parse_page_setup(sect_pr: Element, namespaces: Namespaces) -> PageSetup:
     columns = sect_pr.find(namespaces.qn("w:cols"))
     break_type = sect_pr.find(namespaces.qn("w:type"))
 
+    numbering = sect_pr.find(namespaces.qn("w:pgNumType"))
+    attrs = numbering.attrib if numbering is not None else {}
+    start = attrs.get(namespaces.qn("w:start"))
     return PageSetup(
+        number_start=parse_int(start),
+        number_format=attrs.get(namespaces.qn("w:fmt")),
+        number_unsupported=(start is not None and parse_int(start) is None)
+        or bool(set(attrs) - {namespaces.qn("w:start"), namespaces.qn("w:fmt")}),
         width_twips=parse_int(size.get(namespaces.qn("w:w"))) if size is not None else None,
         height_twips=parse_int(size.get(namespaces.qn("w:h"))) if size is not None else None,
         orientation=(

@@ -89,6 +89,9 @@ export function fixCapabilityFor(
   elementType?: string,
 ): FixCapability | undefined {
   if (scopeKind === RuleScopeKind.ELEMENT && !elementTypeIsFixable(elementType)) return undefined;
+  if (scopeKind === RuleScopeKind.ELEMENT && elementType === 'PARAGRAPH') {
+    property = bodyMeasurements.get(property) ?? property;
+  }
   return BY_KEY.get(`${scopeKind}:${property}`);
 }
 
@@ -144,3 +147,20 @@ export function operatorRequiresContentChange(operator: RuleOperator): boolean {
     operator,
   );
 }
+
+// Scoped Word facts select a subset of the same registered edits.
+const bodyMeasurements = new Map(
+  Object.entries({
+    bodyParagraphAlignment: 'paragraphAlignment',
+    bodyFontFamily: 'fontFamily',
+    bodyFontSize: 'fontSize',
+    bodyLanguage: 'language',
+    bodyLanguageComplexScript: 'languageComplexScript',
+    bodySpacingBefore: 'spacingBefore',
+    bodySpacingAfter: 'spacingAfter',
+    bodyLineSpacing: 'lineSpacing',
+    bodyLineSpacingMode: 'lineSpacingMode',
+    bodyTextColor: 'textColor',
+    bodyUnderline: 'underline',
+  }),
+);
