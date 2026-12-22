@@ -34,6 +34,11 @@
       "types": "./dist/finance/withdrawals.d.ts",
       "require": "./dist/finance/withdrawals.js",
       "default": "./dist/finance/withdrawals.js"
+    },
+    "./standards/reference-profile": {
+      "types": "./dist/standards/reference-profile.d.ts",
+      "require": "./dist/standards/reference-profile.js",
+      "default": "./dist/standards/reference-profile.js"
     }
   },
   "files": [

@@ -5,6 +5,8 @@ import {
   RULE_SCHEMA_VERSION,
   StandardVersionStatus,
   academicIssues,
+  referenceProfile,
+  referenceStyles,
   buildPage,
   canTransitionStandardVersionStatus,
   decodeCursor,
@@ -824,6 +826,27 @@ export function validateRuleSet(
     seen.add(row.ruleCode);
   }
 
+  const profile = referenceProfile(standardCode);
+  if (issues.length === 0 && profile) {
+    const style = referenceStyles[profile.style][2];
+    for (const rule of rules.map(toRuleDefinition)) {
+      if (
+        rule.scope.kind === 'DOCUMENT' &&
+        rule.scope.property === 'declaredBibliographyStyle' &&
+        (!style ||
+          rule.operator !== 'EQUALS' ||
+          rule.expected.type !== 'STRING' ||
+          rule.expected.text !== style)
+      ) {
+        issues.push({
+          ruleCode: rule.ruleCode,
+          path: 'expected',
+          code: 'CITATION_PROFILE_CONFLICT',
+          message: 'The declared bibliography style rule must match the reference profile.',
+        });
+      }
+    }
+  }
   if (issues.length === 0 && standardCode.startsWith('ACAD1.')) {
     issues.push(...academicIssues(standardCode, rules.map(toRuleDefinition)));
   }

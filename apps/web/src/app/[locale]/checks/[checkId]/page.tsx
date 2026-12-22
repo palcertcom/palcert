@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FormError } from '@/components/auth-form';
 import { AIReviewSection } from '@/components/ai-review';
+import { PdfLayout, ReportDownload } from '@/components/check-layout';
 import { CheckFindings } from '@/components/check-findings';
 import { CancelCheckButton, CheckBillingSummary } from '@/components/check-billing';
 import { DeterminationBadge } from '@/components/determination-badge';
@@ -61,6 +62,10 @@ export default function CheckPage() {
   );
 
   useEffect(() => {
+    setCheck(null);
+    setReport(null);
+    setError(null);
+    setGaveUp(false);
     let cancelled = false;
     const startedAt = Date.now();
     let interval = POLL_INTERVAL_MS;
@@ -72,7 +77,8 @@ export default function CheckPage() {
         setCheck(current);
 
         if (current.status === 'COMPLETED') {
-          setReport(await checksApi.report(checkId));
+          const metadata = await checksApi.report(checkId);
+          if (!cancelled && metadata.checkId === checkId) setReport(metadata);
           return;
         }
         if (current.status === 'FAILED' || current.status === 'CANCELLED') return;
@@ -113,7 +119,7 @@ export default function CheckPage() {
     }
   }
 
-  if (check === null) {
+  if (check === null || check.id !== checkId) {
     return (
       <main className="pc-page">
         <p className="pc-back-link">
@@ -300,7 +306,7 @@ export default function CheckPage() {
             Before the findings, not after: a reader whose pages had no text
             needs to know that before they read a list of requirements PalCert
             could not check, and the same panel is where they learn PalCert
-            will not be correcting a PDF for them (Phase 13 §153).
+            limits PDF edits to local page translations.
           */}
           {check.documentFormat === 'PDF' && check.pdfDocument !== null && (
             <PdfDocumentNotes
@@ -312,7 +318,20 @@ export default function CheckPage() {
             />
           )}
 
-          <CheckFindings checkId={checkId} locale={locale} />
+          {report?.checkId === checkId && (
+            <ReportDownload key={'report-' + check.id} check={check} locale={locale} />
+          )}
+          {check.documentFormat === 'PDF' && (
+            <PdfLayout
+              key={check.id}
+              documentId={check.documentId}
+              versionId={check.documentVersionId}
+              name={check.documentName}
+              check={check}
+              locale={locale}
+            />
+          )}
+          <CheckFindings key={'findings-' + check.id} checkId={checkId} locale={locale} />
 
           {/*
             After the deterministic findings, never mixed into them. The
@@ -326,7 +345,7 @@ export default function CheckPage() {
             something a person decides on once they have read what is wrong,
             not a button that pre-empts reading it (§112).
           */}
-          {/* SmartFix is DOCX only, and the PDF panel above says so (ADR-0092). */}
+          {/* Server SmartFix remains DOCX only. PDF alignment is local. */}
           {check.documentFormat !== 'PDF' && <SmartFixSection checkId={checkId} locale={locale} />}
 
           {/*

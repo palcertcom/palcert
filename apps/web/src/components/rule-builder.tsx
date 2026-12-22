@@ -1,5 +1,6 @@
 'use client';
 
+import { referenceStyles } from '@palcert/contracts/standards/reference-profile';
 import { useMemo, useState, type FormEvent } from 'react';
 import type { StandardsMessages } from '@/i18n/standards-messages';
 import type { RuleResponse, RuleSchemaResponse } from '@/lib/api-client';
@@ -716,13 +717,36 @@ export function RuleBuilder({
 
             {draft.valueType === 'STRING' && (
               <Field label={messages.expectedValue} name="expected.text" issues={issuesByPath}>
-                {(control) => (
-                  <input
-                    {...control}
-                    value={draft.textValue}
-                    onChange={(event) => set('textValue', event.target.value)}
-                  />
-                )}
+                {(control) =>
+                  draft.scopeKind === 'DOCUMENT' &&
+                  draft.property === 'declaredBibliographyStyle' ? (
+                    <select
+                      {...control}
+                      value={draft.textValue}
+                      onChange={(event) => set('textValue', event.target.value)}
+                    >
+                      <option value="">—</option>
+                      {[
+                        ...new Set([
+                          ...Object.values(referenceStyles).map((style) => style[2]),
+                          draft.textValue,
+                        ]),
+                      ]
+                        .filter(Boolean)
+                        .map((style) => (
+                          <option key={style} value={style}>
+                            {style}
+                          </option>
+                        ))}
+                    </select>
+                  ) : (
+                    <input
+                      {...control}
+                      value={draft.textValue}
+                      onChange={(event) => set('textValue', event.target.value)}
+                    />
+                  )
+                }
               </Field>
             )}
 

@@ -6,3 +6,4 @@ export * from './rule-validation.js';
 export * from './canonical.js';
 export * from './rule-builder-metadata.js';
 export * from './portable.js';
+export * from './reference-profile.js';

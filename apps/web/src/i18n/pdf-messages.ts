@@ -11,10 +11,8 @@ import type { Locale } from './locales';
  * reason in a sentence a student can act on — not as a pass, and not as a
  * silence the user has to interpret.
  *
- * **Never imply a correction is coming.** PalCert does not edit PDFs, and an
- * empty SmartFix panel reads as a missing feature. The explanation is explicit
- * in both languages, and it says what to do instead: fix the source document
- * and export again.
+ * Server-side SmartFix is DOCX only. A verified local PDF page movement
+ * is a separate option and cannot change text or reflow paragraphs.
  *
  * **Never state a verdict PalCert did not reach.** A signature field is a
  * field; a PDF/A claim is the document's claim about itself. Neither becomes
@@ -101,11 +99,9 @@ const en: PdfMessages = {
     'rather than guessed at.',
 
   smartFixTitle: 'Correcting this document',
-  smartFixUnavailable: 'PalCert does not correct PDFs.',
+  smartFixUnavailable: 'SmartFix does not correct PDFs on the server.',
   smartFixAdvice:
-    'A PDF stores the finished page, not the instructions that produced it, so changing a ' +
-    'margin or a font would mean re-laying out every page. Correct the document you wrote — ' +
-    'usually a Word file — and export a new PDF, or upload that document for checking instead.',
+    'The local IUG layout tool may move page content and the footer together after verification. To change fonts, paragraphs or index entries, edit the Word source and export a new PDF.',
 
   coverageTitle: 'What can be checked in this format',
   coverageIntro:
@@ -200,11 +196,9 @@ const ar: PdfMessages = {
     'المتطلبات المتعلقة بالعناوين والجداول والأشكال على أنها لم تُفحص، بدل تخمينها.',
 
   smartFixTitle: 'تصحيح هذا المستند',
-  smartFixUnavailable: 'لا يصحّح بال‌سيرت ملفات PDF.',
+  smartFixUnavailable: 'لا يصحّح SmartFix ملفات PDF على الخادم.',
   smartFixAdvice:
-    'يخزّن ملف PDF الصفحة النهائية لا التعليمات التي أنتجتها، فتغيير هامش أو خط يعني إعادة ' +
-    'تنسيق كل صفحة من جديد. صحّح المستند الذي كتبته — وهو غالبًا ملف وورد — ثم أصدر منه ' +
-    'ملف PDF جديدًا، أو ارفع ذلك المستند للفحص بدلًا من هذا.',
+    'تتيح أداة التنسيق المحلية إزاحة محتوى الصفحة والتذييل معًا عند التحقق من سلامة التعديل. لتغيير الخطوط أو الفقرات أو الفهرس، عدّل المصدر في وورد وصدّر ملف PDF جديدًا.',
 
   coverageTitle: 'ما الذي يمكن فحصه في هذه الصيغة',
   coverageIntro:

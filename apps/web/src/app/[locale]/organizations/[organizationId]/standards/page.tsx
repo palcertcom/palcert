@@ -1,5 +1,10 @@
 'use client';
 
+import { ProfileFields, profileCode } from '@/components/reference-profile';
+import {
+  profileLabel,
+  type ReferenceProfile,
+} from '@palcert/contracts/standards/reference-profile';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { StandardImportWizard } from '@/components/standard-transfer';
@@ -34,6 +39,7 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [profile, setProfile] = useState<ReferenceProfile | null>(null);
   const [code, setCode] = useState('');
   const [nameEn, setNameEn] = useState('');
   const [nameAr, setNameAr] = useState('');
@@ -95,7 +101,7 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
     try {
       const created = await standardsApi.createStandard(organizationId, {
         documentTypeId,
-        code: code.trim(),
+        code: profileCode(code, profile),
         nameEn: nameEn.trim(),
         nameAr: nameAr.trim(),
       });
@@ -103,6 +109,7 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
       setNotice(messages.saved);
       setCreating(false);
       setCode('');
+      setProfile(null);
       setNameEn('');
       setNameAr('');
       await load();
@@ -131,6 +138,7 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
       cell: (standard) => (
         <span className="pc-cell-stack">
           <bdi>{standard.nameEn}</bdi>
+          <small>{profileLabel(standard.code, locale)}</small>
           <span className="pc-hint" dir="rtl" lang="ar">
             {standard.nameAr}
           </span>
@@ -258,6 +266,7 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
               <p className="pc-hint">{messages.standardCodeHint}</p>
             </div>
             <div className="pc-field">
+              <ProfileFields code={code} profile={profile} change={setProfile} locale={locale} />
               <label htmlFor="standardNameEn">{messages.nameEn}</label>
               <input
                 id="standardNameEn"
@@ -287,6 +296,7 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
                 disabled={
                   saving ||
                   !documentTypeId ||
+                  profileCode(code, profile).length > 64 ||
                   [code, nameAr, nameEn].some((value) => value.trim().length < 2)
                 }
               >

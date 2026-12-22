@@ -26,3 +26,5 @@ test-documents
 **/.venv
 
 **/*.palcert.json
+
+apps/web/public/check-layout

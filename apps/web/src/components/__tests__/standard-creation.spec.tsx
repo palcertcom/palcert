@@ -76,4 +76,22 @@ describe('organization standard creation', () => {
       nameAr: 'معيار خاص',
     });
   });
+  it('creates an independent Arabic notes and bibliography standard', async () => {
+    access.add('standard:definition:create');
+    render(<StandardsPage />);
+    fireEvent.click(screen.getByText('+ ' + m.newStandard));
+    await screen.findByRole('option', { name: 'PhD' });
+    fireEvent.change(screen.getByLabelText(/لغة المعيار/), { target: { value: 'AR' } });
+    fireEvent.change(screen.getByLabelText(/نمط التوثيق/), { target: { value: 'CHICAGO18NB' } });
+    fireEvent.change(screen.getByLabelText(m.standardCode), { target: { value: 'history' } });
+    fireEvent.change(screen.getByLabelText(m.nameEn), { target: { value: 'History' } });
+    fireEvent.change(screen.getByLabelText(m.nameAr), { target: { value: 'التاريخ' } });
+    fireEvent.click(screen.getByRole('button', { name: m.create }));
+    await screen.findByText(m.saved);
+    expect(screen.queryByText(transfer.openCreated)).toBeNull();
+    expect(api.createStandard).toHaveBeenCalledExactlyOnceWith(
+      'demo',
+      expect.objectContaining({ code: 'REF1.AR.CHICAGO18NB.HISTORY' }),
+    );
+  });
 });

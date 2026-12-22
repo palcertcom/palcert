@@ -54,3 +54,5 @@ qa/.probe*.mjs
 
 # Institution-provided portable standards are private inputs.
 *.palcert.json
+
+/apps/web/public/check-layout/

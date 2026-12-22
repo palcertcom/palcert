@@ -63,13 +63,10 @@ RUN addgroup -S palcert && adduser -S palcert -G palcert
 # writes them next to it, so the runtime stage copies one directory and a
 # devDependency cannot arrive by being installed somewhere in the workspace.
 #
-# Two copies are the whole runtime: the traced server with its modules, and
-# the static assets the server does not inline. There is no `public/` in this
-# app — the previous Dockerfile copied one anyway, which is a build failure
-# rather than an empty directory, and nothing caught it because nothing ever
-# built this image.
+# Ship only the traced server, Next assets and the generated layout modules.
 COPY --from=build --chown=palcert:palcert /app/apps/web/.next/standalone ./
 COPY --from=build --chown=palcert:palcert /app/apps/web/.next/static ./apps/web/.next/static
+COPY --from=build --chown=palcert:palcert /app/apps/web/public/check-layout ./apps/web/public/check-layout
 
 # Next's tracer pulls the TypeScript compiler into the standalone output
 # because the framework loads it lazily for dev-time type checking. A

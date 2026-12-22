@@ -1,5 +1,7 @@
 'use client';
 
+import { ProfileFields, profileCode } from '@/components/reference-profile';
+import { type ReferenceProfile } from '@palcert/contracts/standards/reference-profile';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useId, useMemo, useRef, useState } from 'react';
@@ -204,6 +206,7 @@ export function StandardImportWizard({
   const [open, setOpen] = useState<number | null>(null);
 
   const [mode, setMode] = useState<'NEW_STANDARD' | 'EXISTING_STANDARD'>('NEW_STANDARD');
+  const [profile, setProfile] = useState<ReferenceProfile | null>(null);
   const [code, setCode] = useState('');
   const [nameEn, setNameEn] = useState('');
   const [nameAr, setNameAr] = useState('');
@@ -220,6 +223,7 @@ export function StandardImportWizard({
 
   function reset(): void {
     setText(null);
+    setProfile(null);
     setPreview(null);
     setError(null);
     setSearch('');
@@ -343,7 +347,7 @@ export function StandardImportWizard({
     );
   }
 
-  const normalizedCode = code.trim().toUpperCase();
+  const normalizedCode = profileCode(code, profile);
   const existingWithCode =
     preview.destination.standards.find((item) => item.code === normalizedCode) ??
     preview.destination.existingStandardWithCode;
@@ -364,6 +368,7 @@ export function StandardImportWizard({
     (mode === 'NEW_STANDARD'
       ? canCreateStandard &&
         normalizedCode !== '' &&
+        normalizedCode.length <= 64 &&
         nameEn.trim() !== '' &&
         nameAr.trim() !== '' &&
         matchingTypes.some((type) => type.id === documentTypeId) &&
@@ -386,7 +391,7 @@ export function StandardImportWizard({
         mode,
         versionLabel: versionLabel.trim(),
         ...(mode === 'NEW_STANDARD'
-          ? { code: code.trim(), nameEn: nameEn.trim(), nameAr: nameAr.trim(), documentTypeId }
+          ? { code: normalizedCode, nameEn: nameEn.trim(), nameAr: nameAr.trim(), documentTypeId }
           : { standardId }),
         ...(latestImport === undefined ? {} : { acknowledgeDuplicate: acknowledge }),
       });
@@ -632,6 +637,7 @@ export function StandardImportWizard({
                 onChange={(event) => setCode(event.target.value.toUpperCase())}
               />
             </div>
+            <ProfileFields code={code} profile={profile} change={setProfile} locale={locale} />
             {codeCollides && existingWithCode !== null && (
               <div className="pc-notice transfer-collision" role="alert">
                 <p>

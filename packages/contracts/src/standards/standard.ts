@@ -1,3 +1,4 @@
+import { referenceProfile } from './reference-profile.js';
 import type { StandardCheckAvailability } from '../checks/check.js';
 import type { DocumentSystemCategory } from './document-type.js';
 import type { StandardImportProvenanceView } from './portable.js';
@@ -129,7 +130,11 @@ export const STANDARD_CODE_PATTERN = /^[A-Z][A-Z0-9]*(?:[._-][A-Z0-9]+)*$/;
 export const STANDARD_CODE_MAX_LENGTH = 64;
 
 export function isValidStandardCode(value: string): boolean {
-  return value.length <= STANDARD_CODE_MAX_LENGTH && STANDARD_CODE_PATTERN.test(value);
+  return (
+    value.length <= STANDARD_CODE_MAX_LENGTH &&
+    STANDARD_CODE_PATTERN.test(value) &&
+    (!value.startsWith('REF1.') || referenceProfile(value) !== null)
+  );
 }
 
 /**

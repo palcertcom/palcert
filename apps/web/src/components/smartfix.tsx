@@ -6,6 +6,7 @@ import {
   SMARTFIX_AI_CONSENT_VERSION,
   SMARTFIX_DOCX_CONSENT_VERSION,
 } from '@palcert/contracts/smartfix/client';
+import { ReportDownload } from './check-layout';
 import { getBillingMessages } from '@/i18n/billing-messages';
 import type { Locale } from '@/i18n/locales';
 import { getSmartFixMessages } from '@/i18n/smartfix-messages';
@@ -644,6 +645,8 @@ function Comparison({
   return (
     <section aria-label={m.comparison}>
       <h3>{m.comparison}</h3>
+      <ReportDownload check={before} locale={locale} stage="before" />
+      <ReportDownload check={after} locale={locale} stage="after" />
       <p>
         <a href={`/${locale}/checks/${before.id}`}>{m.beforeReport}</a>
         {' · '}

@@ -1,6 +1,8 @@
 'use client';
 
+import { profileLabel, referenceProfile } from '@palcert/contracts/standards/reference-profile';
 import Link from 'next/link';
+import { PdfLayout } from '@/components/check-layout';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FormError } from '@/components/auth-form';
@@ -170,7 +172,12 @@ export default function NewCheckPage() {
   const documentType = documentTypes.find((item) => item.id === documentTypeId);
   const standard = standards.find((item) => item.id === standardId);
   const standardName = (item: CatalogueStandardResponse): string =>
-    `${locale === 'ar' ? item.nameAr : item.nameEn} ${item.versionLabel}`;
+    [
+      `${locale === 'ar' ? item.nameAr : item.nameEn} ${item.versionLabel}`,
+      profileLabel(item.code, locale),
+    ]
+      .filter(Boolean)
+      .join(' · ');
   const documentTypeName = (item: CatalogueDocumentTypeResponse): string =>
     locale === 'ar' ? (item.nameAr ?? item.name) : item.name;
 
@@ -249,6 +256,15 @@ export default function NewCheckPage() {
             </div>
           ))}
 
+        {step === 0 && selected?.latestVersion?.detectedFormat === 'PDF' && (
+          <PdfLayout
+            key={selected.latestVersion.id}
+            documentId={selected.id}
+            versionId={selected.latestVersion.id}
+            name={selected.displayName}
+            locale={locale}
+          />
+        )}
         {step === 1 && (
           <>
             <div className="pc-field">
@@ -314,6 +330,13 @@ export default function NewCheckPage() {
           </div>
         )}
 
+        {step >= 2 && standard && referenceProfile(standard.code) && (
+          <p className="pc-hint">
+            {locale === 'ar'
+              ? 'نمط التوثيق متطلب للمعيار. تنطبق نتيجة الفحص على القواعد المقاسة فقط. لا تثبت مطابقة كل مرجع أو حاشية.'
+              : 'The citation style is a requirement. Results cover measured rules only and do not verify every reference or footnote.'}
+          </p>
+        )}
         {step === 3 && (
           <section aria-labelledby="wizard-review-heading">
             <h3 id="wizard-review-heading" className="pc-visually-hidden">
