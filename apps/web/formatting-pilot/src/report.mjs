@@ -39,9 +39,9 @@ export const guide = 'https://research.iugaza.edu.ps/قوالب-وطرق-الت�
 // and supplementary layout observations always have separate headings.
 export async function renderReport(r, name, date, figures = [], account = null) {
   const pages = account ? await renderPages(account, account.name, account.date, []) : [];
-  return imagePDF([...pages, ...(await renderPages(r, name, date, figures))]);
+  return imagePDF([...pages, ...(await renderPages(r, name, date, figures, pages.length))]);
 }
-async function renderPages(r, name, date, figures) {
+async function renderPages(r, name, date, figures, offset = 0) {
   const canvas = globalThis.document.createElement('canvas');
   canvas.width = 1684;
   canvas.height = 2382;
@@ -121,7 +121,7 @@ async function renderPages(r, name, date, figures) {
   }
   async function finish() {
     rect(54, 1122, 734, 1, line);
-    if (images.length >= 150) throw new Error('REPORT_LIMIT');
+    if (offset + images.length >= 150) throw new Error('REPORT_LIMIT');
     write(
       r.footer ?? 'قوالب الجامعة الإسلامية بغزة  •  research.iugaza.edu.ps',
       788,
@@ -132,7 +132,17 @@ async function renderPages(r, name, date, figures) {
       'right',
       505,
     );
-    write(date + '    |    ' + (images.length + 1), 54, 1153, 14, false, gray, 'left', 210, 'ltr');
+    write(
+      date + '    |    ' + (offset + images.length + 1),
+      54,
+      1153,
+      14,
+      false,
+      gray,
+      'left',
+      210,
+      'ltr',
+    );
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.94));
     if (!blob) throw new Error('EXPORT');
     images.push({
@@ -291,7 +301,8 @@ async function renderPages(r, name, date, figures) {
   if (r.account) {
     await room(85);
     write('معرّف الفحص  •  ' + r.id, 788, y + 22, 14);
-    write(r.hash, 54, y + 48, 13, false, gray, 'left', 730, 'ltr');
+    write('بصمة التقرير الأصلي', 788, y + 48, 14, false, gray, 'right', 155);
+    write(r.hash, 54, y + 48, 13, false, gray, 'left', 560, 'ltr');
     y += 65;
   }
   await room(70);

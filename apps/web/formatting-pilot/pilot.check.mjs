@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decide, summarize, viewportBounds } from './src/analyze.mjs';
-import { ranges, metrics } from './src/report.mjs';
+import { ranges, metrics, renderReport } from './src/report.mjs';
 import { example } from './src/pdf.mjs';
 
 function page(page, values = {}) {
@@ -362,4 +362,53 @@ test('a deleted English declaration link cannot make the remaining 176 links loo
   pages[1].letter = null;
   assert.equal(decide(pages, false).verdict, 'review');
   assert.equal(decide(pages, false).stats.unverified, 1);
+});
+
+test('combined report continues the footer count across platform and layout sections', async () => {
+  const footers = [];
+  const ctx = {
+    scale() {},
+    fillRect() {},
+    fillText(text) {
+      if (/^2026-01-01\s+\|/.test(text)) footers.push(Number(text.split('|')[1]));
+    },
+    measureText(text) {
+      return { width: text.length * 8 };
+    },
+  };
+  const previous = globalThis.document;
+  globalThis.document = {
+    createElement: () => ({
+      getContext: () => ctx,
+      toBlob: (receive) => receive(new globalThis.Blob(['image'])),
+    }),
+  };
+  try {
+    const r = decide(sample(), true);
+    const account = {
+      account: true,
+      verdict: 'review',
+      headline: 'Test',
+      name: 'Sample',
+      date: '2026-01-01',
+      summary: 'Summary',
+      standard: 'Draft',
+      subtitle: 'Word',
+      id: 'sample',
+      hash: 'a'.repeat(64),
+      findings: [],
+      review: [],
+      stats: { corrections: [] },
+      metrics: [],
+    };
+    await renderReport(r, 'Layout', account.date, [], account);
+    assert.ok(footers.length >= 2);
+    assert.deepEqual(
+      footers,
+      footers.map((_, i) => i + 1),
+    );
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
 });
