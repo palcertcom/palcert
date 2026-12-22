@@ -320,3 +320,58 @@ tr:nth-child(odd),
   font-size: 15px;
   margin-top: 14px;
 }
+label.privacy {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  text-align: start;
+  cursor: pointer;
+}
+#engineConsent {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--teal);
+  margin: 2px 0 0;
+  padding: 0;
+}
+.linkCheck {
+  background: #f3f9f8;
+  border: 1px solid #c5dedb;
+  border-radius: 12px;
+  margin: 12px 0;
+  padding: 16px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.linkCheck button {
+  margin-top: 12px;
+}
+.linkCheck .pane {
+  overflow: auto;
+  margin-top: 8px;
+  direction: ltr;
+  border: 1px solid #cfdcde;
+  background: white;
+}
+.linkCheck canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.linkCheck .zoomed canvas {
+  max-width: none;
+}
+.linkCheck button.light {
+  padding: 4px 10px;
+  min-height: 35px;
+  font-size: 14px;
+}
+@media (max-width: 580px) {
+  .linkCheck {
+    padding: 12px;
+  }
+  .linkCheck button {
+    width: 100%;
+  }
+}

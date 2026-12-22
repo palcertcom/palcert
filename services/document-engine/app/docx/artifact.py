@@ -69,7 +69,8 @@ ANALYZER_NAME = "palcert-docx"
 #: Old global PARTIAL coverage and unresolved overrides must not be reused.
 #: Version 7 adds bounded bilingual abstract measurements and their coverage.
 #: Version 8 separates index families and adds bounded reference pagination.
-ANALYZER_VERSION = "8"
+#: Version 9 applies exact line spacing to the first and final lines.
+ANALYZER_VERSION = "9"
 
 #: The *envelope's* version, which is not the structural model's.
 #:

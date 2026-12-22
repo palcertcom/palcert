@@ -5,14 +5,15 @@ import { mkdir, copyFile } from 'node:fs/promises';
 const local = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const pkg = dirname(require.resolve('pdfjs-dist/package.json'));
-if (require('pdfjs-dist/package.json').version !== '5.6.205')
-  throw new Error('Install pdfjs-dist@5.6.205 in the pilot directory');
+if (require('pdfjs-dist/package.json').version !== '6.2.108')
+  throw new Error('Install pdfjs-dist@6.2.108 in the pilot directory');
 const target = resolve(process.argv[2] || resolve(local, '../public/formatting-pilot'));
 await mkdir(target, { recursive: true });
 for (const file of [
   'index.html',
   'style.css',
   'app.mjs',
+  'engine.mjs',
   'analyze.mjs',
   'report.mjs',
   'pdf.mjs',

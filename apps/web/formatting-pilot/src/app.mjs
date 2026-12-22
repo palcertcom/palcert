@@ -1,8 +1,19 @@
+import { inspect, consistent } from './engine.mjs';
 import { getDocument, GlobalWorkerOptions } from './pdf.min.mjs';
 import { propose, millimetres, verified, occurrences } from './placement.mjs';
 import { readPages, decide, digest } from './analyze.mjs';
 import { example } from './pdf.mjs';
-import { verdicts, metrics, ranges, status, corrections, guide, renderReport } from './report.mjs';
+import {
+  indexLabel,
+  reasonText,
+  verdicts,
+  metrics,
+  ranges,
+  status,
+  corrections,
+  guide,
+  renderReport,
+} from './report.mjs';
 GlobalWorkerOptions.workerSrc = new globalThis.URL('./pdf.worker.min.mjs', import.meta.url).href;
 const doc = globalThis.document;
 const el = (id) => doc.getElementById(id);
@@ -30,6 +41,7 @@ function error(message = '') {
   text('error', message);
 }
 function choose(f) {
+  if (el('engineConsent')) el('engineConsent').checked = false;
   current = null;
   error();
   el('file').value = '';
@@ -68,9 +80,9 @@ function show(r, name, date) {
   el('verdict').className = r.verdict;
   text('headline', verdicts[r.verdict]);
   text('status', status(r));
-  const table = (rows, review) => {
+  const table = (rows, review, heading) => {
     if (!rows.length) return;
-    node('h2', review ? 'ملاحظات للمراجعة البشرية' : 'الأخطاء وطريقة تصحيحها', box);
+    node('h2', heading ?? (review ? 'ملاحظات للمراجعة البشرية' : 'الأخطاء وطريقة تصحيحها'), box);
     const t = node('table', '', box);
     const header = t.createTHead().insertRow();
     for (const s of [
@@ -87,7 +99,14 @@ function show(r, name, date) {
       node('td', row.fix, tr);
     }
   };
-  table(r.findings, false);
+  if (r.engine) {
+    node('h2', 'نتيجة المحرك المعزول', box);
+    node('p', r.engine.summary, box);
+    node('p', r.engine.policy, box);
+    table(r.engine.rows, false, 'مخالفات المحرك • قد تتكرر في فحص المتصفح');
+  }
+  showLinks(r, box);
+  table(r.findings, false, r.engine ? 'مخالفات المتصفح' : undefined);
   node('h2', 'الملخص الإحصائي', box);
   const m = node('div', '', box);
   m.className = 'metrics';
@@ -137,16 +156,7 @@ async function detect(pdf) {
 async function scan(data, lang, ctl, moves = []) {
   let task;
   try {
-    task = getDocument({
-      data,
-      verbosity: 0,
-      isEvalSupported: false,
-      useWasm: false,
-      disableFontFace: true,
-      useSystemFonts: true,
-      stopAtErrors: true,
-      enableXfa: false,
-    });
+    task = openDocument(data);
     const pdf = await task.promise;
     if (pdf.numPages > 400) throw new Error('LIMIT');
 
@@ -186,6 +196,13 @@ async function run(file, demo = false) {
     if (ctl.signal.aborted) throw new Error('CANCEL');
     const hash = globalThis.crypto?.subtle ? await digest(data) : null;
     const checked = await scan(data, demo ? 'en' : el('language').value, ctl);
+    if (el('engineConsent')?.checked) {
+      el('engineConsent').checked = false;
+      text('step', 'مطابقة الملف مع محرك PalCert المعزول…');
+      checked.r = await inspect(checked.r, file, hash, ctl.signal).catch(() => {
+        throw new Error('ENGINE');
+      });
+    }
     const name = (demo ? 'مثال اصطناعي' : el('student').value.trim() || file.name).replace(
       /[\u202a-\u202e\u2066-\u2069]/g,
       '',
@@ -200,13 +217,15 @@ async function run(file, demo = false) {
     screen('entry');
     if (!ctl.signal.aborted)
       error(
-        e.name === 'PasswordException'
-          ? 'الملف محمي. اختر نسخة مصرحاً بها غير محمية.'
-          : e.message === 'LIMIT'
-            ? 'تجاوز الملف حدود الفحص التجريبي. لم تصدر نتيجة.'
-            : e.message === 'GEOMETRY'
-              ? 'يحتاج الملف إلى مراجعة بشرية بسبب دوران صفحات أو مقاس غير مدعوم.'
-              : 'تعذّرت قراءة الملف. تأكد من سلامته ثم أعد المحاولة. لم تصدر نتيجة.',
+        e.message === 'ENGINE'
+          ? 'تعذّر التحقق من نتيجة المحرك المعزول. لم يصدر تقرير.'
+          : e.name === 'PasswordException'
+            ? 'الملف محمي. اختر نسخة مصرحاً بها غير محمية.'
+            : e.message === 'LIMIT'
+              ? 'تجاوز الملف حدود الفحص التجريبي. لم تصدر نتيجة.'
+              : e.message === 'GEOMETRY'
+                ? 'يحتاج الملف إلى مراجعة بشرية بسبب دوران صفحات أو مقاس غير مدعوم.'
+                : 'تعذّرت قراءة الملف. تأكد من سلامته ثم أعد المحاولة. لم تصدر نتيجة.',
       );
   } finally {
     active = null;
@@ -220,6 +239,7 @@ el('reset').onclick = () => {
   original = null;
   corrected = null;
   plan = [];
+  stopPreview();
   el('moveList').replaceChildren();
   el('delta').replaceChildren();
   error();
@@ -261,7 +281,7 @@ function save(blob, filename) {
 function presentFix(r) {
   const isCopy = r === corrected?.r;
   const showPlan = !corrected && r.verdict !== 'pass';
-  el('smart').hidden = !showPlan;
+  el('smart').hidden = !showPlan || (!plan.length && !r.findings.length);
   el('comparison').hidden = !corrected;
   text('download', isCopy ? 'تنزيل تقرير إعادة الفحص PDF' : 'تنزيل التقرير PDF');
   if (showPlan) {
@@ -353,6 +373,10 @@ el('apply').onclick = async () => {
     text('step', 'إعادة فحص النسخة المصححة ومقارنة صفحاتها بالأصل…');
     const result = await scan(bytes, original.r.lang, ctl, plan);
     if (!verified(original, result, plan)) throw new Error('VERIFY');
+    if (original.r.engine) {
+      result.r = await inspect(result.r, blob, await digest(await blob.arrayBuffer()), ctl.signal);
+      if (!consistent(original.r.engine, result.r.engine)) throw new Error('VERIFY');
+    }
     corrected = { r: result.r, blob, name: original.name + ' • نسخة مصححة', date: original.date };
     show(corrected.r, corrected.name, corrected.date);
   } catch (e) {
@@ -379,3 +403,144 @@ el('original').onclick = () => {
   error();
   show(target.r, target.name, target.date);
 };
+
+function openDocument(data) {
+  return getDocument({
+    data,
+    verbosity: 0,
+    isEvalSupported: false,
+    useWasm: false,
+    disableFontFace: true,
+    useSystemFonts: true,
+    stopAtErrors: true,
+    enableXfa: false,
+  });
+}
+let preview = null;
+function stopPreview() {
+  const previous = preview;
+  preview = null;
+  if (previous) {
+    previous.task?.destroy().catch(() => {});
+    previous.box.replaceChildren();
+    previous.btn.textContent = previous.label;
+    previous.btn.setAttribute('aria-expanded', 'false');
+  }
+}
+function showLinks(r, box) {
+  stopPreview();
+  const details = r.stats.indexDetails;
+  if (!details?.length) return;
+  const file = r === corrected?.r ? corrected.blob : original.file;
+  const title = node('h2', 'تحديد موضع الرابط في الفهرس', box);
+  title.id = 'locate';
+  node(
+    'p',
+    'رقم صفحة PDF يُحسب من الغلاف. قارِن الرقم المكتوب في الفهرس بتذييل الوجهة، فقد يختلف عن رقم الصفحة في الملف.',
+    box,
+  );
+  for (const d of details) {
+    const card = node('section', '', box);
+    card.className = 'linkCheck';
+    node(
+      'strong',
+      'صفحة الفهرس ' + d.source + ' في ملف PDF • الرابط ' + d.linkNo + ' من الأعلى',
+      card,
+    );
+    node('p', indexLabel(d), card);
+    node('p', reasonText(d), card);
+    const label = d.target ? 'عرض السطر والوجهة' : 'عرض موضع الرابط';
+    const btn = node('button', label, card);
+    btn.setAttribute('aria-expanded', 'false');
+    const view = node('div', '', card);
+    btn.onclick = async () => {
+      const same = preview?.btn === btn;
+      stopPreview();
+      if (same) return;
+      const state = { box: view, btn, label };
+      preview = state;
+      btn.textContent = 'إغلاق المعاينة';
+      btn.setAttribute('aria-expanded', 'true');
+      view.textContent = 'جارٍ فتح الصفحات محليًا…';
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (preview !== state) return;
+        const task = (state.task = openDocument(bytes));
+        const pdf = await task.promise;
+        if (preview !== state) return;
+        view.replaceChildren();
+        for (const isSource of d.target ? [true, false] : [true]) {
+          const num = isSource ? d.source : d.target;
+          const page = await pdf.getPage(num);
+          if (preview !== state) return;
+          const v = page.getViewport({ scale: 1 });
+          const scale = Math.min(2.5, Math.sqrt(3600000 / (v.width * v.height)));
+          const viewport = page.getViewport({ scale });
+          const canvas = doc.createElement('canvas');
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          const ctx = canvas.getContext('2d', { alpha: false });
+          await page.render({ canvas, canvasContext: ctx, viewport, annotationMode: 0 }).promise;
+          if (preview !== state) return;
+          const marked =
+            isSource &&
+            Number.isFinite(d.top) &&
+            Number.isFinite(d.bottom) &&
+            d.bottom > 0 &&
+            d.top < v.height;
+          let out = canvas;
+          if (marked) {
+            const top = Math.max(0, Math.floor(d.top * scale));
+            const bottom = Math.min(canvas.height, Math.ceil(d.bottom * scale));
+            const from = Math.max(0, top - Math.ceil(34 * scale));
+            const until = Math.min(canvas.height, bottom + Math.ceil(34 * scale));
+            out = doc.createElement('canvas');
+            out.width = canvas.width;
+            out.height = until - from;
+            const layer = out.getContext('2d');
+            layer.drawImage(canvas, 0, -from);
+            layer.fillStyle = 'rgba(255,192,0,.23)';
+            layer.fillRect(0, top - from, out.width, Math.max(2, bottom - top));
+            layer.strokeStyle = '#b66604';
+            layer.lineWidth = 2;
+            layer.strokeRect(1, top - from, out.width - 2, Math.max(2, bottom - top));
+            canvas.width = canvas.height = 1;
+          }
+          const caption = isSource
+            ? marked
+              ? 'موضع الرابط المظلّل في الصفحة '
+              : 'صفحة الفهرس '
+            : 'الصفحة التي يفتحها الرابط في ملف PDF • ';
+          node('p', caption + num, view);
+          const pane = node('div', '', view);
+          pane.className = 'pane';
+          out.setAttribute('aria-label', caption + num);
+          pane.append(out);
+          const zoom = node('button', 'تكبير المعاينة', view);
+          zoom.className = 'light';
+          zoom.onclick = () => {
+            zoom.textContent = pane.classList.toggle('zoomed')
+              ? 'تصغير المعاينة'
+              : 'تكبير المعاينة';
+          };
+          page.cleanup();
+        }
+        node(
+          'p',
+          'إذا كان العنوان والرقم صحيحين فلا تغيّر الفهرس لمجرد ظهور الملاحظة. إذا كان الرابط خاطئًا أو الرقم قديمًا، حدّث الفهرس في Word وأعد تصدير PDF.',
+          view,
+        );
+      } catch {
+        if (state === preview)
+          view.textContent =
+            'تعذّرت المعاينة هنا. افتح صفحة الفهرس في قارئ PDF واتبع الرابط الموضّح أعلاه.';
+      } finally {
+        if (preview === state && state.task) {
+          const task = state.task;
+          state.task = null;
+          await task.destroy().catch(() => {});
+        }
+      }
+    };
+  }
+}

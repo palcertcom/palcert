@@ -1,6 +1,6 @@
 # Private thesis formatting pilot
 
-This Arabic UI checks Arabic and English PDF layout locally. It never submits a thesis to the API, creates a check record, charges a user, or issues a certificate. The browser analyzer uses PDF.js and its own measurement code. It is separate from the isolated Python profiles in services/document-engine. No server-side report integration or migration is enabled.
+The static build checks Arabic and English PDF layout locally. It never submits a thesis to the API, creates a check record, charges a user, or issues a certificate. The browser analyzer uses PDF.js and its own measurement code. It is separate from the isolated Python profiles in services/document-engine. The [loopback acceptance server](../../../docs/phase3-local-stage.md) separately adds an opt-in engine comparison to the screen and downloaded reports. Its checkbox and same-origin permission are absent from the static build. Neither path writes to the platform database.
 
 ## Build for a restricted staging origin
 
@@ -8,7 +8,7 @@ From this directory with Node 22.13+ and npm, install the renderer outside the m
 
 ```sh
 deps="$(mktemp -d)"
-npm install --prefix "$deps" --ignore-scripts --omit=optional --no-save pdfjs-dist@5.6.205 pdf-lib@1.17.1
+npm install --prefix "$deps" --ignore-scripts --omit=optional --no-save pdfjs-dist@6.2.108 pdf-lib@1.17.1
 node --test pilot.check.mjs
 NODE_PATH="$deps/node_modules" node build.mjs
 ```
@@ -39,3 +39,14 @@ The local k-nearest-neighbour regressor in src/placement.mjs uses 4,100 labelled
 - A separate worker wraps existing PDF page content in translation operators. It cannot reflow paragraphs, resize tables or fonts, rewrite labels, change page counts or move the footer separately. Pages containing annotations are excluded. Signed documents, forms and unsupported interactive PDFs are refused. Check destinations visually if a bookmark points to a precise coordinate.
 - The browser verifies the input digest, loads the new bytes independently with the same language and scanner, and runs the same decision function on the actual output. An additional inverse render is solely for image equality checks. The program checks per-page text, links, rendered pixel digests, positions, remaining issues and evidence coverage. A changed or inconclusive result prevents release. Partial improvement can still be a failed report. Approval is never inferred from correction.
 - This private PDF feature is independent of the server-side DOCX SmartFix service. Use an editable source when correction would require changes within a page.
+
+## Checking index coverage
+
+Unresolved entries and conflicts show the link position, the printed label and
+the physical PDF destination where available. On request the browser renders
+a highlighted source strip and the destination locally. These images are
+excluded from downloads. The PDF report includes up to 40 structural details.
+The English pilot also checks whether a detected preliminary Declaration
+heading before the first index has a readable incoming index entry. If this
+cannot be confirmed, the result requires review even with a perfect match
+ratio. This does not infer the missing number or certify all required headings.

@@ -67,17 +67,17 @@ def test_the_docx_analyzer_emits_a_v2_envelope_carrying_citation_evidence() -> N
 def test_the_docx_analyzer_version_moved_with_it() -> None:
     """Changed evidence and coverage require a fresh analysis identity.
 
-    Version 8 adds structural and reference-layout facts to v7.
+    Version 9 applies exact line heights to single-line paragraphs.
     The envelope and structural schemas themselves are unchanged.
     """
     artifact = _docx_artifact()
-    assert artifact["analyzer"]["version"] == "8"
-    assert DOCX_ANALYZER_VERSION == "8"
+    assert artifact["analyzer"]["version"] == "9"
+    assert DOCX_ANALYZER_VERSION == "9"
     assert analyzer_identity()["analysisSchemaVersion"] == ENVELOPE_SCHEMA_VERSION
 
 
 def test_api_analysis_cache_identity_matches_the_docx_engine() -> None:
-    """A new extractor must not reuse a v7 analysis without reference layout."""
+    """A new extractor must not reuse a v8 analysis with stale line heights."""
     root = Path(__file__).resolve().parents[4]
     service = root / "apps/api/src/modules/analysis/services/document-analysis.service.ts"
     match = re.search(r"export const DOCX_ANALYZER_VERSION = '([^']+)';", service.read_text())

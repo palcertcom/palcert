@@ -228,7 +228,7 @@ describe('Document analysis - lifecycle (e2e)', () => {
     expect(untouched.artifactSha256).toBe('b'.repeat(64));
   });
 
-  it.each(['2', '3', '4', '5'])(
+  it.each(['2', '3', '4', '5', '6', '7', '8'])(
     'never reuses a DOCX analysis from analyzer version %s',
     async (staleVersion) => {
       // Older citation evidence and coverage cannot be reused. Version 6 also
@@ -266,12 +266,12 @@ describe('Document analysis - lifecycle (e2e)', () => {
     const ensured = await analyses().ensureDocumentAnalysis(user.userId, versionId);
     await waitForAnalysis(ensured.analysis.id);
 
-    // The database, not the service, is what makes immutability true: even the
-    // schema owner cannot rewrite an analysis's identity or its artifact.
+    // Exercise a genuine change on every release, including analyzer version 9.
+    // Assigning a fixed version can become a no-op as the engine advances.
     await expect(
-      context.adminDb.$executeRawUnsafe(
-        `UPDATE document_analyses SET analyzer_version = '9' WHERE id = '${ensured.analysis.id}'`,
-      ),
+      context.adminDb.$executeRaw`UPDATE document_analyses
+        SET analyzer_version = analyzer_version || '.1'
+        WHERE id = ${ensured.analysis.id}::uuid`,
     ).rejects.toThrow(/identity is immutable/);
 
     await expect(

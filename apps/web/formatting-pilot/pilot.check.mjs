@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, summarize } from './src/analyze.mjs';
+import { decide, summarize, viewportBounds } from './src/analyze.mjs';
 import { ranges, metrics } from './src/report.mjs';
 import { example } from './src/pdf.mjs';
 
@@ -227,4 +227,139 @@ test('an unprinted third sheet can be counted in the preliminary sequence', () =
     pages[4].letter = 'ي';
     assert.ok(decide(pages, true).findings.some((row) => row.code === 'letters'));
   }
+});
+
+import { incorporate, consistent } from './src/engine.mjs';
+
+function engineResult(extra = {}) {
+  return {
+    sha256: 'a'.repeat(64),
+    profile: 'IUG_AR_PDF_LAYOUT_V1',
+    status: 'REVIEW_REQUIRED',
+    pages: 4,
+    issues: {},
+    checked: 1,
+    matched: 1,
+    reviews: 0,
+    inferred: 0,
+    countDividers: true,
+    numbering: 'MATCH',
+    conflicts: [],
+    dividers: [],
+    ...extra,
+  };
+}
+
+test('an aggregate review cannot certify or override a missing third sheet', () => {
+  const local = decide(sample(), true);
+  const result = engineResult();
+  assert.equal(incorporate(local, result, result.sha256).verdict, 'review');
+  const finding = engineResult({ issues: { THIRD_PAGE_NOT_BLANK: [3] } });
+  assert.equal(incorporate(local, finding, result.sha256).verdict, 'fail');
+  assert.equal(local.verdict, 'pass');
+});
+
+test('the stage refuses conflicting file, language, page and finding evidence', () => {
+  const local = decide(sample(), true);
+  for (const change of [
+    { pages: 6 },
+    { sha256: 'b'.repeat(64) },
+    { profile: 'IUG_EN_PDF_LAYOUT_V1' },
+    { matched: 2 },
+    { issues: { UNKNOWN: [2] } },
+    { issues: { INDEX_PAGE: [5] } },
+  ]) {
+    assert.throws(() => incorporate(local, engineResult(change), 'a'.repeat(64)), /ENGINE/);
+  }
+});
+
+test('the recheck refuses new engine findings and policy or coverage changes', () => {
+  const local = decide(sample(), true);
+  const evaluate = (data) => incorporate(local, engineResult(data), 'a'.repeat(64)).engine;
+  const prior = evaluate({ issues: { VISIBLE_INSET: [4] } });
+  assert.ok(consistent(prior, evaluate({})));
+  for (const change of [
+    { issues: { VISIBLE_INSET: [2] } },
+    { countDividers: false },
+    { checked: 2 },
+    { dividers: [4] },
+    { conflicts: [2] },
+    { reviews: 1 },
+    { numbering: 'MISMATCH' },
+  ]) {
+    assert.ok(!consistent(prior, evaluate(change)));
+  }
+  assert.ok(!consistent(prior, null));
+});
+
+test('PDF index links use both viewport corners with crop offsets and inverted y', () => {
+  const viewport = { convertToViewportPoint: (x, y) => [x - 20, 820 - y] };
+  const bounds = { top: 100, bottom: 130, left: 21, right: 65 };
+  assert.deepEqual(viewportBounds(viewport, [41, 690, 85, 720]), bounds);
+  assert.deepEqual(viewportBounds(viewport, [85, 720, 41, 690]), bounds);
+});
+test('keep an unmatched entry trace without guessing its number or changing the verdict', () => {
+  const pages = sample({ letter: null, separator: true });
+  pages[1].rows = [{ printed: '1', target: 4, linkNo: 7, top: 191, bottom: 203 }];
+  const r = decide(pages, true);
+  assert.equal(r.stats.indexDetails[0].reason, 'footer');
+  assert.equal(r.stats.indexDetails[0].linkNo, 7);
+  assert.equal(r.stats.indexDetails[0].target, 4);
+  assert.equal(r.stats.matched, 0);
+  assert.equal(r.verdict, 'review');
+  pages[1].rows[0].target = null;
+  assert.equal(decide(pages, true).stats.indexDetails[0].reason, 'link');
+});
+test('unknown line, wrapped row and readable row keep distinct link positions', () => {
+  const items = [
+    { s: 'Table of Contents', x: 100, y: 110, w: 150, size: 16 },
+    { s: '2', x: 487, y: 200, w: 7, size: 12 },
+  ];
+  const links = [
+    { top: 116, bottom: 137, target: 4 },
+    { top: 155, bottom: 170, target: 5 },
+    { top: 187, bottom: 205, target: 5 },
+  ];
+  const p = summarize(items, links, { width: 595, height: 842 }, 2, false, () => ({
+    ink: null,
+    center: null,
+  }));
+  assert.equal(p.unread, 1);
+  assert.equal(p.unreadRows[0].linkNo, 1);
+  assert.equal(p.rows[0].linkNo, 3);
+  assert.equal(p.rows[0].printed, '2');
+});
+test('a deleted English declaration link cannot make the remaining 176 links look complete', () => {
+  const en = (n, values = {}) =>
+    page(n, { arabic: 0, latin: 800, margins: [36, 31, 31, 31], ...values });
+  const heading = (s) =>
+    summarize(
+      [{ s, x: 210, w: 90, y: 152, size: 14 }],
+      [],
+      { width: 595, height: 842 },
+      2,
+      false,
+      () => ({ ink: null, center: null }),
+    ).declaration;
+  assert.equal(heading('Declaration'), true);
+  assert.equal(heading('إقرار'), true);
+  assert.equal(heading('Declaration of results in the text'), false);
+  const pages = [
+    en(1),
+    en(2, { letter: 'I', declaration: heading('Declaration') }),
+    en(3, { blank: true, hasContent: false, thin: true, margins: null }),
+    en(4, { arabic: 560 }),
+    en(5, { index: true, rows: Array.from({ length: 176 }, () => ({ printed: '1', target: 6 })) }),
+    en(6, { letter: '1', intro: true }),
+  ];
+  const result = decide(pages, false);
+  assert.equal(result.stats.matched, 176);
+  assert.equal(result.stats.links, 176);
+  assert.equal(result.verdict, 'review');
+  assert.deepEqual(result.review.find((r) => r.code === 'declarationIndex').pages, [2]);
+  pages[4].rows.unshift({ printed: 'I', target: 2 });
+  assert.equal(decide(pages, false).verdict, 'pass');
+  pages[1].letter = null;
+  assert.equal(decide(pages, false).verdict, 'review');
+  assert.equal(decide(pages, false).stats.unverified, 1);
 });

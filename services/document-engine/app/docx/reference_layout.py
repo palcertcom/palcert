@@ -296,6 +296,14 @@ def _rows(
                 "newpage": bool(part or leading_break or flag("pageBreakBefore")),
             }
         )
+        # Typst leading applies only *between* wrapped lines. An exact Word
+        # line box also applies to a lone line and to the last line. Keep the
+        # baseline tied to the face size and allocate the remainder below it.
+        # The scoped font trial replaces both edges using measured ascenders.
+        if mode and mode.value == LineSpacingMode.EXACT and line and not blank and not box:
+            height = float(line.value)
+            ascent = min(size, height)
+            rows[-1].update(up=ascent, down=height - ascent)
     return rows
 
 

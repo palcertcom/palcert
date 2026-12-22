@@ -262,3 +262,17 @@ def test_index_link_evidence_does_not_store_or_trust_page_numbers():
     assert values(fs, "indexLinkFieldCount") == ["1"]
     assert values(fs, "cachedIndexParagraphCount") == ["1"]
     assert not values(fs, "pageNumber")
+
+
+@pytest.mark.parametrize(("sample", "props"), [("Sample", ""), ("عينة", RTL)])
+@pytest.mark.parametrize("height", [16, 20, 24])
+def test_exact_spacing_applies_to_each_line_even_between_paragraphs(sample, props, height):
+    spacing = f'<w:spacing w:line="{height * 20}" w:lineRule="exact"/>'
+    result = facts(p(sample, props + spacing) * 50)
+    tops = {
+        item["location"]["nodeId"]: float(item["value"]["number"])
+        for item in result["facts"]
+        if item["scope"].get("property") == "referenceTop"
+    }
+    assert tops["main/body/p:2"] - tops["main/body/p:1"] == pytest.approx(height, abs=0.01)
+    assert values(result, "referencePageCount") == ["2"]

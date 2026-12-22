@@ -98,9 +98,10 @@ function englishRows(items) {
 }
 function extractRows(items, links, ar) {
   const rows = [];
-  let pending = null,
-    unread = 0;
-  for (const link of links) {
+  const unreadRows = [];
+  let pending = null;
+  for (const [position, link] of links.entries()) {
+    const loc = { linkNo: position + 1, top: link.top, bottom: link.bottom, target: link.target };
     const local = items
       .filter((it) => it.y >= link.top - 0.15 && it.y <= link.bottom + 0.15)
       .sort((a, b) => a.x - b.x);
@@ -122,28 +123,29 @@ function extractRows(items, links, ar) {
     }
     const clear = label.test(val) && (ar ? edge.x < 125 : edge.x + edge.w > 440);
     if (!clear) {
-      if (pending) unread++;
-      pending = link;
+      if (pending) unreadRows.push(pending);
+      pending = { ...loc, anchor: link.anchor };
       continue;
     }
     if (
       pending &&
       (!link.target || pending.target !== link.target || pending.anchor !== link.anchor)
     )
-      unread++;
+      unreadRows.push(pending);
     const prefix = local
       .map((p) => p.s)
       .join('')
       .slice(0, 48);
     const m = prefix.match(/^(Figure|Table)\s*\(?([0-9]{1,4}\.[0-9]{1,4})/i);
     rows.push({
+      ...loc,
       printed: val,
-      target: link.target,
       id: m ? m[1].toLowerCase() + ' ' + m[2] : null,
     });
     pending = null;
   }
-  return { rows, unread: unread + Number(!!pending) };
+  if (pending) unreadRows.push(pending);
+  return { rows, unread: unreadRows.length, unreadRows };
 }
 
 export function summarize(items, links, view, page, ar, measure) {
@@ -171,7 +173,9 @@ export function summarize(items, links, view, page, ar, measure) {
     (body.some((t) => /\.{3}|…/.test(t.s)) ||
       /list of|table of contents|فهرس/i.test(first) ||
       (links.length >= 3 && body.some((t) => /^(?:Figure|Table)\s*\(/i.test(t.s))));
-  const { rows, unread } = index ? extractRows(body, links, ar) : { rows: [], unread: 0 };
+  const { rows, unread, unreadRows } = index
+    ? extractRows(body, links, ar)
+    : { rows: [], unread: 0 };
   const heading = body
     .filter((t) => t.size >= 17)
     .map((t) => t.s)
@@ -216,7 +220,17 @@ export function summarize(items, links, view, page, ar, measure) {
     margins,
     rows,
     unread,
+    unreadRows,
     index,
+    // Keep only the heading signal. Never copy thesis text into the report.
+    declaration:
+      !ar &&
+      !index &&
+      page > 1 &&
+      body.some(
+        (t) =>
+          t.size >= 12 && /^(?:declaration|إقرار|اقرار)$/i.test(t.s.replace(/[:：]+$/, '').trim()),
+      ),
     separator,
     intro,
     appendix,
@@ -238,6 +252,19 @@ export async function digest(bytes) {
   const hash = await globalThis.crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(hash), (v) => v.toString(16).padStart(2, '0')).join('');
 }
+// PDF.js 6 exposes point conversion. Convert both corners so CropBox offsets
+// and the inverted vertical axis use the same transform as the rendered page.
+export function viewportBounds(viewport, [x0, y0, x1, y1]) {
+  const [x, y] = viewport.convertToViewportPoint(x0, y0);
+  const [r, b] = viewport.convertToViewportPoint(x1, y1);
+  return {
+    top: Math.min(y, b),
+    bottom: Math.max(y, b),
+    left: Math.min(x, r),
+    right: Math.max(x, r),
+  };
+}
+
 export async function readPages(pdf, ar, canvas, progress, signal, capture = false, moves = []) {
   const pages = [];
   let count = 0,
@@ -285,12 +312,8 @@ export async function readPages(pdf, ar, canvas, progress, signal, capture = fal
         } catch {
           target = null;
         }
-        const [x, y, r, b] = v.convertToViewportRectangle(a.rect);
         links.push({
-          top: Math.min(y, b),
-          bottom: Math.max(y, b),
-          left: Math.min(x, r),
-          right: Math.max(x, r),
+          ...viewportBounds(v, a.rect),
           target,
           anchor,
         });
@@ -410,6 +433,7 @@ export function decide(pages, ar) {
     captions: 0,
     offSize: 0,
     corrections: [],
+    indexDetails: [],
   };
   // This physical page rule must run before early returns for unreadable text.
   const third = pages[2];
@@ -464,6 +488,18 @@ export function decide(pages, ar) {
     'طابق حجم العنوان بنموذج الغلاف المعتمد، ثم راجع النسخة المصدّرة.',
   );
   const index = pages.filter((p) => p.index);
+  // A perfect ratio among surviving links cannot establish completeness.
+  // Do not infer a Roman number or assert omission when extraction is partial.
+  if (!ar && index.length) {
+    const destinations = new Set(index.flatMap((p) => p.rows.map((row) => row.target)));
+    add(
+      'declarationIndex',
+      ids(pages, (p) => p.declaration && p.page < index[0].page && !destinations.has(p.page)),
+      'لم يتأكد إدراج صفحة الإقرار في الفهرس',
+      'تحقق من وجود مدخل Declaration ورابطه إلى صفحة الإقرار المحددة، ثم حدّث الفهرس وأعد تصدير الملف.',
+      true,
+    );
+  }
   const last = index.at(-1)?.page || 1;
   const start = pages.find(
     (p) =>
@@ -707,7 +743,21 @@ export function decide(pages, ar) {
   const mismatches = [],
     unknown = [],
     conflicts = [];
+  function detail(p, row, reason) {
+    const dst = pages[row.target - 1];
+    stats.indexDetails.push({
+      source: p.page,
+      linkNo: row.linkNo,
+      top: row.top,
+      bottom: row.bottom,
+      printed: row.printed || null,
+      target: dst?.page || null,
+      footer: dst?.letter || null,
+      reason,
+    });
+  }
   for (const p of index) {
+    for (const row of p.unreadRows || []) detail(p, row, 'entry');
     stats.unverified += p.unread;
     if (p.unread || !p.rows.length) unknown.push(p.page);
     for (const row of p.rows) {
@@ -715,6 +765,7 @@ export function decide(pages, ar) {
       const dst = pages[row.target - 1];
       if (!dst || (!reliable && /\d/.test(row.printed)) || !dst.letter) {
         stats.unverified++;
+        detail(p, row, !dst ? 'link' : !dst.letter ? 'footer' : 'numbering');
         unknown.push(p.page);
         continue;
       }
@@ -722,6 +773,7 @@ export function decide(pages, ar) {
         stats.matched++;
         continue;
       }
+      detail(p, row, 'conflict');
       if (row.id && occurrences.get(row.id) === 1 && dst.caps.some((c) => c.id === row.id)) {
         mismatches.push(p.page);
         stats.corrections.push({ id: row.id, printed: row.printed, correct: dst.letter });
@@ -747,7 +799,7 @@ export function decide(pages, ar) {
     'unread',
     unknown,
     'مداخل لم يثبت تطابقها',
-    'راجع الروابط التي تصل إلى فواصل بلا أرقام أو تذييلات غير مقروءة. لم تُحسب هذه الحالات أخطاء.',
+    'راجع تفاصيل الرابط ورقم الوجهة. تعذّر التحقق وحده لا يُعدّ خطأً في الرسالة.',
     true,
   );
   if (core.some((p) => !p.thin && !p.separator && p.arabic + p.latin < 15 && !p.caps.length))

@@ -791,3 +791,18 @@ Review actual image content, table rules, shading, equations and footers
 in the independent export. A reserved rectangle in a measurement trial
 cannot establish that an object was painted correctly. Keep content and
 object review open when those comparisons are incomplete.
+
+
+### Exact line spacing and isolated acceptance
+
+DOCX analyzer 9 applies the declared exact line height to every non-empty text
+line in supported paragraphs. Previously only the leading between wrapped
+lines reflected that setting. Separate single-line paragraphs could pack
+too tightly. The standard profile now divides the specified height into
+top and bottom edges. The scoped calibration pass still calculates the
+baseline from its own font metrics. The API selects version 9 for new
+checks. Existing evidence stays immutable.
+
+The [local test instructions](../phase3-local-stage.md) include the
+eight-document synthetic comparison. A matching page count in that probe
+does not establish Word fidelity or replace the independent validation set.

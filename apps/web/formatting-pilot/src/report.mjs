@@ -21,7 +21,9 @@ export const metrics = ({ stats: s, total }) =>
     [s.a4 + ' / ' + total, 'صفحات بمقاس A4'],
   ].map(([n, label]) => [n.endsWith('/ 0') ? 'غير متاح' : n, label]);
 export const status = (r) =>
-  'فئات الأخطاء المؤكدة ' +
+  (r.engine
+    ? 'فئات أخطاء المحرك ' + r.engine.rows.length + ' • فئات أخطاء المتصفح '
+    : 'فئات الأخطاء المؤكدة ') +
   r.findings.length +
   '  •  بنود المراجعة البشرية ' +
   r.review.length +
@@ -177,6 +179,13 @@ export async function renderReport(r, name, date) {
   write(verdicts[r.verdict], 760, y + 38, 27, true, accent);
   write(status(r), 760, y + 72, 17);
   y += 105;
+  if (r.engine) {
+    await room(85);
+    write(r.engine.summary, 788, y + 26, 16, true, green);
+    write(r.engine.policy, 788, y + 55, 16);
+    y += 78;
+    await table(r.engine.rows, 'مخالفات المحرك • قد تتكرر في فحص المتصفح', false);
+  }
   const inset = r.findings.filter((t) => t.code.startsWith('inset'));
   const condensed = r.findings.filter((t) => !t.code.startsWith('inset'));
   if (inset.length > 1) {
@@ -190,9 +199,13 @@ export async function renderReport(r, name, date) {
         ' على 35 مم والباقي على 30 مم. راجع كل جهة في جدول الشاشة قبل إعادة الفحص.',
     });
   }
-  await table(inset.length > 1 ? condensed : r.findings, 'الأخطاء وطريقة تصحيحها', false);
+  await table(
+    inset.length > 1 ? condensed : r.findings,
+    r.engine ? 'مخالفات المتصفح' : 'الأخطاء وطريقة تصحيحها',
+    false,
+  );
   await room(152);
-  heading('الملخص الإحصائي');
+  heading(r.engine ? 'إحصاءات المتصفح' : 'الملخص الإحصائي');
   rect(54, y, 734, 88, '#ecf5f4');
   metrics(r).forEach(([n, s], i) => {
     const x = 666 - i * 245;
@@ -201,6 +214,18 @@ export async function renderReport(r, name, date) {
   });
   y += 100;
   await table(r.review, 'ملاحظات للمراجعة البشرية', true);
+  const checks = r.stats.indexDetails || [];
+  if (checks.length) {
+    await table(
+      checks.slice(0, 40).map((d) => ({
+        pages: [d.source],
+        title: 'الرابط ' + d.linkNo + ' من أعلى الصفحة',
+        fix: indexLabel(d) + ' — ' + reasonText(d),
+      })),
+      'تفاصيل روابط الفهرس' + (checks.length > 40 ? ' (أول 40 رابطًا، والبقية على الشاشة)' : ''),
+      true,
+    );
+  }
   const details = corrections(r);
   if (details.length) {
     await room(95);
@@ -219,4 +244,22 @@ export async function renderReport(r, name, date) {
   await finish();
   canvas.width = 1;
   return imagePDF(images);
+}
+
+export const reasonText = (d) =>
+  ({
+    entry: 'تعذّرت قراءة الرقم في سطر الفهرس.',
+    link: 'تعذّر تحديد وجهة الرابط الداخلي.',
+    footer: 'لم يُقرأ رقم في تذييل الوجهة. قد يكون مخفيًا أو غير قابل للاستخراج.',
+    numbering: 'لم يثبت تسلسل الأرقام بما يكفي للمطابقة.',
+    conflict: 'الرقم المقروء في الفهرس يختلف عن تذييل الوجهة.',
+  })[d.reason];
+export function indexLabel(d) {
+  return (
+    'رقم الفهرس ' +
+    (d.printed || 'غير مقروء') +
+    ' • ' +
+    (d.target ? 'وجهة الرابط في ملف PDF هي الصفحة ' + d.target : 'وجهة غير محددة') +
+    (d.footer ? ' • التذييل ' + d.footer : '')
+  );
 }

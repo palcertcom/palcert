@@ -320,7 +320,12 @@ jobs:
     needs: [build]
     # Opt in only after the server adapter, environment and key are installed.
     # Tags and manual releases NEVER trigger this automatic production path.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PALCERT_AUTO_DEPLOY == 'true'
+    # A merge marked [hold-deploy] builds and scans the release, but keeps it
+    # out of staging and production. Missing commit metadata also holds promotion.
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.PALCERT_AUTO_DEPLOY == 'true' && github.event.head_commit.message != '' &&
+      !contains(github.event.head_commit.message, '[hold-deploy]')
     uses: ./.github/workflows/promote-production.yml
     # Explicitly forward the two environment secret names to the reusable workflow.
     secrets:
