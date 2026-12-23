@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { accountReport, pdfSource, storePdf } from '../check-layout';
+import {
+  auditSection,
+  accountReport,
+  checkReferences,
+  pdfSource,
+  storePdf,
+  verifiedSource,
+} from '../check-layout';
 import {
   checksApi,
   documentsApi,
@@ -112,5 +119,48 @@ describe('isolated PDF copy', () => {
       storePdf(new Blob([], { type: 'application/pdf' }), 'new', signal()),
     ).rejects.toThrow('PDF');
     expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe('reference audit source and identity', () => {
+  it('refuses another version, profile or format in the supplement', () => {
+    const audit = {
+      checkId: check.id,
+      versionId: 'one',
+      standardCode: check.standardCode,
+      style: 'CHICAGO18NB',
+      format: 'DOCX',
+      entries: 0,
+      linked: 0,
+      checked: 0,
+      matches: 0,
+      findings: [],
+      review: [],
+      details: [],
+    };
+    const original = { ...check, documentVersionId: 'one' };
+    expect(auditSection(original, audit).verdict).toBe('review');
+    for (const changes of [
+      { versionId: 'two' },
+      { style: 'APA6' },
+      { checkId: 'second' },
+      { standardCode: 'OTHER' },
+      { format: 'PDF' },
+    ])
+      expect(() => auditSection(original, { ...audit, ...changes })).toThrow('BINDING');
+  });
+  it('never infers an institutional style or reads a file for an unknown guide', async () => {
+    const version = vi.spyOn(documentsApi, 'version');
+    await expect(
+      checkReferences(
+        { ...check, documentVersionId: 'one', standardCode: 'REF1.AR.OTHER.PHD' },
+        signal(),
+      ),
+    ).rejects.toThrow('PROFILE');
+    expect(version).not.toHaveBeenCalled();
+  });
+  it('refuses a PDF substitution for a Word version', async () => {
+    vi.spyOn(documentsApi, 'version').mockResolvedValue(version);
+    await expect(verifiedSource('doc', 'v', 'DOCX', signal())).rejects.toThrow('VERSION');
   });
 });

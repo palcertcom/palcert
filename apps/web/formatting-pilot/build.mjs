@@ -37,6 +37,12 @@ await copyFile(resolve(writer, 'LICENSE.md'), resolve(target, 'PDF-LIB-LICENSE.t
 // No public pilot HTML, example route or loopback comparison endpoint.
 // Only build-time markup goes into the template. User data uses textContent.
 if (integrated) {
+  const zip = resolve(dirname(require.resolve('fflate')), '..');
+  await copyFile(resolve(zip, 'esm/browser.js'), resolve(target, 'fflate.mjs'));
+  await copyFile(resolve(zip, 'LICENSE'), resolve(target, 'FFLATE-LICENSE.txt'));
+  for (const file of ['reference-audit.mjs', 'reference-reader.mjs']) {
+    await copyFile(resolve(local, 'src', file), resolve(target, file));
+  }
   const html = await readFile(resolve(local, 'src/index.html'), 'utf8');
   const fragment = html.match(/<main>[\s\S]*?<\/main>/)?.[0];
   if (!fragment || /<script|on\w+=/i.test(fragment)) throw new Error('Invalid report template');

@@ -2,6 +2,7 @@
 
 import { referenceProfile, profileLabel } from '@palcert/contracts/standards/reference-profile';
 import Link from 'next/link';
+import { ReferenceReview } from './reference-review';
 import { useEffect, useRef, useState } from 'react';
 import type { Locale } from '@/i18n/locales';
 import type { CheckResponse } from '@/lib/api-client';
@@ -118,6 +119,12 @@ export function ReportDownload({
           />
         )}
       </div>
+      <ReferenceReview
+        key={[check.id, check.documentVersionId, check.standardCode, check.reportId].join('/')}
+        check={check}
+        locale={locale}
+        stage={stage}
+      />
       {failed && (
         <p role="alert">
           {ar

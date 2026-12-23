@@ -1,4 +1,4 @@
-import { profileLabel } from '@palcert/contracts/standards/reference-profile';
+import { profileLabel, referenceProfile } from '@palcert/contracts/standards/reference-profile';
 import {
   checksApi,
   documentsApi,
@@ -24,12 +24,22 @@ export async function pdfSource(
   signal: AbortSignal,
   local?: File,
 ) {
+  return verifiedSource(documentId, versionId, 'PDF', signal, local);
+}
+
+export async function verifiedSource(
+  documentId: string,
+  versionId: string,
+  format: 'DOCX' | 'PDF',
+  signal: AbortSignal,
+  local?: File,
+) {
   const v = await documentsApi.version(documentId, versionId);
   if (
     v.id !== versionId ||
     v.documentId !== documentId ||
     v.status !== 'READY' ||
-    v.detectedFormat !== 'PDF' ||
+    v.detectedFormat !== format ||
     !v.sha256 ||
     !v.sizeBytes ||
     v.sizeBytes > LIMIT ||
@@ -72,7 +82,12 @@ export async function pdfSource(
     } finally {
       await reader.cancel().catch(() => {});
     }
-    file = new File([bytes], v.originalFilename, { type: 'application/pdf' });
+    file = new File([bytes], v.originalFilename, {
+      type:
+        format === 'PDF'
+          ? 'application/pdf'
+          : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    });
   }
   if (file.size !== v.sizeBytes || (await fingerprint(file)) !== v.sha256.toLowerCase())
     throw new Error('SOURCE');
@@ -213,10 +228,117 @@ export async function accountReport(check: CheckResponse, stage?: string) {
   };
 }
 
-export async function reportPdf(check: CheckResponse, stage?: string): Promise<Blob> {
+interface ReferenceRow {
+  code?: string;
+  title: string;
+  location: string;
+  fix: string;
+}
+export interface ReferenceAudit {
+  checkId: string;
+  versionId: string;
+  standardCode: string;
+  style: string;
+  format: string;
+  entries: number;
+  linked: number;
+  matches: number;
+  checked: number;
+  findings: ReferenceRow[];
+  review: ReferenceRow[];
+  details: ReferenceRow[];
+}
+export async function checkReferences(
+  check: CheckResponse,
+  signal: AbortSignal,
+  local?: File,
+): Promise<ReferenceAudit> {
+  const profile = referenceProfile(check.standardCode);
+  if (
+    !profile ||
+    profile.style === 'OTHER' ||
+    check.status !== 'COMPLETED' ||
+    !check.documentFormat ||
+    !check.documentVersionId
+  )
+    throw new Error('PROFILE');
+  const path = '/check-layout/reference-reader.mjs';
+  const [source, reader] = await Promise.all([
+    verifiedSource(check.documentId, check.documentVersionId, check.documentFormat, signal, local),
+    import(/* webpackIgnore: true */ path),
+  ]);
+  signal.throwIfAborted();
+  const result = await reader.inspectReferences(
+    source.file,
+    check.documentFormat,
+    profile.style,
+    signal,
+  );
+  signal.throwIfAborted();
+  return {
+    ...result,
+    checkId: check.id,
+    versionId: check.documentVersionId,
+    standardCode: check.standardCode,
+  };
+}
+
+export function auditSection(check: CheckResponse, audit: ReferenceAudit) {
+  const profile = referenceProfile(check.standardCode);
+  if (
+    !profile ||
+    profile.style === 'OTHER' ||
+    profile.style !== audit.style ||
+    check.id !== audit.checkId ||
+    check.documentVersionId !== audit.versionId ||
+    check.standardCode !== audit.standardCode ||
+    check.documentFormat !== audit.format
+  )
+    throw new Error('BINDING');
+  return {
+    audit: true,
+    verdict: audit.findings.length ? 'fail' : 'review',
+    subtitle:
+      'فحص إضافي للمراجع • ' +
+      profileLabel(check.standardCode, 'ar') +
+      ' • ' +
+      audit.format +
+      ' • نسخة ' +
+      check.documentVersionNumber,
+    headline: audit.findings.length
+      ? 'رُصد تكرار في قائمة المراجع'
+      : audit.review.length
+        ? 'ملاحظات تتطلب التحقق'
+        : 'نتيجة المطابقة الجزئية للمراجع',
+    summary:
+      'مخالفات ' +
+      audit.findings.length +
+      ' • ملاحظات ' +
+      audit.review.length +
+      ' • لا يغيّر هذا الفحص نتيجة المؤسسة.',
+    metrics: [
+      [String(audit.entries), 'مداخل مقروءة'],
+      [String(audit.linked), 'مداخل لها روابط محتملة'],
+      [audit.matches + ' / ' + audit.checked, 'روابط محتملة من المقروء'],
+    ],
+    findings: audit.findings,
+    review: audit.review,
+    details: audit.details,
+    stats: { corrections: [] },
+    note: 'الفحص محلي وجزئي. لا يثبت صحة المصادر أو الامتثال الكامل للدليل. لا تحذف مرجعًا لعدم ربطه.',
+    footer: 'PalCert • فحص المراجع التكميلي',
+  };
+}
+
+export async function reportPdf(
+  check: CheckResponse,
+  stage?: string,
+  audit?: ReferenceAudit,
+): Promise<Blob> {
   const report = await accountReport(check, stage);
   const path = '/check-layout/report.mjs';
   const { renderReport } = await import(/* webpackIgnore: true */ path);
+  if (audit) return renderReport(auditSection(check, audit), report.name, report.date, [], report);
   return renderReport(report, report.name, report.date);
 }
 

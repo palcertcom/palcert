@@ -164,9 +164,24 @@ async function renderPages(r, name, date, figures, offset = 0) {
   function tableHead(title, isReview) {
     heading(title);
     rect(54, y, 734, 38, isReview ? gray : navy);
-    write(isReview ? 'موضع المراجعة' : 'الخطأ', 775, y + 26, 16, true, paper);
-    write(r.account ? 'الموضع' : 'صفحات PDF', 580, y + 26, 16, true, paper);
-    write(isReview ? 'طريقة التحقق' : 'طريقة التصحيح', 405, y + 26, 16, true, paper);
+    const links = title === 'تفاصيل الربط بالمراجع';
+    write(
+      links ? 'تاريخ المدخل' : isReview ? 'موضع المراجعة' : 'الخطأ',
+      775,
+      y + 26,
+      16,
+      true,
+      paper,
+    );
+    write(r.account || r.audit ? 'الموضع' : 'صفحات PDF', 580, y + 26, 16, true, paper);
+    write(
+      links ? 'مواضع الاستشهاد المحتملة' : isReview ? 'طريقة التحقق' : 'طريقة التصحيح',
+      405,
+      y + 26,
+      16,
+      true,
+      paper,
+    );
     y += 38;
   }
   async function table(rows, title, isReview) {
@@ -264,7 +279,12 @@ async function renderPages(r, name, date, figures, offset = 0) {
     write(s, x, y + 67, 14, false, navy, 'center', 225);
   });
   y += 100;
-  await table(r.review, r.account ? 'بنود تحتاج إلى تحقق' : 'ملاحظات للمراجعة البشرية', true);
+  await table(
+    r.review,
+    r.account || r.audit ? 'بنود تحتاج إلى تحقق' : 'ملاحظات للمراجعة البشرية',
+    true,
+  );
+  if (r.audit) await table(r.details, 'تفاصيل الربط بالمراجع', true);
   const checks = r.stats.indexDetails || [];
   if (checks.length) {
     await table(
