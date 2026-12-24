@@ -4,7 +4,8 @@
   --teal: #006b60;
   --line: #ccdedd;
   font:
-    16px/1.7 Tahoma,
+    16px/1.7 'Cairo',
+    Tahoma,
     Arial,
     sans-serif;
   color: var(--navy);

@@ -1,14 +1,23 @@
 'use client';
 
 import Link from 'next/link';
-import { type KeyboardEvent, type RefObject } from 'react';
+import { useState, type KeyboardEvent, type RefObject } from 'react';
 import { OrganizationSwitcher } from '@/components/organization-switcher';
-import { BrandMark, Icon } from '@/components/ui/icon';
+import { BrandMark, Icon, type IconName } from '@/components/ui/icon';
 import type { Locale } from '@/i18n/locales';
 import { getOrganizationMessages } from '@/i18n/organization-messages';
 import { getShellMessages } from '@/i18n/shell-messages';
 import type { UserOrganizationResponse } from '@/lib/api-client';
 import { isActive, type NavGroup } from '@/lib/shell-navigation';
+
+const groupIcons: Record<NavGroup['id'], IconName> = {
+  main: 'dashboard',
+  personal: 'user',
+  organization: 'organization',
+  integrations: 'webhook',
+  account: 'sessions',
+  administration: 'shield',
+};
 
 export function Brand({ locale }: { locale: Locale }) {
   const m = getShellMessages(locale);
@@ -62,6 +71,8 @@ export function Sidebar({
   organizations,
   currentOrganization,
   drawerOpen,
+  compact,
+  onToggleCompact,
   onClose,
   closeRef,
 }: {
@@ -72,10 +83,15 @@ export function Sidebar({
   organizations: readonly UserOrganizationResponse[];
   currentOrganization: UserOrganizationResponse | null;
   drawerOpen: boolean;
+  compact: boolean;
+  onToggleCompact: () => void;
   onClose: () => void;
   closeRef: RefObject<HTMLButtonElement | null>;
 }) {
   const m = getShellMessages(locale);
+
+  const [folded, setFolded] = useState<Partial<Record<NavGroup['id'], boolean>>>({});
+  const toggleLabel = compact ? m.expandNavigation : m.collapseNavigation;
 
   // While the drawer is open on a small screen, Tab stays inside it.
   function onKeyDown(event: KeyboardEvent<HTMLElement>): void {
@@ -114,7 +130,20 @@ export function Sidebar({
       >
         <Icon name="close" />
       </button>
-      <Brand locale={locale} />
+      <div className="pc-sidebar-header">
+        <Brand locale={locale} />
+        <button
+          type="button"
+          className="pc-icon-button pc-sidebar-toggle"
+          aria-expanded={!compact}
+          aria-controls={id}
+          aria-label={toggleLabel}
+          title={toggleLabel}
+          onClick={onToggleCompact}
+        >
+          <Icon name="chevron" />
+        </button>
+      </div>
 
       {currentOrganization !== null ? (
         <OrganizationContext
@@ -127,6 +156,7 @@ export function Sidebar({
       <nav className="pc-nav" aria-label={m.primaryNavigation}>
         {groups.map((group) => {
           const headingId = `${id}-${group.id}`;
+          const open = !folded[group.id];
           return (
             <div
               key={group.id}
@@ -134,13 +164,29 @@ export function Sidebar({
               role={group.label === null ? undefined : 'group'}
               aria-labelledby={group.label === null ? undefined : headingId}
             >
-              {group.label !== null ? <h2 id={headingId}>{group.label}</h2> : null}
-              <ul>
+              {group.label !== null && (
+                <h2 id={headingId}>
+                  <button
+                    type="button"
+                    className="pc-nav-section"
+                    aria-expanded={open}
+                    aria-controls={headingId + '-items'}
+                    title={group.label}
+                    onClick={() => setFolded((state) => ({ ...state, [group.id]: open }))}
+                  >
+                    <Icon name={groupIcons[group.id]} className="pc-nav-section-icon" size={17} />
+                    <span className="pc-nav-label">{group.label}</span>
+                    <Icon name="chevron-down" size={16} />
+                  </button>
+                </h2>
+              )}
+              <ul id={headingId + '-items'} hidden={!open}>
                 {group.items.map((item) => (
                   <li key={item.href}>
                     <Link
                       href={item.href}
                       className="pc-nav-link"
+                      title={compact && !drawerOpen ? item.label : undefined}
                       aria-current={isActive(item, pathname) ? 'page' : undefined}
                     >
                       <Icon name={item.icon} />

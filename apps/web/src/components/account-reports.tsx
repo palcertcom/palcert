@@ -1,4 +1,5 @@
 'use client';
+import { TableText } from './ui/table-text';
 import { useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { AccountReportView, ReportTable } from '@palcert/contracts';
@@ -32,7 +33,9 @@ function Table({ table }: { table: ReportTable }) {
               <tr key={i}>
                 {row.map((value, j) => (
                   <td key={j}>
-                    <bdi>{value}</bdi>
+                    <bdi>
+                      <TableText text={value} />
+                    </bdi>
                   </td>
                 ))}
               </tr>

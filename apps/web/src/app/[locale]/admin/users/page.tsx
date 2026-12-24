@@ -72,6 +72,7 @@ function Users() {
       key: 'account',
       header: messages.users.name,
       primary: true,
+      preview: (row) => [row.displayName, row.email].filter(Boolean).join(' · '),
       cell: (row) => (
         <span className="pc-cell-stack">
           <Link href={`/${locale}/admin/users/${row.id}`}>

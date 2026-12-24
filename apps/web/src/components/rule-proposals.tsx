@@ -1,5 +1,6 @@
 'use client';
 
+import { TableText } from './ui/table-text';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Dialog } from '@/components/ui/dialog';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -1117,7 +1118,11 @@ function ProposalRow({
           ) : (
             <span className="hint">{text.noRuleCode}</span>
           )}
-          {title !== null && <span className="review-title">{title}</span>}
+          {title !== null && (
+            <span className="review-title">
+              <TableText text={title} />
+            </span>
+          )}
         </td>
         <td data-label={text.columns.type}>
           {category !== null && (

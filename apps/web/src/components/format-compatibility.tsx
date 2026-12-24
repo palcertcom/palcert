@@ -1,5 +1,6 @@
 'use client';
 
+import { TableText } from './ui/table-text';
 import { useEffect, useState } from 'react';
 import { getPdfMessages } from '@/i18n/pdf-messages';
 import type { Locale } from '@/i18n/locales';
@@ -103,7 +104,7 @@ export function FormatCompatibility({
               <tr key={rule.ruleCode}>
                 <th scope="row">{rule.ruleCode}</th>
                 <td>{messages.supportLevels[rule.support]}</td>
-                <td>{rule.note}</td>
+                <td>{rule.note && <TableText text={rule.note} />}</td>
               </tr>
             ))}
           </tbody>

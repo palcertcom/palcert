@@ -143,28 +143,33 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
   const base = `/${locale}/organizations/${organizationId}/standards`;
   const columns: DataColumn<(typeof standards)[number]>[] = [
     {
-      key: 'code',
-      header: messages.standardCode,
+      key: 'name',
+      header: locale === 'ar' ? 'اسم المعيار' : 'Standard name',
       primary: true,
+      preview: (row) =>
+        [row.nameAr, row.nameEn, profileLabel(row.code, locale)].filter(Boolean).join(' · '),
       cell: (standard) => (
-        <Link href={`${base}/${standard.id}`}>
-          <code dir="ltr" style={{ overflowWrap: 'anywhere', whiteSpace: 'normal' }}>
-            {standard.code}
-          </code>
-        </Link>
+        <span className="pc-cell-stack">
+          <Link href={`${base}/${standard.id}`} dir="auto">
+            {locale === 'ar' ? standard.nameAr || standard.nameEn : standard.nameEn}
+          </Link>
+          <small>{profileLabel(standard.code, locale)}</small>
+          {standard.nameAr && (
+            <span className="pc-hint" dir="auto" lang={locale === 'ar' ? 'en' : 'ar'}>
+              {locale === 'ar' ? standard.nameEn : standard.nameAr}
+            </span>
+          )}
+        </span>
       ),
     },
     {
-      key: 'name',
-      header: messages.nameEn,
+      key: 'code',
+      header: messages.standardCode,
+      preview: (row) => row.code,
       cell: (standard) => (
-        <span className="pc-cell-stack">
-          <bdi>{standard.nameEn}</bdi>
-          <small>{profileLabel(standard.code, locale)}</small>
-          <span className="pc-hint" dir="rtl" lang="ar">
-            {standard.nameAr}
-          </span>
-        </span>
+        <Link href={`${base}/${standard.id}`}>
+          <code dir="ltr">{standard.code}</code>
+        </Link>
       ),
     },
     {
@@ -174,6 +179,7 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
     },
     {
       key: 'versions',
+      summary: true,
       header: messages.versions,
       align: 'end',
       cell: (standard) => standard.versionCount,

@@ -1,5 +1,6 @@
 'use client';
 
+import { TableText } from './ui/table-text';
 import { useCallback, useEffect, useState } from 'react';
 import {
   canCompleteSmartFixPlan,
@@ -545,7 +546,9 @@ export function SmartFixManifestPanel({
             {manifest.entries.map((entry) => (
               <tr key={entry.actionId}>
                 <td>{entry.ruleCode}</td>
-                <td>{entry.nodeId}</td>
+                <td>
+                  <TableText text={entry.nodeId} />
+                </td>
                 <td>{renderValue(entry.before, messages.notSet)}</td>
                 <td>{renderValue(entry.after, messages.notSet)}</td>
               </tr>

@@ -75,6 +75,7 @@ export default function SubmissionsPage() {
               key: 'document',
               header: messages.columnDocument,
               primary: true,
+              preview: (row) => row.documentName,
               cell: (submission) => (
                 <Link href={`/${locale}/submissions/${submission.id}`} dir="auto">
                   {submission.documentName}
@@ -84,6 +85,7 @@ export default function SubmissionsPage() {
             {
               key: 'institution',
               header: messages.columnInstitution,
+              preview: (row) => [row.organizationName, row.documentTypeName].join(' · '),
               cell: (submission) => (
                 <span className="pc-cell-stack">
                   <bdi>{submission.organizationName}</bdi>

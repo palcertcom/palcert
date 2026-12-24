@@ -97,6 +97,7 @@ function TeamSection({ organizationId, messages, permissions, locale }: Organiza
       key: 'member',
       header: messages.member,
       primary: true,
+      preview: (row) => [row.displayName, row.email].filter(Boolean).join(' · '),
       cell: (member) => (
         <span className="pc-cell-stack">
           <strong>

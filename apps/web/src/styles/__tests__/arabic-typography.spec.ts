@@ -22,37 +22,27 @@ describe('Arabic typography', () => {
   it('sets Arabic in the bundled face first, with the system face only last', () => {
     const stack = /--pc-font-arabic:\s*([^;]+);/.exec(tokens)?.[1] ?? '';
     const faces = stack.split(',').map((face) => face.trim().replace(/'/g, ''));
-    expect(faces[0]).toBe('IBM Plex Sans Arabic');
-    expect(faces.slice(0, 4)).toEqual([
-      'IBM Plex Sans Arabic',
-      'Noto Sans Arabic',
-      'Cairo',
-      'Tajawal',
-    ]);
+    expect(faces[0]).toBe('Cairo');
+    expect(faces.slice(0, 4)).toEqual(['Cairo', 'Noto Sans Arabic', 'Tahoma', 'Tajawal']);
     expect(faces.at(-1)).toBe('sans-serif');
   });
 
   it('ships the face from PalCert’s own origin, in the four weights it uses, under the OFL', () => {
     const layout = readFileSync(join(styles, '..', 'app', 'layout.tsx'), 'utf8');
     for (const weight of [400, 500, 600, 700]) {
-      expect(layout).toContain(`@fontsource/ibm-plex-sans-arabic/${weight}.css`);
-      const css = readFileSync(
-        require.resolve(`@fontsource/ibm-plex-sans-arabic/${weight}.css`),
-        'utf8',
-      );
+      expect(layout).toContain(`@fontsource/cairo/${weight}.css`);
+      const css = readFileSync(require.resolve(`@fontsource/cairo/${weight}.css`), 'utf8');
       // Relative, same-origin files only: the content security policy allows
       // fonts from 'self' and nothing else.
       expect(css).not.toMatch(/url\(\s*['"]?https?:/);
       expect(css).toMatch(/unicode-range/);
     }
     const manifest = JSON.parse(
-      readFileSync(require.resolve('@fontsource/ibm-plex-sans-arabic/package.json'), 'utf8'),
+      readFileSync(require.resolve('@fontsource/cairo/package.json'), 'utf8'),
     ) as { license: string };
     expect(manifest.license).toBe('OFL-1.1');
     expect(
-      existsSync(
-        join(dirname(require.resolve('@fontsource/ibm-plex-sans-arabic/package.json')), 'LICENSE'),
-      ),
+      existsSync(join(dirname(require.resolve('@fontsource/cairo/package.json')), 'LICENSE')),
     ).toBe(true);
   });
 

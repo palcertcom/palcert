@@ -108,6 +108,7 @@ export default function ChecksPage() {
               key: 'document',
               header: messages.documentLabel,
               primary: true,
+              preview: (row) => row.documentName,
               cell: (check) => (
                 <Link href={`/${locale}/checks/${check.id}`} dir="auto">
                   {check.documentName}
@@ -117,6 +118,8 @@ export default function ChecksPage() {
             {
               key: 'standard',
               header: messages.standardLabel,
+              preview: (row) =>
+                [row.standardName, row.standardVersionLabel, row.organizationName].join(' · '),
               cell: (check) => (
                 <span className="pc-cell-stack">
                   <span>
