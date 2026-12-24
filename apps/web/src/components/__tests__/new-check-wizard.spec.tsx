@@ -202,3 +202,56 @@ describe('New check, step by step', () => {
     expect(next()).toBeDisabled();
   });
 });
+
+it('filters PDF standards, clears old choices and binds the layout review to the selected profile', async () => {
+  api.documents.mockResolvedValue({
+    items: [
+      {
+        id: 'doc',
+        displayName: 'PDF test',
+        latestVersion: { id: 'v', status: 'READY', detectedFormat: 'PDF' },
+      },
+    ],
+  });
+  const item = { nameEn: 'Format', nameAr: 'تنسيق', versionLabel: '1.6', ruleCount: 4 };
+  api.standards.mockResolvedValueOnce(
+    [
+      'REF1.EN.APA7.PDF.CE',
+      'REF1.AR.APA7.PDF.CE',
+      'REF1.AR.IEEE.PDF.CE',
+      'IUG.PHD.EN.WORD.CE',
+      'LEGACY',
+    ].map((code, i) => ({ ...item, id: String(i), code })),
+  );
+  render(<NewCheckPage />);
+  await screen.findByRole('option', { name: 'PDF test' });
+  const choose = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  choose(en.chooseDocument, 'doc');
+  fireEvent.click(next());
+  await screen.findByRole('option', { name: 'Birzeit University' });
+  choose(en.chooseOrganization, 'o-1');
+  await screen.findByRole('option', { name: 'Thesis' });
+  choose(en.chooseDocumentType, 't-1');
+  fireEvent.click(next());
+  await screen.findByLabelText('PDF language');
+  expect(screen.getByLabelText(en.chooseStandard)).toBeDisabled();
+  choose('PDF language', 'EN');
+  expect(screen.queryByRole('option', { name: 'IEEE' })).toBeNull();
+  choose('Citation style', 'APA7');
+  expect(screen.getAllByRole('option', { name: /Format 1.6/ })).toHaveLength(1);
+  choose(en.chooseStandard, '0');
+  expect(screen.getByLabelText('Thesis language')).toHaveValue('en');
+  expect(screen.getByLabelText('Thesis language')).toBeDisabled();
+  choose('PDF language', 'AR');
+  expect(next()).toBeDisabled();
+  expect(screen.queryByLabelText('Thesis language')).toBeNull();
+  choose('Citation style', 'IEEE');
+  choose(en.chooseStandard, '2');
+  expect(screen.getByLabelText('Thesis language')).toHaveValue('ar');
+  choose('Citation style', 'APA7');
+  expect(next()).toBeDisabled();
+  choose('PDF language', 'general');
+  choose(en.chooseStandard, '4');
+  expect(next()).toBeEnabled();
+});

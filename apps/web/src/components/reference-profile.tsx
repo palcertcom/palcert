@@ -93,3 +93,91 @@ export function ProfileFields({
     </fieldset>
   );
 }
+
+// Draft identities only. Publication and the institution's rules stay versioned.
+export const pdfPresets = (['AR', 'EN'] as const).flatMap((language) =>
+  (Object.keys(referenceStyles) as ReferenceProfile['style'][])
+    .filter((style) => style !== 'OTHER')
+    .map((style) => {
+      const code = 'REF1.' + language + '.' + style + '.PDF';
+      return {
+        code,
+        nameEn: 'PDF · ' + profileLabel(code, 'en'),
+        nameAr: 'PDF · ' + profileLabel(code, 'ar'),
+      };
+    }),
+);
+
+export function PdfCatalogueFields({
+  codes,
+  language,
+  style,
+  select,
+  locale,
+}: {
+  codes: string[];
+  language: string;
+  style: string;
+  select: (language: string, style: string) => void;
+  locale: Locale;
+}) {
+  const ar = locale === 'ar';
+  const profiles = codes.map(referenceProfile);
+  const styles = new Set(profiles.filter((p) => p?.language === language).map((p) => p?.style));
+  return (
+    <fieldset className="pc-field">
+      <legend>{ar ? 'معيار فحص PDF' : 'PDF check standard'}</legend>
+      <label htmlFor="pdf-language">{ar ? 'لغة ملف PDF' : 'PDF language'}</label>
+      <select
+        id="pdf-language"
+        required
+        value={language}
+        onChange={(e) => select(e.target.value, '')}
+      >
+        <option value="">—</option>
+        {profiles.some((p) => p?.language === 'AR') && (
+          <option value="AR">{ar ? 'العربية' : 'Arabic'}</option>
+        )}
+        {profiles.some((p) => p?.language === 'EN') && (
+          <option value="EN">{ar ? 'الإنجليزية' : 'English'}</option>
+        )}
+        {profiles.includes(null) && (
+          <option value="general">
+            {ar ? 'معايير أخرى دون نمط توثيق محدد' : 'Other standards without a citation profile'}
+          </option>
+        )}
+      </select>
+      {language !== 'general' && (
+        <>
+          <label htmlFor="pdf-style">{ar ? 'طريقة التوثيق' : 'Citation style'}</label>
+          <select
+            id="pdf-style"
+            required
+            value={style}
+            disabled={!language}
+            onChange={(e) => select(language, e.target.value)}
+          >
+            <option value="">—</option>
+            {Object.entries(referenceStyles)
+              .filter(([key]) => styles.has(key as ReferenceProfile['style']))
+              .map(([key, names]) => (
+                <option key={key} value={key}>
+                  {names[ar ? 1 : 0]}
+                </option>
+              ))}
+          </select>
+        </>
+      )}
+      <small>
+        {ar
+          ? 'تظهر الخيارات المنشورة لهذا النوع لدى المؤسسة فقط.'
+          : 'Only options published for this document type are listed.'}
+      </small>
+      {style.endsWith('NB') && (
+        <small>
+          {ar ? 'لا يمكن إثبات ارتباط الحواشي من ملف PDF.' : 'PDF cannot establish note links.'}
+        </small>
+      )}
+    </fieldset>
+  );
+}

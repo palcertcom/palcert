@@ -141,12 +141,14 @@ export function PdfLayout({
   versionId,
   name,
   locale,
+  selectedCode,
   check,
 }: {
   documentId: string;
   versionId: string;
   name: string;
   locale: Locale;
+  selectedCode?: string;
   check?: CheckResponse;
 }) {
   const ar = locale === 'ar';
@@ -156,7 +158,8 @@ export function PdfLayout({
   const [state, setState] = useState<'closed' | 'fetching' | 'reading' | 'ready' | 'error'>(
     'closed',
   );
-  const required = check ? referenceProfile(check.standardCode) : null;
+  const code = check?.standardCode ?? selectedCode ?? '';
+  const required = referenceProfile(code);
   const [lang, setLang] = useState(required?.language.toLowerCase() ?? 'auto');
   const [side, setSide] = useState('before');
   const [copy, setCopy] = useState<Blob | null>(null);
@@ -212,6 +215,8 @@ export function PdfLayout({
         ...source,
         name,
         lang,
+        style: required?.style,
+        profile: profileLabel(code, 'ar'),
         close,
         account: check ? () => accountReport(check) : undefined,
         onFailure: () => {
@@ -287,12 +292,16 @@ export function PdfLayout({
           {ar ? 'إغلاق فحص التنسيق' : 'Close layout review'}
         </button>
       )}
-      {required && check && (
+      {required && (
         <p>
-          {profileLabel(check.standardCode, locale)} ·{' '}
-          {ar
-            ? 'لا يتحقق فحص التنسيق المحلي من أسلوب المراجع.'
-            : 'Local layout analysis does not verify citation style.'}
+          {profileLabel(code, locale)} ·{' '}
+          {required.style === 'OTHER'
+            ? ar
+              ? 'لا يتوفر تدقيق آلي للدليل الخاص.'
+              : 'Custom guide checks are unavailable.'
+            : ar
+              ? 'يشمل الفحص المحلي تدقيقًا جزئيًا للمراجع.'
+              : 'Local review includes a partial citation check.'}
         </p>
       )}
       <div ref={host} lang="ar" dir="rtl" />

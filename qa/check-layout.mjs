@@ -112,7 +112,22 @@ await page.route('**/*', async (route) => {
       roles: [],
       emailVerified: true,
     });
-  if (['/organizations', '/catalogue/organizations'].includes(path)) return ok([]);
+  if (path === '/organizations') return ok([]);
+  if (path === '/catalogue/organizations')
+    return ok([{ id: 'org', displayName: 'Demo', standardCount: 1 }]);
+  if (path === '/catalogue/organizations/org/document-types')
+    return ok([{ id: 'type', name: 'Test', standardCount: 1 }]);
+  if (path === '/catalogue/document-types/type/standards')
+    return ok([
+      {
+        id: 'standard',
+        code: 'REF1.EN.APA7.PDF.CE',
+        nameAr: 'تجربة',
+        nameEn: 'Demo',
+        versionLabel: '1.6',
+        ruleCount: 1,
+      },
+    ]);
   if (path === '/documents' && req.method() === 'POST') {
     created++;
     return ok({ id: 'copy' });
@@ -163,8 +178,17 @@ async function download(button, min = 1) {
 try {
   await page.goto(origin + '/ar/checks/new');
   await page.locator('#document').selectOption('doc');
+  await page.locator('form.pc-wizard-step button[type=submit]').click();
+  await page.locator('#organization').selectOption('org');
+  await page.locator('#documentType').selectOption('type');
+  await page.locator('form.pc-wizard-step button[type=submit]').click();
+  await page.locator('#pdf-language').selectOption('EN');
+  await page.locator('#pdf-style').selectOption('APA7');
+  await page.locator('#standard').selectOption('standard');
   await page.getByText('فحص تنسيق هذه النسخة').click();
   await page.locator('#apply').waitFor();
+  await page.getByText(/تدقيق المراجع • الإنجليزية/).waitFor();
+  await download(page.locator('#download'), 2);
   await page.getByText('إغلاق فحص التنسيق').click();
   await page.goto(origin + '/ar/checks/sample');
   await page.getByText('فحص تنسيق هذه النسخة').click();

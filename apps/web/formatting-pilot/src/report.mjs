@@ -39,7 +39,32 @@ export const guide = 'https://research.iugaza.edu.ps/قوالب-وطرق-الت�
 // and supplementary layout observations always have separate headings.
 export async function renderReport(r, name, date, figures = [], account = null) {
   const pages = account ? await renderPages(account, account.name, account.date, []) : [];
-  return imagePDF([...pages, ...(await renderPages(r, name, date, figures, pages.length))]);
+  pages.push(...(await renderPages(r, name, date, figures, pages.length)));
+  const a = r.references;
+  if (a) {
+    const section = {
+      audit: true,
+      verdict: a.findings?.length ? 'fail' : 'review',
+      subtitle: 'المراجع والاستشهادات • ' + a.profile,
+      headline: a.unavailable ? 'لم يكتمل تدقيق المراجع' : 'نتيجة تدقيق المراجع الجزئي',
+      summary: a.summary,
+      metrics: a.unavailable
+        ? []
+        : [
+            [String(a.entries), 'مراجع مقروءة'],
+            [String(a.linked), 'مراجع مرتبطة مبدئيًا'],
+            [a.matches + ' / ' + a.checked, 'روابط محتملة من المقروء'],
+          ],
+      findings: a.findings ?? [],
+      review: a.review ?? [],
+      details: a.details ?? [],
+      stats: { corrections: [] },
+      note: 'لا يثبت الربط صحة المصادر أو المطابقة الكاملة. لا تحذف مرجعًا لعدم ربطه.',
+      footer: 'PalCert • تدقيق المراجع',
+    };
+    pages.push(...(await renderPages(section, name, date, [], pages.length)));
+  }
+  return imagePDF(pages);
 }
 async function renderPages(r, name, date, figures, offset = 0) {
   const canvas = globalThis.document.createElement('canvas');

@@ -1,3 +1,4 @@
+import { pdfAudit } from './reference-reader.mjs';
 import { getDocument, GlobalWorkerOptions } from './pdf.min.mjs';
 import { propose, millimetres, verified, occurrences } from './placement.mjs';
 import { readPages, decide, digest } from './analyze.mjs';
@@ -84,6 +85,12 @@ export function mount(root, session) {
     }
     const box = el('details');
     box.replaceChildren();
+    if (r.references) {
+      const audit = r.references;
+      node('h2', 'تدقيق المراجع • ' + audit.profile, box);
+      node('p', audit.summary, box);
+      node('p', 'تدقيق جزئي مستقل عن نتيجة التنسيق. راجع التفاصيل في التقرير.', box);
+    }
     text(
       'info',
       name + '  •  ' + (r.lang === 'ar' ? 'العربية' : 'الإنجليزية') + '  •  ' + r.total + ' صفحة',
@@ -172,6 +179,10 @@ export function mount(root, session) {
       if (pdf.numPages > 400) throw new Error('LIMIT');
 
       const ar = lang === 'auto' ? await detect(pdf) : lang === 'ar';
+      const audit =
+        session?.style && session.style !== 'OTHER'
+          ? pdfAudit(session.style, session.profile)
+          : null;
       const pages = await readPages(
         pdf,
         ar,
@@ -183,10 +194,13 @@ export function mount(root, session) {
         ctl.signal,
         true,
         moves,
+        audit?.collect,
       );
 
       if (ctl.signal.aborted) throw new Error('CANCEL');
-      return { pages, r: decide(pages, ar) };
+      const r = decide(pages, ar);
+      if (audit) r.references = audit.finish();
+      return { pages, r };
     } finally {
       await task?.destroy().catch(() => {});
     }

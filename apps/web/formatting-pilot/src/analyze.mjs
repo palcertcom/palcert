@@ -222,15 +222,6 @@ export function summarize(items, links, view, page, ar, measure) {
     unread,
     unreadRows,
     index,
-    // Keep only the heading signal. Never copy thesis text into the report.
-    declaration:
-      !ar &&
-      !index &&
-      page > 1 &&
-      body.some(
-        (t) =>
-          t.size >= 12 && /^(?:declaration|إقرار|اقرار)$/i.test(t.s.replace(/[:：]+$/, '').trim()),
-      ),
     separator,
     intro,
     appendix,
@@ -265,7 +256,16 @@ export function viewportBounds(viewport, [x0, y0, x1, y1]) {
   };
 }
 
-export async function readPages(pdf, ar, canvas, progress, signal, capture = false, moves = []) {
+export async function readPages(
+  pdf,
+  ar,
+  canvas,
+  progress,
+  signal,
+  capture = false,
+  moves = [],
+  collect = null,
+) {
   const pages = [];
   let count = 0,
     budget = 0,
@@ -348,6 +348,8 @@ export async function readPages(pdf, ar, canvas, progress, signal, capture = fal
         return measured;
       });
       if (n === 3) summary.blank = box[2] === 0;
+      // A verified blank third sheet has no text to extract by design.
+      if (!summary.blank) collect?.(raw, n);
       if (capture && globalThis.crypto?.subtle) {
         // Compare the complete rendered ink, including the footer, after removing
         // only surrounding white space. Never keep source text in the summary.
@@ -488,18 +490,6 @@ export function decide(pages, ar) {
     'طابق حجم العنوان بنموذج الغلاف المعتمد، ثم راجع النسخة المصدّرة.',
   );
   const index = pages.filter((p) => p.index);
-  // A perfect ratio among surviving links cannot establish completeness.
-  // Do not infer a Roman number or assert omission when extraction is partial.
-  if (!ar && index.length) {
-    const destinations = new Set(index.flatMap((p) => p.rows.map((row) => row.target)));
-    add(
-      'declarationIndex',
-      ids(pages, (p) => p.declaration && p.page < index[0].page && !destinations.has(p.page)),
-      'لم يتأكد إدراج صفحة الإقرار في الفهرس',
-      'تحقق من وجود مدخل Declaration ورابطه إلى صفحة الإقرار المحددة، ثم حدّث الفهرس وأعد تصدير الملف.',
-      true,
-    );
-  }
   const last = index.at(-1)?.page || 1;
   const start = pages.find(
     (p) =>

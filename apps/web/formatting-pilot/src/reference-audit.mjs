@@ -40,7 +40,41 @@ function group(items, keyOf) {
   });
   return out;
 }
+// Accept hanging indentation only with two stable, well separated line
+// origins and repeated citation starts. Fall back for mixed or flat layouts.
+function hangingStarts(lines) {
+  const sections = group(
+    lines.filter((l) => !/^\d{1,5}$/.test(l.text)),
+    (l) => l.section + 1,
+  );
+  const result = new Map();
+  for (const rows of sections.values()) {
+    if (rows.length < 6) continue;
+    const rtl =
+      rows.filter((r) => /^[\s\d.()[\]]*\p{Script=Arabic}/u.test(r.text)).length > rows.length / 2;
+    const edge = (r) => (rtl ? -r.right : r.left);
+    const coords = rows.map(edge).sort((a, b) => a - b);
+    if (!coords.every(Number.isFinite)) continue;
+    const first = coords[0],
+      indent = coords.at(-1);
+    if (
+      indent - first < 8 ||
+      indent - first > 60 ||
+      coords.some((x) => x - first > 2 && indent - x > 2)
+    )
+      continue;
+    const starts = rows.filter((r) => edge(r) - first <= 2);
+    if (starts.length < 3 || rows.length - starts.length < 3 || starts[0] !== rows[0]) continue;
+    const recognizable = starts.filter(
+      (r) => surname.test(r.text) || date.test(r.text) || marker.test(r.text),
+    );
+    if (recognizable.length < starts.length * 0.6) continue;
+    for (const r of rows) result.set(r, edge(r) - first <= 2);
+  }
+  return result;
+}
 function entries(lines, format, style) {
+  const geometry = format === 'PDF' ? hangingStarts(lines) : new Map();
   const out = [];
   for (const item of lines) {
     if (/^\d{1,5}$/.test(item.text)) continue;
@@ -48,11 +82,12 @@ function entries(lines, format, style) {
     // Paragraph boundaries in a DOCX are stronger than PDF line breaks.
     const starts =
       marker.test(item.text) ||
-      (style !== 'IEEE' &&
-        (surname.test(item.text) ||
-          (authorDates.has(style) &&
-            date.test(item.text.slice(0, 120)) &&
-            !/^(?:https?:|doi:|vol\.|pp\.|[0-9])/iu.test(item.text))));
+      (geometry.get(item) ??
+        (style !== 'IEEE' &&
+          (surname.test(item.text) ||
+            (authorDates.has(style) &&
+              date.test(item.text.slice(0, 120)) &&
+              !/^(?:https?:|doi:|vol\.|pp\.|[0-9])/iu.test(item.text)))));
     if (
       prev &&
       item.section === prev.section &&
