@@ -188,6 +188,12 @@ svg {
   color: var(--pc-text-muted);
 }
 
+/* Long addresses and setting names must fit inside narrow form cards. */
+.pc-hint code,
+.pc-alert {
+  overflow-wrap: anywhere;
+}
+
 .pc-hint,
 .hint {
   margin: 0;

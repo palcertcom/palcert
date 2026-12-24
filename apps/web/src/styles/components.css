@@ -455,7 +455,8 @@ html[dir='rtl'] .pc-icon-directional {
   font-size: var(--pc-text-xs);
   font-weight: 600;
   line-height: 1.5;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .pc-status[data-tone='success'],
@@ -1124,9 +1125,6 @@ html[dir='rtl'] .pc-icon-directional {
 .pc-table-stack :is(td, th) {
   padding: 0.625rem clamp(0.5rem, 1vw, 0.875rem);
   overflow-wrap: anywhere;
-  white-space: normal;
-}
-.pc-table-stack .pc-status {
   white-space: normal;
 }
 .pc-table-stack td[data-primary] {

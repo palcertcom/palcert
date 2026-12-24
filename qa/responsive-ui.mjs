@@ -24,12 +24,45 @@ const user = {
   id: 'u1',
   displayName: 'حساب تجريبي',
   email: 'demo@example.test',
-  permissions: ['document:read:self', 'check:read:self', 'balance:read:self'],
+  permissions: [
+    'document:read:self',
+    'check:read:self',
+    'balance:read:self',
+    'admin:email-settings:read',
+    'admin:email-settings:manage',
+    'admin:email-settings:test',
+  ],
   roles: [],
   emailVerified: true,
 };
 const responses = new Map([
   ['/users/me', user],
+  [
+    '/admin/email-settings',
+    {
+      provider: 'DISABLED',
+      enabled: false,
+      sendingDomain: 'example.test',
+      fromEmail: 'no-reply@example.test',
+      fromName: 'PalCert',
+      replyToEmail: null,
+      authVerificationEnabled: true,
+      authPasswordResetEnabled: true,
+      authInvitationEnabled: true,
+      workflowEmailEnabled: true,
+      deliveryTrackingEnabled: true,
+      apiKeyConfigured: false,
+      apiKeyDisplayHint: null,
+      webhookSecretConfigured: false,
+      webhookSecretDisplayHint: null,
+      encryptionAvailable: false,
+      isDefault: true,
+      warnings: [],
+      environment: 'test (localhost)',
+      updatedAt: null,
+      updatedByUserId: null,
+    },
+  ],
   [
     '/documents',
     {
@@ -75,6 +108,21 @@ const responses = new Map([
     ],
   ],
   ['/organizations/demo', org],
+  [
+    '/organizations/demo/certificates/demo',
+    {
+      id: 'demo',
+      certificateNumber: 'DEMO-01',
+      revokedAt: null,
+      validUntil: null,
+      standardName: subject,
+      standardVersionLabel: '1.6',
+      documentTypeName: 'Thesis',
+      technicalResult: 'PASS',
+      institutionDecision: 'APPROVED',
+    },
+  ],
+  ['/organizations/demo/certificates/demo/events', []],
   ['/notifications/unread-count', { unread: 0 }],
   [
     '/organizations/demo/standards',
@@ -162,7 +210,7 @@ try {
         const widths = await page.evaluate(() =>
           Array.from(
             document.querySelectorAll(
-              'html, .pc-table-responsive, .pc-app-topbar, .pc-app-sidebar',
+              'html, .pc-table-responsive, .pc-app-topbar, .pc-app-sidebar, #org-certificate-status .pc-status, [data-testid=email-settings-form] .pc-hint',
             ),
           )
             .filter((e) => e.scrollWidth > e.clientWidth + 1)
@@ -235,14 +283,20 @@ try {
         'organizations/demo/document-types',
         'documents',
         'checks',
+        'admin/email-settings',
+        'organizations/demo/certificates/demo',
         'login',
         'verify',
       ]) {
         await page.goto(origin + '/' + locale + '/' + route);
-        if (['login', 'verify'].includes(route)) await page.locator('h1').first().waitFor();
+        if (route === 'admin/email-settings')
+          await page.locator('[data-testid=email-settings-form] .pc-hint code').waitFor();
+        else if (route === 'organizations/demo/certificates/demo')
+          await page.locator('#org-certificate-status .pc-status').waitFor();
+        else if (['login', 'verify'].includes(route)) await page.locator('h1').first().waitFor();
         else await row.waitFor();
         await page.evaluate(() => document.fonts.ready);
-        for (const width of mobile ? [320, 390, 768] : [1025, 1440]) {
+        for (const width of mobile ? [320, 360, 390, 768] : [1025, 1440]) {
           await page.setViewportSize({ width, height: 844 });
           await fits(route + ' ' + locale + ' ' + width);
         }
