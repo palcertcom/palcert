@@ -193,6 +193,71 @@ export class DocumentTypeService {
     return toView(row);
   }
 
+  /** Remove an empty definition only. Never cascade into drafts or historical records. */
+  async removeEmpty(
+    context: TenantContext,
+    documentTypeId: string,
+    ifMatch: string | undefined,
+    request: RequestContext,
+  ): Promise<void> {
+    const organizationId = context.organizationId;
+    const inUse = () =>
+      new AppError(PalCertErrorCode.DOCUMENT_TYPE_IN_USE, {
+        message: 'This document type has dependencies. Use archive instead.',
+      });
+    try {
+      await this.tenant.withTenant(scopeOf(context), async (tx) => {
+        // Serialize with FK inserts. Re-read counts in a fresh READ COMMITTED
+        // statement after taking the lock, including archived children.
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM "document_types"
+          WHERE id = ${documentTypeId}::uuid AND organization_id = ${organizationId}::uuid
+          FOR UPDATE
+        `;
+        if (!locked.length) throw notFound();
+        const row = await tx.documentType.findUnique({
+          where: { id: documentTypeId },
+          select: {
+            updatedAt: true,
+            status: true,
+            name: true,
+            systemCategory: true,
+            _count: { select: { standards: true } },
+          },
+        });
+        if (row === null) throw notFound();
+        if (!ifMatch)
+          throw new AppError(PalCertErrorCode.VALIDATION_FAILED, {
+            message: 'Supply the quoted updatedAt timestamp in If-Match.',
+          });
+        if (ifMatch !== `"${row.updatedAt.toISOString()}"`) {
+          throw new AppError(PalCertErrorCode.CONFLICT, {
+            message: 'Reload the list before deleting.',
+          });
+        }
+        if (row._count.standards !== 0) throw inUse();
+        await tx.documentType.delete({ where: { id: documentTypeId } });
+        await this.events.auditWithin(tx, {
+          action: 'DOCUMENT_TYPE_DELETED',
+          actorUserId: context.userId,
+          targetType: 'DocumentType',
+          targetId: documentTypeId,
+          requestId: request.requestId,
+          ipAddress: request.ipAddress,
+          beforeState: {
+            organizationId,
+            status: row.status,
+            name: row.name,
+            systemCategory: row.systemCategory,
+          },
+        });
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'P2003') throw inUse();
+      throw error;
+    }
+  }
+
   /**
    * Archive a document type.
    *

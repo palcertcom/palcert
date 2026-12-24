@@ -332,6 +332,71 @@ export class StandardService {
     return toView(row);
   }
 
+  /** Remove an empty definition only. Never cascade into drafts or historical records. */
+  async removeEmpty(
+    context: TenantContext,
+    standardId: string,
+    ifMatch: string | undefined,
+    request: RequestContext,
+  ): Promise<void> {
+    const organizationId = context.organizationId;
+    const inUse = () =>
+      new AppError(PalCertErrorCode.CONFLICT, {
+        message: 'This standard has dependencies. Use archive instead.',
+      });
+    try {
+      await this.tenant.withTenant(scopeOf(context), async (tx) => {
+        // Serialize with FK inserts. Re-read counts in a fresh READ COMMITTED
+        // statement after taking the lock, including archived children.
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM "standards"
+          WHERE id = ${standardId}::uuid AND organization_id = ${organizationId}::uuid
+          FOR UPDATE
+        `;
+        if (!locked.length) throw notFound();
+        const row = await tx.standard.findUnique({
+          where: { id: standardId },
+          select: {
+            updatedAt: true,
+            status: true,
+            code: true,
+            documentTypeId: true,
+            _count: { select: { versions: true, imports: true } },
+          },
+        });
+        if (row === null) throw notFound();
+        if (!ifMatch)
+          throw new AppError(PalCertErrorCode.VALIDATION_FAILED, {
+            message: 'Supply the quoted updatedAt timestamp in If-Match.',
+          });
+        if (ifMatch !== `"${row.updatedAt.toISOString()}"`) {
+          throw new AppError(PalCertErrorCode.CONFLICT, {
+            message: 'Reload the list before deleting.',
+          });
+        }
+        if (row._count.versions !== 0 || row._count.imports !== 0) throw inUse();
+        await tx.standard.delete({ where: { id: standardId } });
+        await this.events.auditWithin(tx, {
+          action: 'STANDARD_DELETED',
+          actorUserId: context.userId,
+          targetType: 'Standard',
+          targetId: standardId,
+          requestId: request.requestId,
+          ipAddress: request.ipAddress,
+          beforeState: {
+            organizationId,
+            status: row.status,
+            code: row.code,
+            documentTypeId: row.documentTypeId,
+          },
+        });
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'P2003') throw inUse();
+      throw error;
+    }
+  }
+
   async archive(
     context: TenantContext,
     standardId: string,

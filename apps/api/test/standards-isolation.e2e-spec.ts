@@ -80,6 +80,23 @@ describe('Standards tenant isolation (e2e)', () => {
       expect(response.body.items).toEqual([]);
     });
 
+    it('cannot remove another tenant’s definitions by their real ids', async () => {
+      expect(
+        (
+          await alphaClient().delete(
+            `${standardsBase(alpha.organizationId)}/${betaSeed.standardId}`,
+          )
+        ).status,
+      ).toBe(404);
+      expect(
+        (
+          await alphaClient().delete(
+            `${documentTypesBase(alpha.organizationId)}/${betaSeed.documentTypeId}`,
+          )
+        ).status,
+      ).toBe(404);
+    });
+
     it('cannot read another tenant’s standard by its real id, under its own org', async () => {
       const response = await alphaClient().get(
         `${standardsBase(alpha.organizationId)}/${betaSeed.standardId}`,
@@ -424,6 +441,10 @@ describe('Standards authorization (e2e)', () => {
       }),
       reviewer.client.patch(`${base()}/${seeded.standardId}`, { nameEn: 'Renamed' }),
       reviewer.client.post(`${base()}/${seeded.standardId}/archive`),
+      reviewer.client.delete(`${base()}/${seeded.standardId}`),
+      reviewer.client.delete(
+        `${documentTypesBase(tenant.organizationId)}/${seeded.documentTypeId}`,
+      ),
       reviewer.client.post(`${base()}/${seeded.standardId}/versions`, { versionLabel: '9.9' }),
       reviewer.client.post(
         `${base()}/${seeded.standardId}/versions/${seeded.versionId}/rules`,

@@ -626,6 +626,12 @@ export const standardsApi = {
       body,
     }),
 
+  deleteDocumentType: (organizationId: string, id: string, updatedAt: string) =>
+    apiRequest<void>(`/organizations/${organizationId}/document-types/${id}`, {
+      method: 'DELETE',
+      headers: { 'If-Match': `"${updatedAt}"` },
+    }),
+
   archiveDocumentType: (organizationId: string, documentTypeId: string) =>
     apiRequest<DocumentTypeResponse>(
       `/organizations/${organizationId}/document-types/${documentTypeId}/archive`,
@@ -711,6 +717,12 @@ export const standardsApi = {
       `/organizations/${organizationId}/document-types/${documentTypeId}`,
       { method: 'PATCH', body },
     ),
+
+  deleteStandard: (organizationId: string, id: string, updatedAt: string) =>
+    apiRequest<void>(`/organizations/${organizationId}/standards/${id}`, {
+      method: 'DELETE',
+      headers: { 'If-Match': `"${updatedAt}"` },
+    }),
 
   archiveStandard: (organizationId: string, standardId: string) =>
     apiRequest<StandardResponse>(
