@@ -103,10 +103,14 @@ export function pdfReferenceCollector() {
   function collect(items, i) {
     const start = lines.length;
     let current = '',
+      left = Infinity,
+      right = -Infinity,
       y = null;
     const flush = () => {
-      if (current.trim()) lines.push({ text: current.trim(), where: 'صفحة ' + i });
+      if (current.trim()) lines.push({ text: current.trim(), where: 'صفحة ' + i, left, right });
       current = '';
+      left = Infinity;
+      right = -Infinity;
     };
     for (const item of items) {
       if (typeof item.str !== 'string') continue;
@@ -114,6 +118,11 @@ export function pdfReferenceCollector() {
       if (size > 2500000 || lines.length > 40000) throw new Error('LIMIT');
       const baseline = item.transform[5];
       if (y !== null && Math.abs(y - baseline) > Math.max(3, item.height * 0.45)) flush();
+      if (item.str.trim()) {
+        const x = item.transform[4];
+        left = Math.min(left, x);
+        right = Math.max(right, x + item.width);
+      }
       y = baseline;
       current += item.str;
       if (item.hasEOL) flush();

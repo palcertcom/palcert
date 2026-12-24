@@ -291,7 +291,6 @@ export async function readPages(
       )
         throw new Error('GEOMETRY');
       const raw = (await p.getTextContent()).items;
-      collect?.(raw, n);
       const items = raw.filter((t) => t.str?.trim()).map((t) => makeItem(t, v));
       count += items.length;
       budget += items.reduce((n, t) => n + t.s.length, 0);
@@ -349,6 +348,8 @@ export async function readPages(
         return measured;
       });
       if (n === 3) summary.blank = box[2] === 0;
+      // A verified blank third sheet has no text to extract by design.
+      if (!summary.blank) collect?.(raw, n);
       if (capture && globalThis.crypto?.subtle) {
         // Compare the complete rendered ink, including the footer, after removing
         // only surrounding white space. Never keep source text in the summary.

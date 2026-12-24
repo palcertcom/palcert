@@ -430,3 +430,36 @@ test('PDF citations are read once from the selected language and style without r
   bad.collect([{ str: 'a'.repeat(17000), transform: [1, 0, 0, 1, 1, 3], height: 11 }], 1);
   assert.equal(bad.finish().unavailable, true);
 });
+
+test('a stable hanging indent joins continuation surnames and dates across PDF pages in both directions', () => {
+  for (const rtl of [true, false]) {
+    const a = pdfAudit('APA7', 'APA 7');
+    let n = 0;
+    function send(str, indent) {
+      const x = rtl ? 360 - indent : 50 + indent;
+      a.collect([{ str, width: 180, height: 11, transform: [1, 0, 0, 1, x, 40] }], ++n);
+    }
+    send(rtl ? 'المراجع' : 'References', 0);
+    for (const name of rtl ? ['خليل', 'صالح', 'علي'] : ['Baker', 'Ramos', 'Wilson']) {
+      send(name + ', A., B. &', 0);
+      send(rtl ? 'يوسف، م. (2020).' : 'Smith, J. (2020). A title.', 24);
+      send(rtl ? 'دار النشر.' : 'Publisher.', 24);
+    }
+    const report = a.finish();
+    assert.equal(report.entries, 3);
+    assert.equal(
+      report.review.some((x) => x.code === 'DATE'),
+      false,
+    );
+  }
+});
+test('flat PDF references do not need indentation', () => {
+  const a = pdfAudit('APA7', 'APA 7');
+  for (const str of [
+    'References',
+    ...['A', 'B', 'C', 'D', 'E', 'F'].map((n) => n + ', A. (2020). Sample. Publisher.'),
+  ]) {
+    a.collect([{ str, width: 220, height: 12, transform: [1, 0, 0, 1, 70, 40] }], 1);
+  }
+  assert.equal(a.finish().entries, 6);
+});
