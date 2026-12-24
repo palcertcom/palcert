@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { StandardImportWizard } from '@/components/standard-transfer';
 import { AcademicStandards } from '@/components/academic-standards';
+import { DeleteEmptyDefinition } from '@/components/standards-manage';
 import { FormError, FormSuccess } from '@/components/auth-form';
 import { DataTable, type DataColumn } from '@/components/ui/data-table';
 import { PageHeader } from '@/components/ui/page-header';
@@ -47,9 +48,21 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
 
   const [presetCode, setPresetCode] = useState('');
   const preset = pdfPresets.find((item) => item.code === presetCode);
-  const finalCode = preset
-    ? preset.code + '.' + code.trim().toUpperCase()
-    : profileCode(code, profile);
+  const typedCode = code.trim().toUpperCase();
+  const prefixed = typedCode.startsWith('REF1.') || typedCode.startsWith('ACAD1.');
+  const finalCode =
+    preset && !prefixed
+      ? preset.code + '.' + typedCode
+      : profileCode(code, preset ? null : profile);
+  const codeMismatch = !!preset && prefixed && !typedCode.startsWith(preset.code + '.');
+  const duplicatePrefix = /\.REF1\./.test(finalCode) && finalCode.startsWith('REF1.');
+  const validType = documentTypes.some((type) => type.id === documentTypeId);
+  const invalid =
+    !validType ||
+    codeMismatch ||
+    duplicatePrefix ||
+    finalCode.length > 64 ||
+    [code, nameAr, nameEn].some((value) => value.trim().length < 2);
   const canCreate = permissions.has('standard:definition:create');
   const canImport =
     permissions.has('standard:version:create') && permissions.has('standard:rule:write');
@@ -92,14 +105,14 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
       .then((page) => {
         const active = page.items.filter((item) => item.status === 'ACTIVE');
         setDocumentTypes(active);
-        setDocumentTypeId((current) => (current === '' ? (active[0]?.id ?? '') : current));
+        setDocumentTypeId(active.length === 1 ? active[0]!.id : '');
       })
       .catch(() => undefined);
   }, [canCreate, organizationId]);
 
   async function create(): Promise<void> {
     setError(null);
-    if (saving) return;
+    if (saving || invalid) return;
     setSaving(true);
     setNotice(null);
     setCreatedId(null);
@@ -116,6 +129,7 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
       setCode('');
       setProfile(null);
       setPresetCode('');
+      if (documentTypes.length !== 1) setDocumentTypeId('');
       setNameEn('');
       setNameAr('');
       await load();
@@ -134,7 +148,9 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
       primary: true,
       cell: (standard) => (
         <Link href={`${base}/${standard.id}`}>
-          <code>{standard.code}</code>
+          <code dir="ltr" style={{ overflowWrap: 'anywhere', whiteSpace: 'normal' }}>
+            {standard.code}
+          </code>
         </Link>
       ),
     },
@@ -173,6 +189,28 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
         ),
     },
   ];
+
+  if (permissions.has('standard:definition:archive')) {
+    columns.push({
+      key: 'delete',
+      header: locale === 'ar' ? 'الحذف' : 'Deletion',
+      cell: (standard) => (
+        <DeleteEmptyDefinition
+          key={standard.updatedAt}
+          locale={locale}
+          organizationId={organizationId}
+          target={standard}
+          onDeleted={async (message) => {
+            setError(null);
+            setNotice(message);
+            setCreatedId((current) => (current === standard.id ? null : current));
+            setStandards((current) => current.filter((item) => item.id !== standard.id));
+            await load();
+          }}
+        />
+      ),
+    });
+  }
 
   return (
     <>
@@ -252,6 +290,9 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
                 onChange={(event) => setDocumentTypeId(event.target.value)}
                 required
               >
+                <option value="" disabled>
+                  {locale === 'ar' ? 'اختر نوع المستند' : 'Select a document type'}
+                </option>
                 {documentTypes.map((type) => (
                   <option key={type.id} value={type.id}>
                     {type.name}
@@ -299,6 +340,20 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
                 minLength={2}
               />
               <p className="pc-hint">{messages.standardCodeHint}</p>
+              {codeMismatch && (
+                <p role="alert">
+                  {locale === 'ar'
+                    ? 'الرمز لا يطابق القالب. اختر القالب المناسب أو الإعداد اليدوي.'
+                    : 'Code and template do not match. Select the matching template or manual setup.'}
+                </p>
+              )}
+              {duplicatePrefix && (
+                <p role="alert">
+                  {locale === 'ar'
+                    ? 'تكررت بادئة الرمز. أدخل الرمز الكامل مرة واحدة.'
+                    : 'Repeated prefix. Enter the full code only once.'}
+                </p>
+              )}
             </div>
             <div className="pc-field">
               {!preset && (
@@ -328,15 +383,7 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
               />
             </div>
             <div className="pc-actions">
-              <button
-                type="submit"
-                disabled={
-                  saving ||
-                  !documentTypeId ||
-                  finalCode.length > 64 ||
-                  [code, nameAr, nameEn].some((value) => value.trim().length < 2)
-                }
-              >
+              <button type="submit" disabled={saving || invalid}>
                 {messages.create}
               </button>
               <button

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { FormError, FormSuccess } from '@/components/auth-form';
 import { DataTable, type DataColumn } from '@/components/ui/data-table';
-import { EditDocumentType } from '@/components/standards-manage';
+import { DeleteEmptyDefinition, EditDocumentType } from '@/components/standards-manage';
 import { PageHeader } from '@/components/ui/page-header';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { OrganizationShell, type OrganizationShellState } from '@/components/organization-shell';
@@ -113,47 +113,62 @@ function DocumentTypesSection({ organizationId, permissions, locale }: Organizat
   if (canManage) {
     columns.push({
       key: 'actions',
-      header: messages.archive,
+      header: locale === 'ar' ? 'الإجراءات' : 'Actions',
       align: 'end',
-      cell: (type) =>
-        type.status === 'ACTIVE' ? (
-          <span className="pc-row-actions">
-            <EditDocumentType
-              locale={locale}
-              organizationId={organizationId}
-              documentType={type}
-              onChanged={async (message) => {
-                setNotice(message);
-                await load();
-              }}
-            />
+      cell: (type) => (
+        <div className="pc-row-actions">
+          {type.status === 'ACTIVE' ? (
+            <>
+              <EditDocumentType
+                locale={locale}
+                organizationId={organizationId}
+                documentType={type}
+                onChanged={async (message) => {
+                  setNotice(message);
+                  await load();
+                }}
+              />
+              <button
+                type="button"
+                className="pc-btn pc-btn-secondary pc-btn-sm"
+                onClick={() =>
+                  void act(
+                    () => standardsApi.archiveDocumentType(organizationId, type.id),
+                    messages.saved,
+                  )
+                }
+              >
+                {messages.archive}
+              </button>
+            </>
+          ) : (
             <button
               type="button"
               className="pc-btn pc-btn-secondary pc-btn-sm"
               onClick={() =>
                 void act(
-                  () => standardsApi.archiveDocumentType(organizationId, type.id),
+                  () => standardsApi.restoreDocumentType(organizationId, type.id),
                   messages.saved,
                 )
               }
             >
-              {messages.archive}
+              {messages.restore}
             </button>
-          </span>
-        ) : (
-          <button
-            type="button"
-            className="pc-btn pc-btn-secondary pc-btn-sm"
-            onClick={() =>
-              void act(
-                () => standardsApi.restoreDocumentType(organizationId, type.id),
-                messages.saved,
-              )
-            }
-          >
-            {messages.restore}
-          </button>
-        ),
+          )}
+          <DeleteEmptyDefinition
+            key={type.updatedAt}
+            locale={locale}
+            organizationId={organizationId}
+            target={type}
+            onDeleted={async (message) => {
+              setError(null);
+              setNotice(message);
+              setTypes((current) => current.filter((item) => item.id !== type.id));
+              await load();
+            }}
+          />
+        </div>
+      ),
     });
   }
 

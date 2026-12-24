@@ -190,6 +190,32 @@ export class DocumentTypesController {
     return this.documentTypes.update(tenant, params.documentTypeId, dto, contextOf(request));
   }
 
+  @Delete(':documentTypeId')
+  @OrganizationScoped()
+  @RequireOrganizationPermissions(Permission.STANDARD_DOCUMENT_TYPE_MANAGE)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiHeader({
+    name: 'If-Match',
+    required: true,
+    description: 'Quoted updatedAt timestamp of the selected row.',
+  })
+  @ApiOperation({ summary: 'Permanently delete an empty document type' })
+  @ApiResponse({ status: 204, description: 'Empty definition deleted' })
+  @ApiResponse({ status: 409, description: 'Definition has changed or is in use' })
+  async deleteDocumentType(
+    @Param() params: DocumentTypeParamDto,
+    @Headers(IF_MATCH_HEADER) ifMatch: string | undefined,
+    @Tenant() tenant: TenantContext,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<void> {
+    await this.documentTypes.removeEmpty(
+      tenant,
+      params.documentTypeId,
+      ifMatch,
+      contextOf(request),
+    );
+  }
+
   @Post(':documentTypeId/archive')
   @OrganizationScoped()
   @RequireOrganizationPermissions(Permission.STANDARD_DOCUMENT_TYPE_MANAGE)
@@ -324,6 +350,27 @@ export class StandardsController {
       dto.checkAvailability,
       contextOf(request),
     );
+  }
+
+  @Delete(':standardId')
+  @OrganizationScoped()
+  @RequireOrganizationPermissions(Permission.STANDARD_ARCHIVE)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiHeader({
+    name: 'If-Match',
+    required: true,
+    description: 'Quoted updatedAt timestamp of the selected row.',
+  })
+  @ApiOperation({ summary: 'Permanently delete an empty standard' })
+  @ApiResponse({ status: 204, description: 'Empty definition deleted' })
+  @ApiResponse({ status: 409, description: 'Definition has changed or is in use' })
+  async deleteStandard(
+    @Param() params: StandardParamDto,
+    @Headers(IF_MATCH_HEADER) ifMatch: string | undefined,
+    @Tenant() tenant: TenantContext,
+    @Req() request: AuthenticatedRequest,
+  ): Promise<void> {
+    await this.standards.removeEmpty(tenant, params.standardId, ifMatch, contextOf(request));
   }
 
   @Post(':standardId/archive')

@@ -14,6 +14,81 @@ import {
   type StandardVersionResponse,
 } from '@/lib/api-client';
 
+/** Never derive eligibility from publication alone: a draft is still a version. */
+export function DeleteEmptyDefinition({
+  locale,
+  organizationId,
+  target,
+  onDeleted,
+}: {
+  locale: Locale;
+  organizationId: string;
+  target: StandardResponse | DocumentTypeResponse;
+  onDeleted: (message: string) => Promise<void>;
+}) {
+  const confirm = useConfirmProps(locale);
+  const ar = locale === 'ar';
+  const standard = 'versionCount' in target;
+  const count = standard ? target.versionCount : target.standardCount;
+  if (count !== 0) {
+    return (
+      <small className="pc-hint">
+        {standard
+          ? ar
+            ? 'يتعذّر الحذف لوجود إصدارات. يمكنك أرشفة المعيار.'
+            : 'This standard has versions. Archive it instead.'
+          : ar
+            ? 'يتعذّر الحذف لارتباط النوع بمعايير، بما فيها المؤرشفة.'
+            : 'Linked standards, including archived ones, prevent deletion.'}
+      </small>
+    );
+  }
+  const name = standard
+    ? target.code
+    : ar && target.nameAr
+      ? target.nameAr + ' · ' + target.name
+      : target.name;
+  const title = standard
+    ? ar
+      ? 'حذف المعيار'
+      : 'Delete standard'
+    : ar
+      ? 'حذف نوع المستند'
+      : 'Delete document type';
+  return (
+    <ConfirmAction
+      {...confirm}
+      label={ar ? 'حذف' : 'Delete'}
+      ariaLabel={title + ' ' + name}
+      title={title}
+      intro={
+        ar
+          ? `سيُحذف «${name}» نهائيًا. لا يمكن التراجع عن الحذف. للإخفاء المؤقت استخدم الأرشفة.`
+          : `Permanently delete “${name}”? This cannot be undone. Use archive to hide it temporarily.`
+      }
+      danger
+      buttonClassName="pc-btn pc-btn-danger pc-btn-sm"
+      confirmLabel={ar ? 'حذف نهائي' : 'Delete permanently'}
+      describeError={(error) =>
+        error instanceof ApiError && [404, 409, 412].includes(error.status)
+          ? {
+              message: ar
+                ? 'تعذّر الحذف. قد يكون السجل تغيّر أو ارتبط ببيانات أخرى. حدّث القائمة.'
+                : 'Cannot delete. The record may have changed or gained links. Refresh the list.',
+              reauth: false,
+            }
+          : confirm.describeError(error)
+      }
+      onConfirm={async () => {
+        if (standard)
+          await standardsApi.deleteStandard(organizationId, target.id, target.updatedAt);
+        else await standardsApi.deleteDocumentType(organizationId, target.id, target.updatedAt);
+        await onDeleted(ar ? `تم حذف «${name}».` : `Deleted “${name}”.`);
+      }}
+    />
+  );
+}
+
 function useConfirmProps(locale: Locale) {
   const messages = getStandardsMessages(locale);
   return {

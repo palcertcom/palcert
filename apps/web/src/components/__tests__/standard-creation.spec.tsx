@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import DocumentTypesPage from '@/app/[locale]/organizations/[organizationId]/document-types/page';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import StandardsPage from '@/app/[locale]/organizations/[organizationId]/standards/page';
 import { getStandardsMessages } from '@/i18n/standards-messages';
@@ -10,6 +11,8 @@ const api = vi.hoisted(() => ({
   standards: vi.fn(),
   documentTypes: vi.fn(),
   createStandard: vi.fn(),
+  deleteStandard: vi.fn(),
+  deleteDocumentType: vi.fn(),
 }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -113,4 +116,119 @@ it('prepares sixteen distinct PDF definitions without publishing', async () => {
     nameAr: 'PDF · العربية · IEEE',
     nameEn: 'PDF · Arabic · IEEE',
   });
+});
+
+const emptyStandard = {
+  id: 'new',
+  code: 'TEST.EMPTY',
+  versionCount: 0,
+  nameEn: 'Unused',
+  nameAr: 'فارغ',
+  publishedVersionLabel: null,
+  documentTypeName: 'Thesis',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
+const emptyType = {
+  id: 'type',
+  name: 'Thesis',
+  nameAr: 'رسالة',
+  systemCategory: 'THESIS',
+  status: 'ACTIVE',
+  standardCount: 0,
+  updatedAt: emptyStandard.updatedAt,
+};
+
+it('requires confirmation, allows cancellation, and removes an empty standard using the version seen', async () => {
+  access.add('standard:definition:archive');
+  api.standards.mockResolvedValueOnce({ items: [emptyStandard], nextCursor: null });
+  render(<StandardsPage />);
+  const open = await screen.findByRole('button', { name: 'حذف المعيار TEST.EMPTY' });
+  fireEvent.click(open);
+  expect(screen.getByText(/سيُحذف/)).toHaveTextContent('TEST.EMPTY');
+  fireEvent.click(screen.getByRole('button', { name: m.cancel }));
+  expect(api.deleteStandard).not.toHaveBeenCalled();
+  fireEvent.click(open);
+  fireEvent.click(screen.getByRole('button', { name: 'حذف نهائي' }));
+  await waitFor(() =>
+    expect(api.deleteStandard).toHaveBeenCalledExactlyOnceWith(
+      'demo',
+      'new',
+      emptyStandard.updatedAt,
+    ),
+  );
+  await waitFor(() => expect(screen.queryByText('TEST.EMPTY')).not.toBeInTheDocument());
+});
+it('keeps delete hidden for read-only users even if the standard is empty', async () => {
+  api.standards.mockResolvedValue({ items: [emptyStandard], nextCursor: null });
+  render(<StandardsPage />);
+  await screen.findByText('TEST.EMPTY');
+  expect(screen.queryByRole('button', { name: /حذف/ })).toBeNull();
+});
+it('protects draft standards and linked document types from deletion', async () => {
+  access.add('standard:definition:archive');
+  access.add('standard:document-type:manage');
+  api.standards.mockResolvedValue({
+    items: [{ ...emptyStandard, versionCount: 1 }],
+    nextCursor: null,
+  });
+  api.documentTypes.mockResolvedValue({
+    items: [{ ...emptyType, standardCount: 1 }],
+    nextCursor: null,
+  });
+  render(
+    <>
+      <StandardsPage />
+      <DocumentTypesPage />
+    </>,
+  );
+  await screen.findByText(/لوجود إصدارات/);
+  await screen.findByText(/لارتباط النوع/);
+  expect(screen.queryByRole('button', { name: /حذف/ })).toBeNull();
+});
+it('deletes an unlinked archived document type only after confirmation', async () => {
+  access.add('standard:document-type:manage');
+  api.documentTypes
+    .mockResolvedValueOnce({ items: [{ ...emptyType, status: 'ARCHIVED' }], nextCursor: null })
+    .mockResolvedValue({ items: [], nextCursor: null });
+  render(<DocumentTypesPage />);
+  fireEvent.click(await screen.findByRole('button', { name: /حذف نوع المستند/ }));
+  expect(api.deleteDocumentType).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'حذف نهائي' }));
+  await waitFor(() =>
+    expect(api.deleteDocumentType).toHaveBeenCalledExactlyOnceWith(
+      'demo',
+      'type',
+      emptyType.updatedAt,
+    ),
+  );
+  await waitFor(() => expect(screen.queryByRole('button', { name: /حذف نوع المستند/ })).toBeNull());
+});
+it('requires a choice among multiple types and never prefixes a full matching code twice', async () => {
+  access.add('standard:definition:create');
+  api.documentTypes.mockResolvedValue({
+    items: [{ ...emptyType, id: 'doctoral', name: 'PhD' }, emptyType],
+  });
+  render(<StandardsPage />);
+  fireEvent.click(screen.getByText('+ ' + m.newStandard));
+  await screen.findByRole('option', { name: 'Thesis' });
+  const full = 'REF1.AR.APA7.PDF.IUG.MASTER.GEN';
+  const code = screen.getByLabelText(m.standardCode);
+  fireEvent.change(screen.getByLabelText('قالب معيار PDF'), {
+    target: { value: 'REF1.AR.APA7.PDF' },
+  });
+  fireEvent.change(code, { target: { value: full } });
+  const create = screen.getByRole('button', { name: m.create });
+  expect(create).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(m.documentType), { target: { value: 'type' } });
+  fireEvent.change(code, { target: { value: 'REF1.AR.APA7.PDF.' + full } });
+  expect(create).toBeDisabled();
+  fireEvent.change(code, { target: { value: full.replace('.AR.', '.EN.') } });
+  expect(create).toBeDisabled();
+  fireEvent.change(code, { target: { value: full } });
+  fireEvent.click(create);
+  await screen.findByText(m.saved);
+  expect(api.createStandard).toHaveBeenCalledExactlyOnceWith(
+    'demo',
+    expect.objectContaining({ code: full, documentTypeId: 'type' }),
+  );
 });

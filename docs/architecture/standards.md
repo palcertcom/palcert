@@ -189,3 +189,19 @@ phase defines *what* a document will be checked against. Phase 4 added the
 engine that checks synthetic facts against these rules
 ([rule-engine.md](rule-engine.md)); real documents arrive with the parsers of
 Phase 6 onward.
+
+## Removing an unused definition
+
+The organization lists offer permanent deletion after confirmation. Use
+`DELETE` on the document type or standard resource with its last observed
+`updatedAt` as a quoted `If-Match` value. The document type management and
+standard archive permissions apply respectively. A missing precondition
+returns 400. A stale row or dependency returns 409. An unknown or out-of-scope
+record returns 404. Success returns 204 and releases the name or code.
+
+Only empty definitions qualify. A single draft, historical version, or import
+prevents standard deletion. Even archived standards prevent document type
+deletion. Use archive for linked records. The tenant transaction locks the
+parent before checking counts, keeps foreign key restrictions in effect, and
+records the audit event atomically. These actions never remove documents,
+checks, reports, or versions.

@@ -47,6 +47,52 @@ describe('Standards authoring (e2e)', () => {
   const owner = (): TenantFixture['owner']['client'] => tenant.owner.client;
 
   // -------------------------------------------------------------------------
+  describe('deleting empty definitions', () => {
+    async function remove(path: string) {
+      const current = await owner().get(path);
+      expect(current.status).toBe(200);
+      return owner().delete(path, undefined, {
+        headers: { 'If-Match': JSON.stringify(current.body.updatedAt) },
+      });
+    }
+
+    it('only removes unused rows and frees the code and type name', async () => {
+      const org = tenant.organizationId;
+      const type = await createDocumentType(owner(), org);
+      const standard = await createStandard(owner(), org, type.id);
+      const s = `${base()}/${standard.id}`;
+      const d = `${documentTypesBase(org)}/${type.id}`;
+      expect((await owner().delete(s)).status).toBe(400);
+      expect(
+        (await owner().delete(s, undefined, { headers: { 'If-Match': '"stale"' } })).status,
+      ).toBe(409);
+      expect((await remove(d)).status).toBe(409);
+      expect((await owner().post(`${s}/archive`, {})).status).toBe(201);
+      expect((await remove(d)).status).toBe(409);
+      expect((await remove(s)).status).toBe(204);
+      expect((await owner().get(s)).status).toBe(404);
+      expect((await remove(d)).status).toBe(204);
+      expect((await owner().get(d)).status).toBe(404);
+      const replacement = await createDocumentType(owner(), org);
+      await createStandard(owner(), org, replacement.id);
+    });
+
+    it('preserves published versions after an attempted deletion', async () => {
+      const seeded = await seedDraft(owner(), tenant.organizationId);
+      await publishVersion(owner(), tenant.organizationId, seeded.standardId, seeded.versionId);
+      const path = `${base()}/${seeded.standardId}`;
+      expect((await remove(path)).status).toBe(409);
+      expect((await owner().get(path)).body.publishedVersionId).toBe(seeded.versionId);
+    });
+
+    it('refuses deletion even when the only version is an unpublished draft', async () => {
+      const draft = await seedDraft(owner(), tenant.organizationId);
+      const path = `${base()}/${draft.standardId}`;
+      expect((await remove(path)).status).toBe(409);
+      expect((await owner().get(`${path}/versions/${draft.versionId}`)).status).toBe(200);
+    });
+  });
+
   describe('document types', () => {
     it('creates a document type with a system category and an organization name', async () => {
       const response = await owner().post(documentTypesBase(tenant.organizationId), {
