@@ -177,6 +177,8 @@ class EquationNode:
     paragraph_node_id: str | None = None
     #: A number written beside it in that paragraph, e.g. ``3.1`` for "(3.1)".
     number: str | None = None
+    # Internal only. No guessed inherited math sizing and no mutation.
+    explicit_sizes: tuple[int, ...] | None = None
 
     def to_json(self) -> dict[str, object]:
         payload: dict[str, object] = {

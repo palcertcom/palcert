@@ -26,6 +26,8 @@ export interface SmartFixMessages {
   readonly aiConsent: string;
   readonly comparison: string;
   readonly printReport: string;
+  readonly beforeReport: string;
+  readonly afterReport: string;
   readonly downloadWord: string;
   readonly comparisonRows: readonly [string, string, string, string, string];
   readonly docxMode: string;
@@ -99,6 +101,8 @@ export interface SmartFixMessages {
 
 const en: SmartFixMessages = {
   comparison: 'Formatting check before and after correction',
+  beforeReport: 'Check report before correction',
+  afterReport: 'Recheck report after correction',
   printReport: 'Print report or save as PDF',
   downloadWord: 'Download the corrected Word copy',
   comparisonRows: [
@@ -280,6 +284,8 @@ const en: SmartFixMessages = {
 
 const ar: SmartFixMessages = {
   comparison: 'نتيجة فحص التنسيق قبل التصحيح وبعده',
+  beforeReport: 'تقرير التدقيق قبل التصحيح',
+  afterReport: 'تقرير إعادة التدقيق بعد التصحيح',
   printReport: 'طباعة التقرير أو حفظه بصيغة PDF',
   downloadWord: 'تنزيل نسخة Word المصححة',
   comparisonRows: [

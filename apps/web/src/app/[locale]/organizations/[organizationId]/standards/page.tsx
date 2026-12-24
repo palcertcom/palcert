@@ -1,7 +1,13 @@
 'use client';
 
+import { ProfileFields, profileCode } from '@/components/reference-profile';
+import {
+  profileLabel,
+  type ReferenceProfile,
+} from '@palcert/contracts/standards/reference-profile';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { StandardImportWizard } from '@/components/standard-transfer';
 import { AcademicStandards } from '@/components/academic-standards';
 import { FormError, FormSuccess } from '@/components/auth-form';
 import { DataTable, type DataColumn } from '@/components/ui/data-table';
@@ -30,7 +36,10 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [profile, setProfile] = useState<ReferenceProfile | null>(null);
   const [code, setCode] = useState('');
   const [nameEn, setNameEn] = useState('');
   const [nameAr, setNameAr] = useState('');
@@ -85,17 +94,29 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
 
   async function create(): Promise<void> {
     setError(null);
+    if (saving) return;
+    setSaving(true);
     setNotice(null);
+    setCreatedId(null);
     try {
-      await standardsApi.createStandard(organizationId, { documentTypeId, code, nameEn, nameAr });
+      const created = await standardsApi.createStandard(organizationId, {
+        documentTypeId,
+        code: profileCode(code, profile),
+        nameEn: nameEn.trim(),
+        nameAr: nameAr.trim(),
+      });
+      setCreatedId(created.id);
       setNotice(messages.saved);
       setCreating(false);
       setCode('');
+      setProfile(null);
       setNameEn('');
       setNameAr('');
       await load();
     } catch (caught) {
       setError(describe(caught));
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -117,6 +138,7 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
       cell: (standard) => (
         <span className="pc-cell-stack">
           <bdi>{standard.nameEn}</bdi>
+          <small>{profileLabel(standard.code, locale)}</small>
           <span className="pc-hint" dir="rtl" lang="ar">
             {standard.nameAr}
           </span>
@@ -180,6 +202,19 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
       {error !== null && <FormError message={error} />}
       {notice !== null && <FormSuccess message={notice} />}
 
+      {createdId && canImport && (
+        <p>
+          <Link href={base + '/' + createdId}>{transfer.openCreated}</Link>
+        </p>
+      )}
+      {canCreate && canImport && !creating && permissions.has('standard:definition:read') && (
+        <StandardImportWizard
+          organizationId={organizationId}
+          locale={locale}
+          canCreateStandard
+          template="word"
+        />
+      )}
       {canCreate && !creating && (
         <AcademicStandards
           key={organizationId}
@@ -231,6 +266,7 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
               <p className="pc-hint">{messages.standardCodeHint}</p>
             </div>
             <div className="pc-field">
+              <ProfileFields code={code} profile={profile} change={setProfile} locale={locale} />
               <label htmlFor="standardNameEn">{messages.nameEn}</label>
               <input
                 id="standardNameEn"
@@ -255,8 +291,23 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
               />
             </div>
             <div className="pc-actions">
-              <button type="submit">{messages.create}</button>
-              <button type="button" className="secondary" onClick={() => setCreating(false)}>
+              <button
+                type="submit"
+                disabled={
+                  saving ||
+                  !documentTypeId ||
+                  profileCode(code, profile).length > 64 ||
+                  [code, nameAr, nameEn].some((value) => value.trim().length < 2)
+                }
+              >
+                {messages.create}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled={saving}
+                onClick={() => setCreating(false)}
+              >
                 {messages.cancel}
               </button>
             </div>
@@ -309,5 +360,9 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
 }
 
 export default function StandardsPage() {
-  return <OrganizationShell>{(state) => <StandardsSection {...state} />}</OrganizationShell>;
+  return (
+    <OrganizationShell>
+      {(state) => <StandardsSection key={state.organizationId} {...state} />}
+    </OrganizationShell>
+  );
 }

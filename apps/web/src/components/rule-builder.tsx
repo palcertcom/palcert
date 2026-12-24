@@ -1,5 +1,6 @@
 'use client';
 
+import { referenceStyles } from '@palcert/contracts/standards/reference-profile';
 import { useMemo, useState, type FormEvent } from 'react';
 import type { StandardsMessages } from '@/i18n/standards-messages';
 import type { RuleResponse, RuleSchemaResponse } from '@/lib/api-client';
@@ -251,6 +252,26 @@ export interface FieldIssue {
 }
 
 const layoutOptions = {
+  equationRunSize: { category: 'EQUATIONS', unit: 'POINT', types: ['EQUATION'] },
+  referenceThirdPageBlank: { category: 'PAGINATION', unit: '', types: ['DOCUMENT'] },
+  referenceNumberingContinuous: { category: 'PAGINATION', unit: '', types: ['DOCUMENT'] },
+  indexBookmarksResolved: { category: 'TABLE_OF_CONTENTS', unit: '', types: ['DOCUMENT'] },
+  referenceIndexPagesMatch: { category: 'TABLE_OF_CONTENTS', unit: '', types: ['DOCUMENT'] },
+  referenceChaptersStartPage: { category: 'PAGINATION', unit: '', types: ['DOCUMENT'] },
+  declaredBibliographyStyle: { category: 'CITATIONS', unit: 'TEXT', types: ['DOCUMENT'] },
+  captionSequenceMatches: { category: 'CAPTIONS', unit: '', types: ['TABLE', 'FIGURE'] },
+  tableCellFontSize: { category: 'TABLES', unit: 'POINT', types: ['PARAGRAPH'] },
+  bodyParagraphAlignment: { category: 'TYPOGRAPHY', unit: 'TEXT', types: ['PARAGRAPH'] },
+  bodyFontFamily: { category: 'TYPOGRAPHY', unit: 'TEXT', types: ['PARAGRAPH'] },
+  bodyFontSize: { category: 'TYPOGRAPHY', unit: 'POINT', types: ['PARAGRAPH'] },
+  bodyLanguage: { category: 'TYPOGRAPHY', unit: 'TEXT', types: ['PARAGRAPH'] },
+  bodyLanguageComplexScript: { category: 'TYPOGRAPHY', unit: 'TEXT', types: ['PARAGRAPH'] },
+  bodySpacingBefore: { category: 'TYPOGRAPHY', unit: 'POINT', types: ['PARAGRAPH'] },
+  bodySpacingAfter: { category: 'TYPOGRAPHY', unit: 'POINT', types: ['PARAGRAPH'] },
+  bodyLineSpacing: { category: 'SPACING', unit: 'LINES', types: ['PARAGRAPH'] },
+  bodyLineSpacingMode: { category: 'TYPOGRAPHY', unit: 'TEXT', types: ['PARAGRAPH'] },
+  bodyTextColor: { category: 'TYPOGRAPHY', unit: 'TEXT', types: ['PARAGRAPH'] },
+  bodyUnderline: { category: 'TYPOGRAPHY', unit: 'TEXT', types: ['PARAGRAPH'] },
   referenceTop: {
     category: 'PAGINATION',
     unit: 'POINT',
@@ -696,13 +717,36 @@ export function RuleBuilder({
 
             {draft.valueType === 'STRING' && (
               <Field label={messages.expectedValue} name="expected.text" issues={issuesByPath}>
-                {(control) => (
-                  <input
-                    {...control}
-                    value={draft.textValue}
-                    onChange={(event) => set('textValue', event.target.value)}
-                  />
-                )}
+                {(control) =>
+                  draft.scopeKind === 'DOCUMENT' &&
+                  draft.property === 'declaredBibliographyStyle' ? (
+                    <select
+                      {...control}
+                      value={draft.textValue}
+                      onChange={(event) => set('textValue', event.target.value)}
+                    >
+                      <option value="">—</option>
+                      {[
+                        ...new Set([
+                          ...Object.values(referenceStyles).map((style) => style[2]),
+                          draft.textValue,
+                        ]),
+                      ]
+                        .filter(Boolean)
+                        .map((style) => (
+                          <option key={style} value={style}>
+                            {style}
+                          </option>
+                        ))}
+                    </select>
+                  ) : (
+                    <input
+                      {...control}
+                      value={draft.textValue}
+                      onChange={(event) => set('textValue', event.target.value)}
+                    />
+                  )
+                }
               </Field>
             )}
 

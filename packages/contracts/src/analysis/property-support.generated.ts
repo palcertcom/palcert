@@ -41,6 +41,300 @@ export const DOCUMENT_PROPERTY_SUPPORT_REGISTRY = {
   ],
   properties: [
     {
+      name: 'equationRunSize',
+      scopes: ['ELEMENT'],
+      valueKind: 'NUMBER',
+      unit: 'POINT',
+      docx: {
+        support: 'EXACT',
+        note: 'Explicit native math run size only',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+      elementTypes: ['EQUATION'],
+    },
+    {
+      scopes: ['DOCUMENT'],
+      valueKind: 'BOOLEAN',
+      unit: null,
+      name: 'referenceThirdPageBlank',
+      docx: {
+        support: 'DERIVED',
+        note: 'Blank third reference page',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+    },
+    {
+      scopes: ['DOCUMENT'],
+      valueKind: 'BOOLEAN',
+      unit: null,
+      name: 'referenceNumberingContinuous',
+      docx: {
+        support: 'DERIVED',
+        note: 'Roman and decimal reference numbering',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+    },
+    {
+      scopes: ['DOCUMENT'],
+      valueKind: 'BOOLEAN',
+      unit: null,
+      name: 'indexBookmarksResolved',
+      docx: {
+        support: 'DERIVED',
+        note: 'Cached PAGEREF links resolve to unique bookmarks',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+    },
+    {
+      scopes: ['DOCUMENT'],
+      valueKind: 'BOOLEAN',
+      unit: null,
+      name: 'referenceIndexPagesMatch',
+      docx: {
+        support: 'DERIVED',
+        note: 'Index numbers match reference targets',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+    },
+    {
+      scopes: ['DOCUMENT'],
+      valueKind: 'BOOLEAN',
+      unit: null,
+      name: 'referenceChaptersStartPage',
+      docx: {
+        support: 'DERIVED',
+        note: 'Chapters start on fresh reference pages',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+    },
+    {
+      scopes: ['DOCUMENT'],
+      valueKind: 'STRING',
+      unit: null,
+      name: 'declaredBibliographyStyle',
+      docx: {
+        support: 'DERIVED',
+        note: 'Declared Word bibliography style',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+    },
+    {
+      name: 'captionSequenceMatches',
+      scopes: ['ELEMENT'],
+      valueKind: 'BOOLEAN',
+      unit: null,
+      docx: {
+        support: 'DERIVED',
+        note: 'Caption sequence within chapter',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+      elementTypes: ['TABLE', 'FIGURE'],
+    },
+    {
+      name: 'tableCellFontSize',
+      scopes: ['ELEMENT'],
+      valueKind: 'NUMBER',
+      unit: 'POINT',
+      docx: {
+        support: 'DERIVED',
+        note: 'Table cell text size',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+      elementTypes: ['PARAGRAPH'],
+    },
+    {
+      name: 'bodyParagraphAlignment',
+      scopes: ['ELEMENT'],
+      valueKind: 'STRING',
+      unit: null,
+      docx: {
+        support: 'DERIVED',
+        note: 'English prose · paragraphAlignment',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+      elementTypes: ['PARAGRAPH'],
+    },
+    {
+      name: 'bodyFontFamily',
+      scopes: ['ELEMENT'],
+      valueKind: 'STRING',
+      unit: null,
+      docx: {
+        support: 'DERIVED',
+        note: 'English prose · fontFamily',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+      elementTypes: ['PARAGRAPH'],
+    },
+    {
+      name: 'bodyFontSize',
+      scopes: ['ELEMENT'],
+      valueKind: 'NUMBER',
+      unit: 'POINT',
+      docx: {
+        support: 'DERIVED',
+        note: 'English prose · fontSize',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+      elementTypes: ['PARAGRAPH'],
+    },
+    {
+      name: 'bodyLanguage',
+      scopes: ['ELEMENT', 'METADATA'],
+      valueKind: 'STRING',
+      unit: null,
+      docx: {
+        support: 'DERIVED',
+        note: 'English prose · language',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+      elementTypes: ['PARAGRAPH'],
+    },
+    {
+      name: 'bodyLanguageComplexScript',
+      scopes: ['ELEMENT'],
+      valueKind: 'STRING',
+      unit: null,
+      docx: {
+        support: 'DERIVED',
+        note: 'English prose · languageComplexScript',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+      elementTypes: ['PARAGRAPH'],
+    },
+    {
+      name: 'bodySpacingBefore',
+      scopes: ['ELEMENT'],
+      valueKind: 'NUMBER',
+      unit: 'POINT',
+      docx: {
+        support: 'DERIVED',
+        note: 'English prose · spacingBefore',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+      elementTypes: ['PARAGRAPH'],
+    },
+    {
+      name: 'bodySpacingAfter',
+      scopes: ['ELEMENT'],
+      valueKind: 'NUMBER',
+      unit: 'POINT',
+      docx: {
+        support: 'DERIVED',
+        note: 'English prose · spacingAfter',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+      elementTypes: ['PARAGRAPH'],
+    },
+    {
+      name: 'bodyLineSpacing',
+      scopes: ['ELEMENT'],
+      valueKind: 'NUMBER',
+      unit: null,
+      docx: {
+        support: 'DERIVED',
+        note: 'English prose · lineSpacing',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+      elementTypes: ['PARAGRAPH'],
+    },
+    {
+      name: 'bodyLineSpacingMode',
+      scopes: ['ELEMENT'],
+      valueKind: 'STRING',
+      unit: null,
+      docx: {
+        support: 'DERIVED',
+        note: 'English prose · lineSpacingMode',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+      elementTypes: ['PARAGRAPH'],
+    },
+    {
+      name: 'bodyTextColor',
+      scopes: ['ELEMENT'],
+      valueKind: 'STRING',
+      unit: null,
+      docx: {
+        support: 'DERIVED',
+        note: 'English prose · textColor',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+      elementTypes: ['PARAGRAPH'],
+    },
+    {
+      name: 'bodyUnderline',
+      scopes: ['ELEMENT'],
+      valueKind: 'STRING',
+      unit: null,
+      docx: {
+        support: 'DERIVED',
+        note: 'English prose · underline',
+      },
+      pdf: {
+        support: 'UNSUPPORTED',
+        note: 'Word evidence only',
+      },
+      elementTypes: ['PARAGRAPH'],
+    },
+    {
       name: 'referenceTop',
       scopes: ['ELEMENT'],
       valueKind: 'NUMBER',

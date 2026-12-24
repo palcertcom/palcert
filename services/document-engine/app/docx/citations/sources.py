@@ -109,6 +109,7 @@ class SourceStore:
     #: makes tag matching ambiguous for those tags specifically, which is a
     #: different thing from the store being unreadable.
     duplicate_tags: tuple[str, ...] = field(default_factory=tuple)
+    declared_style: str | None = None
 
     @property
     def exact(self) -> bool:
@@ -148,6 +149,27 @@ def discover_source_store(package: DocxPackage, main_part: str) -> SourceStore:
     return _read_sources(candidates[0])
 
 
+def _declared_style(root: Element) -> str | None:
+    # Only normalized declarations. No path or arbitrary document string escapes.
+    known = {
+        "apa7": "APA_7",
+        "apa7th": "APA_7",
+        "apa7thedition": "APA_7",
+        "apa6": "APA_6",
+        "apa6thedition": "APA_6",
+        "chicago": "CHICAGO",
+        "ieee": "IEEE",
+        "mla": "MLA",
+    }
+    values = set()
+    for name in ("StyleName", "SelectedStyle"):
+        text = root.get(name, "").strip().lstrip(chr(92)).casefold().removesuffix(".xsl")
+        key = "".join(text.split()).replace("-", "").replace("_", "")
+        if key in known:
+            values.add(known[key])
+    return values.pop() if len(values) == 1 else None
+
+
 def _read_sources(root: Element) -> SourceStore:
     records: list[BibliographySourceRecord] = []
     seen: set[str] = set()
@@ -184,6 +206,7 @@ def _read_sources(root: Element) -> SourceStore:
         sources=tuple(records),
         truncated=truncated,
         duplicate_tags=tuple(duplicates),
+        declared_style=_declared_style(root),
     )
 
 

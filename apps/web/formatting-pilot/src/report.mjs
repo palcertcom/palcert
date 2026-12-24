@@ -35,7 +35,13 @@ export const corrections = (r) =>
       : 'PDF ' + c.index + '  :  ' + c.printed + ' ≠ ' + c.target,
   );
 export const guide = 'https://research.iugaza.edu.ps/قوالب-وطرق-التوثيق-المعتمدة/';
-export async function renderReport(r, name, date) {
+// Both formats share the same paginated A4 renderer. A stored determination
+// and supplementary layout observations always have separate headings.
+export async function renderReport(r, name, date, figures = [], account = null) {
+  const pages = account ? await renderPages(account, account.name, account.date, []) : [];
+  return imagePDF([...pages, ...(await renderPages(r, name, date, figures, pages.length))]);
+}
+async function renderPages(r, name, date, figures, offset = 0) {
   const canvas = globalThis.document.createElement('canvas');
   canvas.width = 1684;
   canvas.height = 2382;
@@ -81,7 +87,10 @@ export async function renderReport(r, name, date) {
     font(sz, b);
     const rows = [];
     let pending = '';
-    for (const token of s.split(' ')) {
+    for (const token of s.split(/\s+/).flatMap((word) => {
+      if (ctx.measureText(word).width <= w) return [word];
+      return word.match(/.{1,12}/gu) ?? [];
+    })) {
       const next = pending ? pending + ' ' + token : token;
       if (pending && ctx.measureText(next).width > w) {
         rows.push(pending);
@@ -97,10 +106,11 @@ export async function renderReport(r, name, date) {
     write('PalCert', 54, 63, 27, true, green, 'left', 140, 'ltr');
     write(name, 788, 45, 18, true, navy, 'right', 530);
     write(
-      (r.lang === 'ar' ? 'الرسالة العربية' : 'الرسالة الإنجليزية') +
-        '   |   ' +
-        r.total +
-        ' صفحة   |   تقرير تجريبي',
+      r.subtitle ??
+        (r.lang === 'ar' ? 'الرسالة العربية' : 'الرسالة الإنجليزية') +
+          '   |   ' +
+          r.total +
+          ' صفحة   |   تقرير تجريبي',
       788,
       70,
       15,
@@ -111,8 +121,28 @@ export async function renderReport(r, name, date) {
   }
   async function finish() {
     rect(54, 1122, 734, 1, line);
-    write('قوالب الجامعة الإسلامية بغزة  •  research.iugaza.edu.ps', 788, 1153, 14, false, green);
-    write(date + '    |    ' + (images.length + 1), 54, 1153, 14, false, gray, 'left', 210, 'ltr');
+    if (offset + images.length >= 150) throw new Error('REPORT_LIMIT');
+    write(
+      r.footer ?? 'قوالب الجامعة الإسلامية بغزة  •  research.iugaza.edu.ps',
+      788,
+      1153,
+      14,
+      false,
+      green,
+      'right',
+      505,
+    );
+    write(
+      date + '    |    ' + (offset + images.length + 1),
+      54,
+      1153,
+      14,
+      false,
+      gray,
+      'left',
+      210,
+      'ltr',
+    );
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.94));
     if (!blob) throw new Error('EXPORT');
     images.push({
@@ -134,9 +164,24 @@ export async function renderReport(r, name, date) {
   function tableHead(title, isReview) {
     heading(title);
     rect(54, y, 734, 38, isReview ? gray : navy);
-    write(isReview ? 'موضع المراجعة' : 'الخطأ', 775, y + 26, 16, true, paper);
-    write('صفحات PDF', 580, y + 26, 16, true, paper);
-    write(isReview ? 'طريقة التحقق' : 'طريقة التصحيح', 405, y + 26, 16, true, paper);
+    const links = title === 'تفاصيل الربط بالمراجع';
+    write(
+      links ? 'تاريخ المدخل' : isReview ? 'موضع المراجعة' : 'الخطأ',
+      775,
+      y + 26,
+      16,
+      true,
+      paper,
+    );
+    write(r.account || r.audit ? 'الموضع' : 'صفحات PDF', 580, y + 26, 16, true, paper);
+    write(
+      links ? 'مواضع الاستشهاد المحتملة' : isReview ? 'طريقة التحقق' : 'طريقة التصحيح',
+      405,
+      y + 26,
+      16,
+      true,
+      paper,
+    );
     y += 38;
   }
   async function table(rows, title, isReview) {
@@ -145,40 +190,61 @@ export async function renderReport(r, name, date) {
     for (const row of rows) {
       const cells = [
         wrap(row.title, 169, 16, true),
-        wrap(ranges(row.pages), 148, 15, false),
+        wrap(row.location ?? ranges(row.pages), 148, 15, false),
         wrap(row.fix, 335, 16, false),
       ];
-      const h = Math.max(...cells.map((a) => a.length)) * 22 + 14;
-      if ((await room(h + (first ? 76 : 0))) || first) tableHead(title, isReview);
-      first = false;
-      rect(54, y, 734, h, line);
-      rect(55, y, 732, h - 1, rows.indexOf(row) % 2 ? '#f2f7f7' : paper);
-      for (const x of [420, 595]) rect(x, y, 1, h, line);
-      cells.forEach((lines, i) =>
-        lines.forEach((t, j) =>
-          write(
-            t,
-            [775, 580, 405][i],
-            y + 22 + j * 22,
-            i === 1 ? 15 : 16,
-            i === 0,
-            navy,
-            'right',
-            [169, 148, 335][i],
-            i === 1 ? 'ltr' : 'rtl',
+      // Split long location lists and guidance instead of clipping them.
+      for (let start = 0; start < Math.max(...cells.map((a) => a.length)); start += 38) {
+        const part = cells.map((a) => a.slice(start, start + 38));
+        const h = Math.max(...part.map((a) => a.length)) * 22 + 14;
+        if ((await room(h + (first ? 76 : 0))) || first) tableHead(title, isReview);
+        first = false;
+        rect(54, y, 734, h, line);
+        rect(55, y, 732, h - 1, rows.indexOf(row) % 2 ? '#f2f7f7' : paper);
+        for (const x of [420, 595]) rect(x, y, 1, h, line);
+        part.forEach((lines, i) =>
+          lines.forEach((t, j) =>
+            write(
+              t,
+              [775, 580, 405][i],
+              y + 22 + j * 22,
+              i === 1 ? 15 : 16,
+              i === 0,
+              navy,
+              'right',
+              [169, 148, 335][i],
+              i === 1 ? 'ltr' : 'rtl',
+            ),
           ),
-        ),
-      );
-      y += h;
+        );
+        y += h;
+      }
     }
     y += 10;
   }
   header();
   rect(54, y, 734, 94, pale);
   rect(782, y, 6, 94, accent);
-  write(verdicts[r.verdict], 760, y + 38, 27, true, accent);
-  write(status(r), 760, y + 72, 17);
+  write(r.headline ?? verdicts[r.verdict], 760, y + 38, 27, true, accent);
+  write(r.summary ?? status(r), 760, y + 72, 17);
   y += 105;
+  if (r.account) {
+    write(r.standard, 788, y + 22, 17, true, navy, 'right', 730);
+    if (r.profile) {
+      y += 32;
+      write(
+        r.profile + ' • المتطلبات المعلنة لا تثبت مطابقة كل مرجع. راجع القواعد المقاسة.',
+        788,
+        y + 22,
+        15,
+        false,
+        gray,
+        'right',
+        730,
+      );
+    }
+    y += 42;
+  }
   if (r.engine) {
     await room(85);
     write(r.engine.summary, 788, y + 26, 16, true, green);
@@ -186,7 +252,7 @@ export async function renderReport(r, name, date) {
     y += 78;
     await table(r.engine.rows, 'مخالفات المحرك • قد تتكرر في فحص المتصفح', false);
   }
-  const inset = r.findings.filter((t) => t.code.startsWith('inset'));
+  const inset = r.account ? [] : r.findings.filter((t) => t.code.startsWith('inset'));
   const condensed = r.findings.filter((t) => !t.code.startsWith('inset'));
   if (inset.length > 1) {
     const side = r.lang === 'ar' ? 'الأيمن' : 'الأيسر';
@@ -207,13 +273,18 @@ export async function renderReport(r, name, date) {
   await room(152);
   heading(r.engine ? 'إحصاءات المتصفح' : 'الملخص الإحصائي');
   rect(54, y, 734, 88, '#ecf5f4');
-  metrics(r).forEach(([n, s], i) => {
+  (r.metrics ?? metrics(r)).forEach(([n, s], i) => {
     const x = 666 - i * 245;
     write(n, x, y + 37, 23, true, green, 'center', 220, 'ltr');
     write(s, x, y + 67, 14, false, navy, 'center', 225);
   });
   y += 100;
-  await table(r.review, 'ملاحظات للمراجعة البشرية', true);
+  await table(
+    r.review,
+    r.account || r.audit ? 'بنود تحتاج إلى تحقق' : 'ملاحظات للمراجعة البشرية',
+    true,
+  );
+  if (r.audit) await table(r.details, 'تفاصيل الربط بالمراجع', true);
   const checks = r.stats.indexDetails || [];
   if (checks.length) {
     await table(
@@ -238,12 +309,33 @@ export async function renderReport(r, name, date) {
       y += 31;
     }
   }
+  for (const figure of figures) {
+    if (figure.width < 2 || figure.height < 2) throw new Error('MISSING_PREVIEW');
+    const scale = Math.min(730 / figure.width, 785 / figure.height);
+    const h = figure.height * scale;
+    await room(h + 62);
+    heading(figure.getAttribute('aria-label') || 'معاينة الفهرس');
+    ctx.drawImage(figure, 421 - (figure.width * scale) / 2, y, figure.width * scale, h);
+    y += h + 18;
+  }
+  if (r.account) {
+    await room(85);
+    write('معرّف الفحص  •  ' + r.id, 788, y + 22, 14);
+    write('بصمة التقرير الأصلي', 788, y + 48, 14, false, gray, 'right', 155);
+    write(r.hash, 54, y + 48, 13, false, gray, 'left', 560, 'ltr');
+    y += 65;
+  }
   await room(70);
-  write('المواضع حسب ترتيب صفحات ملف PDF. حدّث الفهارس بعد التصحيح وأعد الفحص.', 788, y + 28, 15);
+  write(
+    r.note ?? 'المواضع حسب ترتيب صفحات ملف PDF. حدّث الفهارس بعد التصحيح وأعد الفحص.',
+    788,
+    y + 28,
+    15,
+  );
   write(scope, 788, y + 60, 16, true, green);
   await finish();
   canvas.width = 1;
-  return imagePDF(images);
+  return images;
 }
 
 export const reasonText = (d) =>

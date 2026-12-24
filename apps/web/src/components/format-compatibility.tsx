@@ -119,7 +119,7 @@ export function FormatCompatibility({
  * The three sentences a PDF user most needs and a DOCX user never sees: that
  * their scanned pages were not read and PalCert did not guess at the text,
  * that an untagged file has no headings to check against, and that PalCert
- * does not correct PDFs at all.
+ * only offers verified local page translations for PDF.
  */
 export function PdfDocumentNotes({
   locale,

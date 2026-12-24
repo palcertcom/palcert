@@ -19,12 +19,14 @@ from typing import Any
 
 from app.docx.analyzer import verify_source_integrity
 from app.docx.artifact import ANALYZER_NAME, ANALYZER_VERSION
+from app.docx.citations.producer import CitationEvidenceInput, build_citation_analysis
+from app.docx.citations.sources import discover_source_store
 from app.docx.document import read_document
 from app.docx.facts import build_fact_set
 from app.docx.limits import AnalyzerLimits
 from app.docx.model import ANALYSIS_SCHEMA_VERSION, StructuralModel
 from app.docx.package import DocxPackage, resolve_namespaces
-from app.docx.warnings import WarningCollector
+from app.docx.warnings import WarningCode, WarningCollector
 from app.engine.evaluation.engine import DeterministicRuleEngine, RuleDefinition
 from app.engine.facts.model import FACT_SCHEMA_VERSION, DocumentFactSet
 from app.engine.rules.outcomes import Outcome
@@ -179,12 +181,26 @@ def _plan_once(request: PlanRequest) -> tuple[SmartFixPlan, StructuralModel, Doc
     warnings = WarningCollector(request.limits)
     package = DocxPackage.open(io.BytesIO(request.content), request.limits, warnings)
     try:
-        result = read_document(package, request.limits, warnings)
+        result = read_document(package, request.limits, warnings, index_elements=True)
+        incomplete = warnings.has(WarningCode.PART_UNREADABLE)
+        store = discover_source_store(package, package.main_document_part())
+        citations = build_citation_analysis(
+            CitationEvidenceInput(
+                citation_fields=tuple(result.context.citation_fields),
+                bibliography_fields=tuple(result.context.bibliography_fields),
+                reference_paragraphs=tuple(result.context.reference_paragraphs),
+                store=store,
+                stories_incomplete=incomplete,
+            )
+        )
         root = package.parse_part(package.main_document_part())
         namespaces = resolve_namespaces(root.tag)
         refusal = safety.assess(package, result.model, namespaces)
         fact_set = DocumentFactSet.from_json(
             build_fact_set(
+                word=result,
+                declared_style=store.declared_style if store.exact else None,
+                citation_analysis=citations,
                 model=result.model,
                 document_id=request.document_id,
                 extractor_name=ANALYZER_NAME,

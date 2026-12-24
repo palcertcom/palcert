@@ -1,5 +1,7 @@
 'use client';
 
+import { ProfileFields, profileCode } from '@/components/reference-profile';
+import { type ReferenceProfile } from '@palcert/contracts/standards/reference-profile';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useId, useMemo, useRef, useState } from 'react';
@@ -19,6 +21,9 @@ import {
 const MAX_PACKAGE_BYTES = 5 * 1024 * 1024;
 const MAX_MB = MAX_PACKAGE_BYTES / (1024 * 1024);
 const PAGE = 100;
+// The institution supplies the package. Keep its rules out of public web assets.
+const WORD_TEMPLATE_HASH =
+  'sha256:0ab5df2d75ee8f90373ec4171bc1acf3b41459574fd703b4b458a8431979e1d0';
 
 // ---------------------------------------------------------------------------
 // Export
@@ -176,10 +181,12 @@ export function StandardImportWizard({
   organizationId,
   locale,
   canCreateStandard,
+  template,
 }: {
   organizationId: string;
   locale: Locale;
   canCreateStandard: boolean;
+  template?: 'word' | { standardId: string; versionId: string };
 }) {
   const m = getStandardTransferMessages(locale);
   const sm = getStandardsMessages(locale);
@@ -199,6 +206,7 @@ export function StandardImportWizard({
   const [open, setOpen] = useState<number | null>(null);
 
   const [mode, setMode] = useState<'NEW_STANDARD' | 'EXISTING_STANDARD'>('NEW_STANDARD');
+  const [profile, setProfile] = useState<ReferenceProfile | null>(null);
   const [code, setCode] = useState('');
   const [nameEn, setNameEn] = useState('');
   const [nameAr, setNameAr] = useState('');
@@ -215,35 +223,50 @@ export function StandardImportWizard({
 
   function reset(): void {
     setText(null);
+    setProfile(null);
     setPreview(null);
     setError(null);
     setSearch('');
     setCategory('');
     setInvalidOnly(false);
     setOpen(null);
+    setLimit(PAGE);
     setAcknowledge(false);
   }
 
   async function choose(file: File | undefined): Promise<void> {
     reset();
-    if (file === undefined) return;
-    if (file.size > MAX_PACKAGE_BYTES) {
+    if (template && !canCreateStandard) return;
+    if (file === undefined && typeof template !== 'object') return;
+    if (file && file.size > MAX_PACKAGE_BYTES) {
       setError(m.fileTooLarge(MAX_MB));
       return;
     }
     setReading(true);
     try {
-      const content = await file.text();
+      const content =
+        typeof template === 'object'
+          ? (
+              await standardsApi.exportVersion(
+                organizationId,
+                template.standardId,
+                template.versionId,
+              )
+            ).text
+          : await file!.text();
       const result = await standardsApi.previewImport(organizationId, content);
+      if (template === 'word' && result.packageHash !== WORD_TEMPLATE_HASH) {
+        setError(m.wordInvalid);
+        return;
+      }
       setText(content);
       setPreview(result);
-      setCode(result.standard.code);
+      setCode(typeof template === 'object' ? '' : result.standard.code);
       setNameEn(result.standard.nameEn);
       setNameAr(result.standard.nameAr);
       setVersionLabel(result.version.versionLabel);
-      setDocumentTypeId(
-        result.destination.documentTypes.find((type) => type.matchesCategory)?.id ?? '',
-      );
+      const compatible = result.destination.documentTypes.filter((type) => type.matchesCategory);
+      setDocumentTypeId(template && compatible.length !== 1 ? '' : (compatible[0]?.id ?? ''));
       setMode(canCreateStandard ? 'NEW_STANDARD' : 'EXISTING_STANDARD');
       setStandardId('');
     } catch (caught) {
@@ -279,21 +302,42 @@ export function StandardImportWizard({
     );
   }, [preview, search, category, invalidOnly]);
 
+  if (template && !canCreateStandard) return null;
   if (preview === null || text === null) {
+    if (typeof template === 'object') {
+      return (
+        <section className="pc-card">
+          <button
+            type="button"
+            className="secondary"
+            disabled={reading}
+            onClick={() => void choose(undefined)}
+          >
+            {reading ? m.reading : m.copyVersion}
+          </button>
+          <p className="pc-hint">{m.copyHint}</p>
+          {error !== null && <FormError message={error} />}
+        </section>
+      );
+    }
     return (
       <section className="pc-card pc-form-card" aria-labelledby="import-file-heading">
         <h2 id="import-file-heading" className="pc-card-title">
-          {m.importTitle}
+          {template ? m.wordTitle : m.importTitle}
         </h2>
-        <p className="pc-hint">{m.importIntro}</p>
+        <p className="pc-hint">{template ? m.wordIntro : m.importIntro}</p>
         <div className="pc-field">
-          <label htmlFor={ids.file}>{m.chooseFile}</label>
+          <label htmlFor={ids.file}>{template ? m.wordChoose : m.chooseFile}</label>
           <input
             id={ids.file}
             type="file"
             accept=".json,.palcert.json,application/json"
             disabled={reading}
-            onChange={(event) => void choose(event.target.files?.[0])}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = '';
+              void choose(file);
+            }}
           />
           <p className="pc-hint">{m.chooseFileHint(MAX_MB)}</p>
         </div>
@@ -303,11 +347,14 @@ export function StandardImportWizard({
     );
   }
 
-  const existingWithCode = preview.destination.existingStandardWithCode;
+  const normalizedCode = profileCode(code, profile);
+  const existingWithCode =
+    preview.destination.standards.find((item) => item.code === normalizedCode) ??
+    preview.destination.existingStandardWithCode;
   const codeCollides =
     mode === 'NEW_STANDARD' &&
     existingWithCode !== null &&
-    code.trim().toUpperCase() === existingWithCode.code;
+    normalizedCode === existingWithCode.code;
   const target =
     preview.destination.standards.find((standard) => standard.id === standardId) ?? null;
   const labelTaken =
@@ -320,12 +367,13 @@ export function StandardImportWizard({
     versionLabel.trim() !== '' &&
     (mode === 'NEW_STANDARD'
       ? canCreateStandard &&
-        code.trim() !== '' &&
+        normalizedCode !== '' &&
+        normalizedCode.length <= 64 &&
         nameEn.trim() !== '' &&
         nameAr.trim() !== '' &&
-        documentTypeId !== '' &&
+        matchingTypes.some((type) => type.id === documentTypeId) &&
         !codeCollides
-      : target !== null && target.compatible && !labelTaken);
+      : !template && target !== null && target.compatible && !labelTaken);
   const canSubmit =
     preview.canImport &&
     destinationReady &&
@@ -333,7 +381,7 @@ export function StandardImportWizard({
     !importing;
 
   async function submit(): Promise<void> {
-    if (preview === null || text === null) return;
+    if (!canSubmit || preview === null || text === null) return;
     setImporting(true);
     setError(null);
     try {
@@ -343,7 +391,7 @@ export function StandardImportWizard({
         mode,
         versionLabel: versionLabel.trim(),
         ...(mode === 'NEW_STANDARD'
-          ? { code: code.trim(), nameEn: nameEn.trim(), nameAr: nameAr.trim(), documentTypeId }
+          ? { code: normalizedCode, nameEn: nameEn.trim(), nameAr: nameAr.trim(), documentTypeId }
           : { standardId }),
         ...(latestImport === undefined ? {} : { acknowledgeDuplicate: acknowledge }),
       });
@@ -356,6 +404,18 @@ export function StandardImportWizard({
     }
   }
 
+  const cancelAction = template ? (
+    <button type="button" className="secondary" onClick={reset} disabled={importing}>
+      {m.cancel}
+    </button>
+  ) : (
+    <Link
+      className="pc-btn pc-btn-secondary"
+      href={`/${locale}/organizations/${organizationId}/standards`}
+    >
+      {m.cancel}
+    </Link>
+  );
   const shown = filtered.slice(0, limit);
 
   return (
@@ -365,8 +425,13 @@ export function StandardImportWizard({
           <h2 id="import-summary-heading" className="pc-card-title">
             {m.summaryHeading}
           </h2>
-          <button type="button" className="pc-btn pc-btn-secondary pc-btn-sm" onClick={reset}>
-            {m.chooseAnother}
+          <button
+            type="button"
+            className="pc-btn pc-btn-secondary pc-btn-sm"
+            onClick={reset}
+            disabled={importing}
+          >
+            {template ? m.cancel : m.chooseAnother}
           </button>
         </div>
         <dl className="pc-summary transfer-summary" data-testid="import-summary">
@@ -527,34 +592,38 @@ export function StandardImportWizard({
         </h2>
         {!preview.canImport && <FormError message={m.invalidBlocks} />}
 
-        <fieldset className="transfer-modes">
-          <legend className="pc-visually-hidden">{m.destinationHeading}</legend>
-          <label className="pc-check">
-            <input
-              type="radio"
-              name="import-mode"
-              checked={mode === 'NEW_STANDARD'}
-              disabled={!canCreateStandard}
-              onChange={() => setMode('NEW_STANDARD')}
-            />
-            <span>
-              {m.modeNew}
-              <span className="pc-hint transfer-note">{m.modeNewHint}</span>
-            </span>
-          </label>
-          <label className="pc-check">
-            <input
-              type="radio"
-              name="import-mode"
-              checked={mode === 'EXISTING_STANDARD'}
-              onChange={() => setMode('EXISTING_STANDARD')}
-            />
-            <span>
-              {m.modeExisting}
-              <span className="pc-hint transfer-note">{m.modeExistingHint}</span>
-            </span>
-          </label>
-        </fieldset>
+        {template ? (
+          <p className="pc-hint">{m.copyHint}</p>
+        ) : (
+          <fieldset className="transfer-modes">
+            <legend className="pc-visually-hidden">{m.destinationHeading}</legend>
+            <label className="pc-check">
+              <input
+                type="radio"
+                name="import-mode"
+                checked={mode === 'NEW_STANDARD'}
+                disabled={!canCreateStandard}
+                onChange={() => setMode('NEW_STANDARD')}
+              />
+              <span>
+                {m.modeNew}
+                <span className="pc-hint transfer-note">{m.modeNewHint}</span>
+              </span>
+            </label>
+            <label className="pc-check">
+              <input
+                type="radio"
+                name="import-mode"
+                checked={mode === 'EXISTING_STANDARD'}
+                onChange={() => setMode('EXISTING_STANDARD')}
+              />
+              <span>
+                {m.modeExisting}
+                <span className="pc-hint transfer-note">{m.modeExistingHint}</span>
+              </span>
+            </label>
+          </fieldset>
+        )}
 
         {mode === 'NEW_STANDARD' ? (
           <div className="pc-form">
@@ -565,9 +634,10 @@ export function StandardImportWizard({
                 ref={codeRef}
                 value={code}
                 dir="ltr"
-                onChange={(event) => setCode(event.target.value)}
+                onChange={(event) => setCode(event.target.value.toUpperCase())}
               />
             </div>
+            <ProfileFields code={code} profile={profile} change={setProfile} locale={locale} />
             {codeCollides && existingWithCode !== null && (
               <div className="pc-notice transfer-collision" role="alert">
                 <p>
@@ -582,7 +652,7 @@ export function StandardImportWizard({
                   >
                     {m.changeCode}
                   </button>
-                  {existingWithCode.compatible && (
+                  {!template && existingWithCode.compatible && (
                     <button
                       type="button"
                       className="secondary"
@@ -594,12 +664,7 @@ export function StandardImportWizard({
                       {m.importAsVersion}
                     </button>
                   )}
-                  <Link
-                    className="pc-btn pc-btn-secondary"
-                    href={`/${locale}/organizations/${organizationId}/standards`}
-                  >
-                    {m.cancel}
-                  </Link>
+                  {cancelAction}
                 </div>
               </div>
             )}
@@ -702,19 +767,14 @@ export function StandardImportWizard({
         <p className="pc-hint">{m.draftOnly}</p>
         {error !== null && <FormError message={error} />}
         <div className="pc-actions">
-          <Link
-            className="pc-btn pc-btn-secondary"
-            href={`/${locale}/organizations/${organizationId}/standards`}
-          >
-            {m.cancel}
-          </Link>
+          {cancelAction}
           <button
             type="button"
             className="pc-btn"
             disabled={!canSubmit}
             onClick={() => void submit()}
           >
-            {importing ? m.importing : m.importButton}
+            {importing ? m.importing : template ? m.createDraft : m.importButton}
           </button>
         </div>
       </section>

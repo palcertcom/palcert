@@ -51,3 +51,8 @@ tmp/
 # The browser QA fixture holds a throwaway account for a disposable stack.
 qa/.fixture.json
 qa/.probe*.mjs
+
+# Institution-provided portable standards are private inputs.
+*.palcert.json
+
+/apps/web/public/check-layout/

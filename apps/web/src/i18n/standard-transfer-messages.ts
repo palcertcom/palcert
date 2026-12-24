@@ -13,6 +13,14 @@ export interface StandardTransferMessages {
   readonly importStandard: string;
   readonly importTitle: string;
   readonly importIntro: string;
+  readonly wordTitle: string;
+  readonly wordIntro: string;
+  readonly wordChoose: string;
+  readonly wordInvalid: string;
+  readonly copyVersion: string;
+  readonly copyHint: string;
+  readonly createDraft: string;
+  readonly openCreated: string;
   readonly chooseFile: string;
   readonly chooseFileHint: (megabytes: number) => string;
   readonly reading: string;
@@ -119,6 +127,17 @@ const en: StandardTransferMessages = {
   importIntro:
     'Import a .palcert.json file exported from PalCert. Nothing is created until you have ' +
     'reviewed it, and it always arrives as a draft you check and publish yourself.',
+  wordTitle: 'Word 1.6 · English PhD in Computer Engineering',
+  wordIntro:
+    'Select the IUG.PHD.EN.WORD.CE-1.6.palcert.json package to review all 45 rules and create an independent draft. The 1.5 standard stays unchanged.',
+  wordChoose: 'Select the Word 1.6 standard file',
+  wordInvalid:
+    'Select the original Word 1.6 standard package. To use a different package, choose Import standard.',
+  copyVersion: 'Create a standard from this version',
+  copyHint:
+    'Copy the saved rules into a new draft. Choose a unique code, review both names and select the document type. The source stays unchanged.',
+  createDraft: 'Create independent draft',
+  openCreated: 'Open the standard to add a version and rules',
   chooseFile: 'Standard file',
   chooseFileHint: (megabytes) => `A .palcert.json or .json file, up to ${megabytes} MB.`,
   reading: 'Checking the file…',
@@ -271,6 +290,16 @@ const ar: StandardTransferMessages = {
   importIntro:
     'استورد ملف palcert.json مصدَّرًا من PalCert. لا يُنشأ شيء قبل مراجعتك له، ويصل دائمًا ' +
     'مسودةً تفحصها وتنشرها بنفسك.',
+  wordTitle: 'Word 1.6 · دكتوراه هندسة الحاسوب بالإنجليزية',
+  wordIntro:
+    'اختر ملف المعيار IUG.PHD.EN.WORD.CE-1.6.palcert.json لمعاينة القواعد الـ45 وإنشاء مسودة مستقلة. يبقى معيار 1.5 دون تغيير.',
+  wordChoose: 'اختر ملف معيار Word 1.6',
+  wordInvalid: 'اختر حزمة معيار Word 1.6 الأصلية. لاستخدام حزمة مختلفة اختر «استيراد معيار».',
+  copyVersion: 'إنشاء معيار من هذا الإصدار',
+  copyHint:
+    'تُنسخ القواعد المحفوظة إلى مسودة جديدة. اختر رمزًا فريدًا، وراجع الاسمين وحدّد نوع المستند. يبقى المصدر دون تغيير.',
+  createDraft: 'إنشاء مسودة مستقلة',
+  openCreated: 'فتح المعيار لإضافة إصدار وقواعد',
   chooseFile: 'ملف المعيار',
   chooseFileHint: (megabytes) => `ملف palcert.json أو json بحجم لا يزيد على ${megabytes} ميغابايت.`,
   reading: 'جارٍ فحص الملف…',

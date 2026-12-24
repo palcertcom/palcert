@@ -24,3 +24,7 @@ test-documents
 **/.pytest_cache
 **/.ruff_cache
 **/.venv
+
+**/*.palcert.json
+
+apps/web/public/check-layout

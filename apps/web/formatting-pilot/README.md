@@ -1,5 +1,7 @@
 # Private thesis formatting pilot
 
+This page describes the standalone build. For the panel in New check and the unified PDF reports, see [integrated reports](../../../docs/phase3-integrated-reports.md).
+
 The static build checks Arabic and English PDF layout locally. It never submits a thesis to the API, creates a check record, charges a user, or issues a certificate. The browser analyzer uses PDF.js and its own measurement code. It is separate from the isolated Python profiles in services/document-engine. The [loopback acceptance server](../../../docs/phase3-local-stage.md) separately adds an opt-in engine comparison to the screen and downloaded reports. Its checkbox and same-origin permission are absent from the static build. Neither path writes to the platform database.
 
 ## Build for a restricted staging origin

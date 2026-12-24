@@ -55,6 +55,7 @@ class ObjectCheck:
     locator: NodeLocator
     position: str | None
     number_matches: bool | None
+    sequence_matches: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -202,6 +203,7 @@ def describe(model: StructuralModel, warnings: WarningCollector) -> Thesis:
         or len(tables) != len(model.tables)
     )
     objects = []
+    ordinal: dict[tuple[str, int | None], int] = {}
     for i, (kind, loc, chapter, _) in enumerate(blocks):
         if kind not in {"TABLE", "FIGURE"}:
             continue
@@ -210,13 +212,18 @@ def describe(model: StructuralModel, warnings: WarningCollector) -> Thesis:
         ]
         position = None
         number_matches = None
+        sequence_matches = None
+        group = (kind, chapter)
+        ordinal[group] = ordinal.get(group, 0) + 1
         if len(matches) == 1:
             j = matches[0]
             other = 2 * j - i
             if not 0 <= other < len(blocks) or blocks[other][0] != kind:
                 position = "BEFORE" if j < i else "AFTER"
+                if chapter and blocks[j][3] is not None:
+                    sequence_matches = blocks[j][3] == ordinal[group]
                 number_matches = (
                     blocks[j][2] == chapter if chapter and blocks[j][2] is not None else None
                 )
-        objects.append(ObjectCheck(kind, loc, position, number_matches))
+        objects.append(ObjectCheck(kind, loc, position, number_matches, sequence_matches))
     return Thesis(flags, counts, frozenset(captions), objects, invalid)

@@ -103,6 +103,30 @@ beforeEach(() => {
 });
 
 describe('New check, step by step', () => {
+  it('distinguishes language and citation profiles before purchase and retains the selected one', async () => {
+    const common = { nameEn: 'History', nameAr: 'تاريخ', versionLabel: '1.6', ruleCount: 2 };
+    api.standards.mockResolvedValueOnce([
+      { ...common, id: 's-1', code: 'REF1.EN.APA7.PHD' },
+      { ...common, id: 's-2', code: 'REF1.AR.CHICAGO18NB.PHD' },
+    ]);
+    render(<NewCheckPage />);
+    await screen.findByRole('option', { name: 'Thesis — final' });
+    fireEvent.change(screen.getByLabelText(en.chooseDocument), { target: { value: 'd-1' } });
+    fireEvent.click(next());
+    await screen.findByRole('option', { name: 'Birzeit University' });
+    fireEvent.change(screen.getByLabelText(en.chooseOrganization), { target: { value: 'o-1' } });
+    await screen.findByRole('option', { name: 'Thesis' });
+    fireEvent.change(screen.getByLabelText(en.chooseDocumentType), { target: { value: 't-1' } });
+    fireEvent.click(next());
+    await screen.findByRole('option', { name: /English · APA 7/ });
+    expect(screen.getByRole('option', { name: /Arabic · Chicago 18 · Notes/ })).toBeInTheDocument();
+    expect(screen.queryByTestId('purchase-panel')).toBeNull();
+    fireEvent.change(screen.getByLabelText(en.chooseStandard), { target: { value: 's-2' } });
+    fireEvent.click(next());
+    expect(screen.getByText(/History 1.6 · Arabic · Chicago 18 · Notes/)).toBeInTheDocument();
+    expect(screen.getByTestId('purchase-panel')).toBeInTheDocument();
+  });
+
   it('offers only documents that finished processing, and waits for a choice', async () => {
     render(<NewCheckPage />);
     const select = await screen.findByLabelText(en.chooseDocument);

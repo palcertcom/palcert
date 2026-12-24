@@ -1,3 +1,4 @@
+:host,
 :root {
   --navy: #153448;
   --teal: #006b60;
@@ -374,4 +375,28 @@ label.privacy {
   .linkCheck button {
     width: 100%;
   }
+}
+
+:host main {
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+:host .card {
+  padding: clamp(12px, 3vw, 28px);
+}
+:host button {
+  font-size: 1rem;
+}
+:host #entry,
+:host #reset {
+  display: none;
+}
+:host .pane canvas {
+  max-width: 100%;
+}
+:host .pane.zoomed canvas {
+  max-width: none;
+}
+:host .actions {
+  flex-wrap: wrap;
 }

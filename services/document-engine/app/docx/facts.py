@@ -38,6 +38,7 @@ from typing import Any
 from app.docx.abstracts import measure_abstracts
 from app.docx.catalogue import is_documented
 from app.docx.citations.projector import citation_coverage_entries, project_citation_facts
+from app.docx.document import ReadResult
 from app.docx.limits import AnalyzerLimits, ResourceLimitExceededError
 from app.docx.model import (
     FieldType,
@@ -51,6 +52,7 @@ from app.docx.reference_layout import Layout, isolated_span, layout_features, me
 from app.docx.thesis import Thesis, describe
 from app.docx.units import emu_to, twips_to
 from app.docx.warnings import WarningCode, WarningCollector
+from app.docx.word_checks import BODY, FLAGS, inspect_word, regions
 from app.engine.units.registry import Unit, format_exact
 
 LOCATION_SCHEMA_VERSION = 1
@@ -401,6 +403,8 @@ def build_fact_set(
     limits: AnalyzerLimits,
     warnings: WarningCollector,
     citation_analysis: dict[str, Any] | None = None,
+    word: ReadResult | None = None,
+    declared_style: str | None = None,
 ) -> dict[str, Any]:
     """The complete fact set for one analysis.
 
@@ -413,11 +417,46 @@ def build_fact_set(
     thesis = describe(model, warnings)
     caption_ids = thesis.captions | _caption_paragraph_ids(model)
     layout = measure_layout(model, warnings)
+    areas = regions(model, caption_ids)
+    missing_scoped = set()
+    for p in model.paragraphs:
+        area_key = areas.get(p.locator.node_id)
+        if not area_key:
+            continue
+        for run in p.runs:
+            if run.visible and run.text.strip():
+                for segment in run.segments:
+                    if segment.font_size_points is None:
+                        missing_scoped.add(
+                            "bodyFontSize" if area_key == "body" else "tableCellFontSize"
+                        )
+                    if area_key == "body" and segment.font_family is None:
+                        missing_scoped.add("bodyFontFamily")
+    observed: dict[str, int] = {}
+    counts = {"body": 0, "cell": 0}
 
     for paragraph in model.paragraphs:
         if not paragraph.revision.visible_in_final:
             continue
+        offset = len(builder.facts)
         _paragraph_facts(builder, paragraph, caption_ids)
+        area = areas.get(paragraph.locator.node_id)
+        if area:
+            counts[area] += 1
+            aliases = BODY if area == "body" else {"fontSize": "tableCellFontSize"}
+            seen = set()
+            for fact in builder.facts[offset:]:
+                prop = aliases.get(fact["scope"]["property"])
+                if prop:
+                    seen.add(prop)
+                    builder.add(
+                        _element_scope("PARAGRAPH", prop),
+                        fact["value"],
+                        unit=Unit(fact["unit"]) if "unit" in fact else None,
+                        location=fact["location"],
+                    )
+            for prop in seen:
+                observed[prop] = observed.get(prop, 0) + 1
 
     for table in model.tables:
         _table_facts(builder, table)
@@ -429,6 +468,95 @@ def build_fact_set(
 
     coverage = build_coverage(model, warnings, citation_analysis)
     _project_thesis(builder, thesis, coverage, model, layout, caption_ids)
+    # A closed one-to-one set of unambiguous captions can supply complete
+    # coverage for size and alignment even though generic caption discovery is partial.
+    if (
+        not thesis.partial
+        and thesis.objects
+        and len(thesis.objects) == len(caption_ids)
+        and all(obj.position for obj in thesis.objects)
+    ):
+        labels = [p for p in model.paragraphs if p.locator.node_id in caption_ids]
+        if all(p.effective.alignment is not None for p in labels):
+            coverage.append(
+                {
+                    **_element_scope("CAPTION", "paragraphAlignment"),
+                    "status": "COMPLETE",
+                    "note": "ALL_OBJECTS_LABELLED",
+                }
+            )
+        if all(
+            any(r.visible and r.text.strip() and r.segments for r in p.runs)
+            and all(
+                seg.font_size_points is not None and seg.slot != "cs"
+                for r in p.runs
+                if r.visible and r.text.strip()
+                for seg in r.segments
+            )
+            for p in labels
+        ):
+            for entry in coverage:
+                if entry.get("elementType") == "CAPTION" and entry.get("property") == "fontSize":
+                    entry.update(status="COMPLETE", note="ALL_OBJECTS_LABELLED")
+    for name in [*BODY.values(), "tableCellFontSize"]:
+        count = counts["cell" if name == "tableCellFontSize" else "body"]
+        known = observed.get(name, 0)
+        complete = (
+            known == count
+            and name not in missing_scoped
+            and not thesis.partial
+            and (count > 0 or (name == "tableCellFontSize" and not model.tables))
+        )
+        coverage.append(
+            {
+                **_element_scope("PARAGRAPH", name),
+                "status": "COMPLETE" if complete else "PARTIAL" if known else "UNAVAILABLE",
+                "note": f"SCOPED_WORD observed={known} eligible={count}",
+            }
+        )
+    math_scope = _element_scope("EQUATION", "equationRunSize")
+    supported = True
+    for eq in model.equations:
+        if not eq.explicit_sizes:
+            supported = False
+            continue
+        for size in eq.explicit_sizes:
+            builder.add(
+                math_scope,
+                _number(Fraction(size, 2)),
+                unit=Unit.POINT,
+                location=_location(eq.locator.node_id, eq.locator.path, element_type="EQUATION"),
+            )
+    coverage.append(
+        {
+            **math_scope,
+            "status": "COMPLETE" if supported and not thesis.partial else "UNAVAILABLE",
+            "note": "EXPLICIT_OMML_SIZES",
+        }
+    )
+    flags = inspect_word(word, layout) if word else {}
+    for name in FLAGS:
+        answer = flags.get(name)
+        if answer is not None and not thesis.partial:
+            builder.add(_document_scope(name), _boolean(answer))
+        else:
+            coverage.append(
+                {
+                    **_document_scope(name),
+                    "status": "UNAVAILABLE",
+                    "note": "WORD_EVIDENCE_UNRESOLVED " + layout.reason,
+                }
+            )
+    if declared_style:
+        builder.add(_document_scope("declaredBibliographyStyle"), _string(declared_style))
+    else:
+        coverage.append(
+            {
+                **_document_scope("declaredBibliographyStyle"),
+                "status": "UNAVAILABLE",
+                "note": "NO_UNAMBIGUOUS_STYLE_DECLARATION",
+            }
+        )
     paragraphs = [
         p
         for p in model.paragraphs
@@ -567,14 +695,22 @@ def _project_thesis(
                     "note": "THESIS_STRUCTURE_INCOMPLETE",
                 }
             )
+    # Unresolved adjacency prevents a blanket claim that the other
+    # caption domain has been exhausted as well. Absence is conclusive only
+    # on a fully classified inventory.
+    closed_inventory = all(obj.position is not None for obj in thesis.objects)
     for kind in ("TABLE", "FIGURE"):
         objects = [obj for obj in thesis.objects if obj.kind == kind]
-        for prop in ("captionPosition", "captionChapterMatches"):
+        for prop in ("captionPosition", "captionChapterMatches", "captionSequenceMatches"):
             scope = _element_scope(kind, prop)
-            known = True
+            known = bool(objects) or closed_inventory
             for obj in objects:
                 value: str | bool | None = (
-                    obj.position if prop == "captionPosition" else obj.number_matches
+                    obj.position
+                    if prop == "captionPosition"
+                    else obj.sequence_matches
+                    if prop == "captionSequenceMatches"
+                    else obj.number_matches
                 )
                 if value is None:
                     known = False
@@ -586,11 +722,11 @@ def _project_thesis(
             coverage.append(
                 {
                     **scope,
-                    "status": "COMPLETE"
-                    if objects and known and not thesis.partial
-                    else "UNAVAILABLE",
+                    "status": "COMPLETE" if known and not thesis.partial else "UNAVAILABLE",
                     "note": "ADJACENT_CAPTION"
                     if objects and known and not thesis.partial
+                    else "NO_OBJECTS"
+                    if not objects and closed_inventory and not thesis.partial
                     else "CAPTION_UNRESOLVED",
                 }
             )

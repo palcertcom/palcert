@@ -122,7 +122,7 @@ def analyze(request: AnalysisRequest) -> AnalysisOutcome:
 
     package = DocxPackage.open(io.BytesIO(request.content), request.limits, warnings)
     try:
-        result = read_document(package, request.limits, warnings)
+        result = read_document(package, request.limits, warnings, index_elements=True)
         deadline.check("structure")
 
         # Citation evidence first: Phase 18 projects a little of it into
@@ -134,18 +134,21 @@ def analyze(request: AnalysisRequest) -> AnalysisOutcome:
         # citations were all read, and only the source set is in doubt — which
         # is a different domain, reported separately.
         stories_incomplete = warnings.has(WarningCode.PART_UNREADABLE)
+        store = discover_source_store(package, package.main_document_part())
         citation_analysis = build_citation_analysis(
             CitationEvidenceInput(
                 citation_fields=tuple(result.context.citation_fields),
                 bibliography_fields=tuple(result.context.bibliography_fields),
                 reference_paragraphs=tuple(result.context.reference_paragraphs),
-                store=discover_source_store(package, package.main_document_part()),
+                store=store,
                 stories_incomplete=stories_incomplete,
             )
         )
         deadline.check("citations")
 
         fact_set = build_fact_set(
+            word=result,
+            declared_style=store.declared_style if store.exact else None,
             model=result.model,
             document_id=request.document_id,
             extractor_name=ANALYZER_NAME,

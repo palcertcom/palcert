@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from app.docx.word_checks import BODY, FLAGS
 from app.engine.units.registry import Unit
 
 
@@ -735,6 +736,58 @@ PROPERTIES: tuple[PropertyDefinition, ...] = (
     ),
 )
 
+PROPERTIES += tuple(
+    PropertyDefinition(
+        name,
+        ("DOCUMENT",),
+        ValueKind.BOOLEAN,
+        None,
+        Exactness.DERIVED,
+        "Word fields and reference layout",
+        "Unresolved evidence yields no answer",
+    )
+    for name in FLAGS
+)
+PROPERTIES += (
+    _text(
+        "declaredBibliographyStyle",
+        ("DOCUMENT",),
+        "Word Sources declaration",
+        "Not verification of rendered citation syntax",
+    ),
+)
+PROPERTIES += tuple(
+    PropertyDefinition(
+        name,
+        d.scopes,
+        d.value_kind,
+        d.unit,
+        Exactness.DERIVED,
+        d.ooxml_source,
+        "Restricted formatting domain",
+        ("PARAGRAPH",) if name != "captionSequenceMatches" else ("TABLE", "FIGURE"),
+    )
+    for key, name in [
+        *BODY.items(),
+        ("fontSize", "tableCellFontSize"),
+        ("captionChapterMatches", "captionSequenceMatches"),
+    ]
+    for d in PROPERTIES
+    if d.name == key
+)
+
+PROPERTIES += (
+    PropertyDefinition(
+        "equationRunSize",
+        ("ELEMENT",),
+        ValueKind.NUMBER,
+        Unit.POINT,
+        Exactness.EXACT,
+        "Explicit Word math run sizes",
+        "Inherited sizes and legacy previews are unresolved",
+        ("EQUATION",),
+    ),
+)
 BY_NAME: dict[str, PropertyDefinition] = {definition.name: definition for definition in PROPERTIES}
 
 

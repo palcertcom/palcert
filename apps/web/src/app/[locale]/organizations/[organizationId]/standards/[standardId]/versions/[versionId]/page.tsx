@@ -14,7 +14,11 @@ import {
 import { Icon } from '@/components/ui/icon';
 import { PageHeader } from '@/components/ui/page-header';
 import { VersionManagement } from '@/components/standards-manage';
-import { ExportStandardButton, ImportProvenanceCard } from '@/components/standard-transfer';
+import {
+  ExportStandardButton,
+  ImportProvenanceCard,
+  StandardImportWizard,
+} from '@/components/standard-transfer';
 import {
   PublishVersionButton,
   VersionRecordCard,
@@ -258,6 +262,19 @@ function VersionEditor({ organizationId, permissions, locale }: OrganizationShel
       </p>
 
       <ImportProvenanceCard version={version} locale={locale} />
+      {version.ruleCount > 0 &&
+        canCreateVersion &&
+        canWriteRules &&
+        permissions.has('standard:definition:create') &&
+        permissions.has('standard:definition:read') && (
+          <StandardImportWizard
+            key={[organizationId, standardId, versionId].join('/')}
+            organizationId={organizationId}
+            locale={locale}
+            canCreateStandard
+            template={{ standardId, versionId }}
+          />
+        )}
 
       <VersionManagement
         locale={locale}

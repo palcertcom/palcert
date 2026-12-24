@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import {
   PORTABLE_STANDARD_LIMITS,
   computePortableStandardHash,
@@ -684,6 +685,93 @@ describe('Standard export and import (e2e)', () => {
       expect(response.status).toBe(200);
       return response.body as { packageHash: string };
     }
+
+    it('creates independent Word 1.6 and custom drafts without changing 1.5 or the template', async () => {
+      const client = orgB.owner.client;
+      const org = orgB.organizationId;
+      const documentTypeId = await orgBType();
+      const old = await createStandard(client, org, documentTypeId, {
+        code: 'IUG.PHD.THESIS.EN.FORMAT',
+      });
+      const prior = await createVersion(client, org, old.id, '1.5');
+      await addRule(client, org, old.id, prior.id, prior.revision, validRule());
+      const original = await orgAState(old.id);
+      // Run against a generated fixture in CI. Operators may repeat the same test
+      // with the approved package on an isolated workstation.
+      const fixture = async () => {
+        const source = await standardA();
+        const pkg = JSON.parse(await exportA(source.standardId, source.versionId));
+        pkg.standard.code = pkg.source.standardCode = 'IUG.PHD.EN.WORD.CE';
+        pkg.version.versionLabel = pkg.source.versionLabel = '1.6';
+        const seed = pkg.rules;
+        pkg.rules = Array.from({ length: 45 }, (_, index) => ({
+          ...seed[index % seed.length],
+          displayOrder: index + 1,
+          ruleCode: 'TEST.FORMAT.' + (index + 1),
+        }));
+        pkg.contentHash = computePortableStandardHash(pkg);
+        return JSON.stringify(pkg);
+      };
+      const privatePath = process.env.PALCERT_TEST_WORD_PACKAGE;
+      const text = privatePath ? readFileSync(privatePath, 'utf8') : await fixture();
+      const before = await footprint();
+      const initial = await preview(client, org, text);
+      expect(initial.body).toMatchObject({
+        canImport: true,
+        ruleCount: 45,
+        validRuleCount: 45,
+        standard: { code: 'IUG.PHD.EN.WORD.CE' },
+      });
+      expect(await footprint()).toEqual(before);
+      const input = {
+        package: text,
+        packageHash: initial.body.packageHash,
+        mode: 'NEW_STANDARD',
+        documentTypeId,
+        versionLabel: '1.6',
+        code: initial.body.standard.code,
+        nameEn: initial.body.standard.nameEn,
+        nameAr: initial.body.standard.nameAr,
+      };
+      const first = await importInto(client, org, input);
+      expect(first.status).toBe(201);
+      expect(first.body).toMatchObject({
+        createdStandard: true,
+        ruleCount: 45,
+        versionLabel: '1.6',
+      });
+      expect(first.body.standardId).not.toBe(old.id);
+      const saved = await orgAState(first.body.standardId);
+      expect(saved.versions).toMatchObject([{ status: 'DRAFT', publishedAt: null }]);
+      expect(saved.rules).toHaveLength(45);
+      const dup = await importInto(client, org, { ...input, acknowledgeDuplicate: true });
+      expect(dup.status).toBe(409);
+      const exported = await client.get(
+        exportUrl(org, first.body.standardId, first.body.versionId),
+      );
+      expect(exported.status).toBe(200);
+      const clone = await previewed(exported.text);
+      const second = await importInto(client, org, {
+        ...input,
+        package: exported.text,
+        packageHash: clone.packageHash,
+        acknowledgeDuplicate: true,
+        code: 'CUSTOM.PHD.CE',
+        nameEn: 'Custom standard',
+        nameAr: 'معيار خاص',
+        versionLabel: '1.0',
+      });
+      expect(second.status).toBe(201);
+      expect(second.body.standardId).not.toBe(first.body.standardId);
+      const custom = await orgAState(second.body.standardId);
+      expect(custom.versions).toMatchObject([{ status: 'DRAFT', publishedAt: null }]);
+      expect(custom.rules.map((r) => r.ruleCode).sort()).toEqual(
+        saved.rules.map((r) => r.ruleCode).sort(),
+      );
+      expect(custom.rules.some((r) => saved.rules.some((other) => other.id === r.id))).toBe(false);
+      expect(await orgAState(old.id)).toEqual(original);
+      expect(await orgAState(first.body.standardId)).toEqual(saved);
+    });
 
     it('crosses tenants: B gets a new DRAFT with new ids and the same rules; A is untouched', async () => {
       const a = await standardA({ publish: true });

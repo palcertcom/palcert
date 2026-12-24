@@ -246,6 +246,10 @@ def element_type_is_fixable(element_type: str | None) -> bool:
 
 def capability_for(scope_kind: str, prop: str) -> FixCapability | None:
     """The capability for a scope and property, or ``None`` if there is none."""
+    from app.docx.word_checks import BASE
+
+    if scope_kind == "ELEMENT":
+        prop = BASE.get(prop, prop)
     return _BY_KEY.get(f"{scope_kind}:{prop}")
 
 
