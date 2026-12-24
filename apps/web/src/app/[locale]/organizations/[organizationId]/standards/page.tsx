@@ -1,6 +1,6 @@
 'use client';
 
-import { ProfileFields, profileCode } from '@/components/reference-profile';
+import { ProfileFields, profileCode, pdfPresets } from '@/components/reference-profile';
 import {
   profileLabel,
   type ReferenceProfile,
@@ -45,6 +45,11 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
   const [nameAr, setNameAr] = useState('');
   const [documentTypeId, setDocumentTypeId] = useState('');
 
+  const [presetCode, setPresetCode] = useState('');
+  const preset = pdfPresets.find((item) => item.code === presetCode);
+  const finalCode = preset
+    ? preset.code + '.' + code.trim().toUpperCase()
+    : profileCode(code, profile);
   const canCreate = permissions.has('standard:definition:create');
   const canImport =
     permissions.has('standard:version:create') && permissions.has('standard:rule:write');
@@ -101,7 +106,7 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
     try {
       const created = await standardsApi.createStandard(organizationId, {
         documentTypeId,
-        code: profileCode(code, profile),
+        code: finalCode,
         nameEn: nameEn.trim(),
         nameAr: nameAr.trim(),
       });
@@ -110,6 +115,7 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
       setCreating(false);
       setCode('');
       setProfile(null);
+      setPresetCode('');
       setNameEn('');
       setNameAr('');
       await load();
@@ -254,6 +260,35 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
               </select>
             </div>
             <div className="pc-field">
+              <label htmlFor="pdf-preset">
+                {locale === 'ar' ? 'قالب معيار PDF' : 'PDF standard template'}
+              </label>
+              <select
+                id="pdf-preset"
+                value={presetCode}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  const next = pdfPresets.find((item) => item.code === value);
+                  setPresetCode(value);
+                  if (!nameEn.trim() || nameEn === preset?.nameEn) setNameEn(next?.nameEn ?? '');
+                  if (!nameAr.trim() || nameAr === preset?.nameAr) setNameAr(next?.nameAr ?? '');
+                }}
+              >
+                <option value="">{locale === 'ar' ? 'إعداد يدوي' : 'Manual setup'}</option>
+                {pdfPresets.map((item) => (
+                  <option key={item.code} value={item.code}>
+                    {locale === 'ar' ? item.nameAr : item.nameEn}
+                  </option>
+                ))}
+              </select>
+              {preset && (
+                <p className="pc-hint">
+                  {locale === 'ar'
+                    ? 'اكتب رمزًا للتخصص أو الدرجة. أضف إصدارًا وقواعده ثم انشره لإتاحته للطلاب.'
+                    : 'Enter a program or degree code. Add a version and its rules, then publish to make it selectable.'}{' '}
+                  <bdi>{finalCode}</bdi>
+                </p>
+              )}
               <label htmlFor="standardCode">{messages.standardCode}</label>
               <input
                 id="standardCode"
@@ -266,7 +301,9 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
               <p className="pc-hint">{messages.standardCodeHint}</p>
             </div>
             <div className="pc-field">
-              <ProfileFields code={code} profile={profile} change={setProfile} locale={locale} />
+              {!preset && (
+                <ProfileFields code={code} profile={profile} change={setProfile} locale={locale} />
+              )}
               <label htmlFor="standardNameEn">{messages.nameEn}</label>
               <input
                 id="standardNameEn"
@@ -296,7 +333,7 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
                 disabled={
                   saving ||
                   !documentTypeId ||
-                  profileCode(code, profile).length > 64 ||
+                  finalCode.length > 64 ||
                   [code, nameAr, nameEn].some((value) => value.trim().length < 2)
                 }
               >

@@ -95,3 +95,22 @@ describe('organization standard creation', () => {
     );
   });
 });
+
+it('prepares sixteen distinct PDF definitions without publishing', async () => {
+  access.add('standard:definition:create');
+  render(<StandardsPage />);
+  fireEvent.click(screen.getByText('+ ' + m.newStandard));
+  await screen.findByRole('option', { name: 'PhD' });
+  const select = screen.getByLabelText('قالب معيار PDF') as HTMLSelectElement;
+  expect(new Set(Array.from(select.options, (o) => o.value).filter(Boolean)).size).toBe(16);
+  fireEvent.change(select, { target: { value: 'REF1.AR.IEEE.PDF' } });
+  fireEvent.change(screen.getByLabelText(m.standardCode), { target: { value: 'ce' } });
+  fireEvent.click(screen.getByRole('button', { name: m.create }));
+  await screen.findByText(m.saved);
+  expect(api.createStandard).toHaveBeenCalledExactlyOnceWith('demo', {
+    documentTypeId: 'type',
+    code: 'REF1.AR.IEEE.PDF.CE',
+    nameAr: 'PDF · العربية · IEEE',
+    nameEn: 'PDF · Arabic · IEEE',
+  });
+});

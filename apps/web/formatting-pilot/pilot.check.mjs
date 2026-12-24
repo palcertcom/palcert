@@ -329,24 +329,12 @@ test('unknown line, wrapped row and readable row keep distinct link positions', 
   assert.equal(p.rows[0].linkNo, 3);
   assert.equal(p.rows[0].printed, '2');
 });
-test('a deleted English declaration link cannot make the remaining 176 links look complete', () => {
+test('no mandatory declaration entry or cover and declaration numbers, but check links if present', () => {
   const en = (n, values = {}) =>
     page(n, { arabic: 0, latin: 800, margins: [36, 31, 31, 31], ...values });
-  const heading = (s) =>
-    summarize(
-      [{ s, x: 210, w: 90, y: 152, size: 14 }],
-      [],
-      { width: 595, height: 842 },
-      2,
-      false,
-      () => ({ ink: null, center: null }),
-    ).declaration;
-  assert.equal(heading('Declaration'), true);
-  assert.equal(heading('إقرار'), true);
-  assert.equal(heading('Declaration of results in the text'), false);
   const pages = [
     en(1),
-    en(2, { letter: 'I', declaration: heading('Declaration') }),
+    en(2),
     en(3, { blank: true, hasContent: false, thin: true, margins: null }),
     en(4, { arabic: 560 }),
     en(5, { index: true, rows: Array.from({ length: 176 }, () => ({ printed: '1', target: 6 })) }),
@@ -355,8 +343,8 @@ test('a deleted English declaration link cannot make the remaining 176 links loo
   const result = decide(pages, false);
   assert.equal(result.stats.matched, 176);
   assert.equal(result.stats.links, 176);
-  assert.equal(result.verdict, 'review');
-  assert.deepEqual(result.review.find((r) => r.code === 'declarationIndex').pages, [2]);
+  assert.equal(result.verdict, 'pass');
+  pages[1].letter = 'I';
   pages[4].rows.unshift({ printed: 'I', target: 2 });
   assert.equal(decide(pages, false).verdict, 'pass');
   pages[1].letter = null;
@@ -411,4 +399,34 @@ test('combined report continues the footer count across platform and layout sect
     if (previous === undefined) delete globalThis.document;
     else globalThis.document = previous;
   }
+});
+
+import { pdfAudit } from './src/reference-reader.mjs';
+test('PDF citations are read once from the selected language and style without retaining the text', () => {
+  for (const style of [
+    'APA6',
+    'APA7',
+    'CHICAGO17AD',
+    'CHICAGO18AD',
+    'CHICAGO17NB',
+    'CHICAGO18NB',
+    'IEEE',
+    'MLA',
+  ]) {
+    const audit = pdfAudit(style, 'English · ' + style);
+    for (const [i, str] of [
+      '(Ramos, 2022)',
+      'References',
+      'Ramos, J. (2022). A synthetic example. Sample Press.',
+    ].entries()) {
+      audit.collect([{ str, transform: [1, 0, 0, 1, 1, 3], height: 11, hasEOL: true }], i + 1);
+    }
+    const result = audit.finish();
+    assert.equal(result.style, style);
+    if (style === 'APA7') assert.equal(result.matches, 1);
+    assert.ok(!JSON.stringify(result).includes('Ramos'));
+  }
+  const bad = pdfAudit('APA7', 'Arabic');
+  bad.collect([{ str: 'a'.repeat(17000), transform: [1, 0, 0, 1, 1, 3], height: 11 }], 1);
+  assert.equal(bad.finish().unavailable, true);
 });

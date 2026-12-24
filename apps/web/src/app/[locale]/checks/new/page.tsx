@@ -2,6 +2,7 @@
 
 import { profileLabel, referenceProfile } from '@palcert/contracts/standards/reference-profile';
 import Link from 'next/link';
+import { PdfCatalogueFields } from '@/components/reference-profile';
 import { PdfLayout } from '@/components/check-layout';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -51,6 +52,8 @@ export default function NewCheckPage() {
   const [documentId, setDocumentId] = useState('');
   const [organizationId, setOrganizationId] = useState('');
   const [documentTypeId, setDocumentTypeId] = useState('');
+  const [language, setLanguage] = useState('');
+  const [style, setStyle] = useState('');
   const [standardId, setStandardId] = useState('');
 
   const [error, setError] = useState<string | null>(null);
@@ -121,31 +124,59 @@ export default function NewCheckPage() {
     setDocumentTypeId('');
     setStandards([]);
     setStandardId('');
+    setLanguage('');
+    setStyle('');
     if (organizationId === '') return;
-    void (async () => {
-      try {
-        setDocumentTypes(await catalogueApi.documentTypes(organizationId));
-      } catch (caught) {
-        setError(describe(caught));
-      }
-    })();
+    let stale = false;
+    void catalogueApi
+      .documentTypes(organizationId)
+      .then((items) => {
+        if (!stale) setDocumentTypes(items);
+      })
+      .catch((caught: unknown) => {
+        if (!stale) setError(describe(caught));
+      });
+    return () => {
+      stale = true;
+    };
   }, [describe, organizationId]);
 
   useEffect(() => {
     setStandards([]);
     setStandardId('');
+    setLanguage('');
+    setStyle('');
     if (documentTypeId === '') return;
-    void (async () => {
-      try {
-        setStandards(await catalogueApi.standards(documentTypeId));
-      } catch (caught) {
-        setError(describe(caught));
-      }
-    })();
+    let stale = false;
+    void catalogueApi
+      .standards(documentTypeId)
+      .then((items) => {
+        if (!stale) setStandards(items);
+      })
+      .catch((caught: unknown) => {
+        if (!stale) setError(describe(caught));
+      });
+    return () => {
+      stale = true;
+    };
   }, [describe, documentTypeId]);
 
   const selected = documents.find((item) => item.id === documentId);
 
+  const pdf = selected?.latestVersion?.detectedFormat === 'PDF';
+  const catalogue = standards.filter((item) =>
+    pdf ? item.code !== 'IUG.PHD.EN.WORD.CE' : !/^REF1\.(AR|EN)\.[A-Z0-9]+\.PDF\./.test(item.code),
+  );
+  const pickProfile = pdf && catalogue.some((item) => referenceProfile(item.code));
+  const options = pickProfile
+    ? catalogue.filter((item) => {
+        const profile = referenceProfile(item.code);
+        return profile
+          ? profile.language === language && profile.style === style
+          : language === 'general';
+      })
+    : catalogue;
+  const standard = options.find((item) => item.id === standardId);
   /**
    * Buy and start the check (Phase 11 §53).
    *
@@ -155,7 +186,7 @@ export default function NewCheckPage() {
    */
   async function confirm(priceQuoteId: string): Promise<void> {
     const versionId = selected?.latestVersion?.id;
-    if (versionId === undefined || standardId === '') return;
+    if (versionId === undefined || !standard) return;
 
     setStarting(true);
     setError(null);
@@ -170,7 +201,7 @@ export default function NewCheckPage() {
 
   const organization = organizations.find((item) => item.id === organizationId);
   const documentType = documentTypes.find((item) => item.id === documentTypeId);
-  const standard = standards.find((item) => item.id === standardId);
+
   const standardName = (item: CatalogueStandardResponse): string =>
     [
       `${locale === 'ar' ? item.nameAr : item.nameEn} ${item.versionLabel}`,
@@ -193,7 +224,7 @@ export default function NewCheckPage() {
       : step === 1
         ? organizationId !== '' && documentTypeId !== ''
         : step === 2
-          ? standardId !== ''
+          ? !!standard
           : false;
 
   return (
@@ -243,7 +274,12 @@ export default function NewCheckPage() {
               <select
                 id="document"
                 value={documentId}
-                onChange={(event) => setDocumentId(event.target.value)}
+                onChange={(event) => {
+                  setDocumentId(event.target.value);
+                  setStandardId('');
+                  setLanguage('');
+                  setStyle('');
+                }}
                 required
               >
                 <option value="">—</option>
@@ -256,15 +292,6 @@ export default function NewCheckPage() {
             </div>
           ))}
 
-        {step === 0 && selected?.latestVersion?.detectedFormat === 'PDF' && (
-          <PdfLayout
-            key={selected.latestVersion.id}
-            documentId={selected.id}
-            versionId={selected.latestVersion.id}
-            name={selected.displayName}
-            locale={locale}
-          />
-        )}
         {step === 1 && (
           <>
             <div className="pc-field">
@@ -312,16 +339,34 @@ export default function NewCheckPage() {
 
         {step === 2 && (
           <div className="pc-field">
+            {pickProfile && (
+              <PdfCatalogueFields
+                locale={locale}
+                codes={catalogue.map((item) => item.code)}
+                language={language}
+                style={style}
+                select={(lang, method) => {
+                  setLanguage(lang);
+                  setStyle(method);
+                  setStandardId('');
+                }}
+              />
+            )}
+            {standards.length > 0 && !catalogue.length && (
+              <p role="status">
+                {messages.noCheckableStandards} {messages.noCheckableStandardsHint}
+              </p>
+            )}
             <label htmlFor="standard">{messages.chooseStandard}</label>
             <select
               id="standard"
               value={standardId}
               onChange={(event) => setStandardId(event.target.value)}
-              disabled={standards.length === 0}
+              disabled={options.length === 0}
               required
             >
               <option value="">—</option>
-              {standards.map((item) => (
+              {options.map((item) => (
                 <option key={item.id} value={item.id}>
                   {`${standardName(item)} — ${messages.standardRuleCount(item.ruleCount)}`}
                 </option>
@@ -330,6 +375,16 @@ export default function NewCheckPage() {
           </div>
         )}
 
+        {step === 2 && standard && selected?.latestVersion?.detectedFormat === 'PDF' && (
+          <PdfLayout
+            key={selected.latestVersion.id + '/' + standard.id}
+            selectedCode={standard.code}
+            documentId={selected.id}
+            versionId={selected.latestVersion.id}
+            name={selected.displayName}
+            locale={locale}
+          />
+        )}
         {step >= 2 && standard && referenceProfile(standard.code) && (
           <p className="pc-hint">
             {locale === 'ar'
@@ -401,15 +456,13 @@ export default function NewCheckPage() {
       {/* The price, the balance and what "reserved" means — shown on the last
           step, after the document and the standard are chosen, because until
           then there is nothing to price (§53). */}
-      {step === STEP_COUNT - 1 &&
-        standardId !== '' &&
-        selected?.latestVersion?.id !== undefined && (
-          <CheckPurchasePanel
-            locale={locale}
-            starting={starting}
-            onConfirm={(priceQuoteId) => void confirm(priceQuoteId)}
-          />
-        )}
+      {step === STEP_COUNT - 1 && standard && selected?.latestVersion?.id !== undefined && (
+        <CheckPurchasePanel
+          locale={locale}
+          starting={starting}
+          onConfirm={(priceQuoteId) => void confirm(priceQuoteId)}
+        />
+      )}
     </main>
   );
 }
