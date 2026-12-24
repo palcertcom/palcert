@@ -59,18 +59,11 @@
   --pc-info-bg: #efeae3;
 
   /* --- Type ---------------------------------------------------------------- */
-  /* Latin uses the system stack: it renders at once and needs nothing served.
-     Arabic does not: a system Arabic face differs from machine to machine and
-     is often a decorative or dated one, so PalCert ships its own — IBM Plex
-     Sans Arabic (SIL Open Font License 1.1, bundled from @fontsource and served
-     from PalCert's own origin, as the content security policy requires).
-     The original design has no Arabic screens to take a face from; Plex Arabic
-     is a plain institutional sans with a matching Latin, which keeps English
-     words, numbers and names inside Arabic text in one family. */
+  /* Cairo is bundled from Fontsource and served locally, including on
+     pages where Arabic and English content share a table. */
   --pc-font-latin:
     'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif;
-  --pc-font-arabic:
-    'IBM Plex Sans Arabic', 'Noto Sans Arabic', 'Cairo', 'Tajawal', system-ui, sans-serif;
+  --pc-font-arabic: 'Cairo', 'Noto Sans Arabic', 'Tahoma', 'Tajawal', system-ui, sans-serif;
   --pc-font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 
   --pc-text-xs: 0.75rem; /* technical metadata */
@@ -86,8 +79,6 @@
   --pc-leading-arabic: 1.7;
   --pc-leading-arabic-tight: 1.5;
 
-  /* Arabic weights, chosen rather than inherited from the Latin rules: Plex
-     Arabic at 700 is heavy, so bold is kept for page titles only. */
   --pc-ar-weight-body: 400;
   --pc-ar-weight-label: 500;
   --pc-ar-weight-heading: 600;

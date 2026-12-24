@@ -81,6 +81,7 @@ function InvitationsSection({
       key: 'email',
       header: messages.emailAddress,
       primary: true,
+      preview: (row) => row.email,
       cell: (invitation) => (
         <span className="pc-ltr" dir="ltr">
           {invitation.email}

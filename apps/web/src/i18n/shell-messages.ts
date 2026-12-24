@@ -16,6 +16,8 @@ export interface ShellMessages {
   readonly primaryNavigation: string;
   readonly openNavigation: string;
   readonly closeNavigation: string;
+  readonly collapseNavigation: string;
+  readonly expandNavigation: string;
   readonly breadcrumbs: string;
   readonly loading: string;
 
@@ -113,6 +115,8 @@ const EN: ShellMessages = {
   primaryNavigation: 'Main navigation',
   openNavigation: 'Open navigation',
   closeNavigation: 'Close navigation',
+  collapseNavigation: 'Collapse sidebar',
+  expandNavigation: 'Expand sidebar',
   breadcrumbs: 'Breadcrumb',
   loading: 'Loading…',
 
@@ -215,6 +219,8 @@ const AR: ShellMessages = {
   primaryNavigation: 'التنقل الرئيسي',
   openNavigation: 'فتح قائمة التنقل',
   closeNavigation: 'إغلاق قائمة التنقل',
+  collapseNavigation: 'طي القائمة الجانبية',
+  expandNavigation: 'توسيع القائمة الجانبية',
   breadcrumbs: 'مسار التنقل',
   loading: 'جارٍ التحميل…',
 

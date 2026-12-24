@@ -78,6 +78,7 @@ function DocumentTypesSection({ organizationId, permissions, locale }: Organizat
       key: 'name',
       header: messages.documentTypeName,
       primary: true,
+      preview: (row) => [row.nameAr, row.name].filter(Boolean).join(' · '),
       cell: (type) => (
         <span className="pc-cell-stack">
           <strong>

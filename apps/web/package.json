@@ -11,7 +11,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-sans-arabic": "^5.3.0",
+    "@fontsource/cairo": "^5.3.0",
     "@palcert/config": "workspace:*",
     "@palcert/contracts": "workspace:*",
     "next": "^15.5.29",

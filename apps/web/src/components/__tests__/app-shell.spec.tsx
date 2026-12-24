@@ -91,6 +91,27 @@ beforeEach(() => {
 });
 
 describe('Application shell', () => {
+  it('can compact navigation and independently fold sections without losing the active route', async () => {
+    renderFrame();
+    const navigation = await screen.findByRole('navigation', { name: 'Main navigation' });
+    const personal = within(navigation).getByRole('button', { name: 'Personal' });
+    const toggle = screen.getByRole('button', { name: 'Collapse sidebar' });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(navigation).getByRole('link', { current: 'page' })).toHaveAttribute(
+      'title',
+      'Documents',
+    );
+    fireEvent.click(personal);
+    expect(personal).toHaveAttribute('aria-expanded', 'false');
+    expect(within(navigation).queryByRole('link', { name: 'Documents' })).toBeNull();
+    expect(within(navigation).getByRole('link', { name: 'Dashboard' })).toBeInTheDocument();
+    fireEvent.click(personal);
+    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }));
+    expect(within(navigation).getByRole('link', { current: 'page' })).toHaveTextContent(
+      'Documents',
+    );
+  });
   it('shows the personal sections the user may use, with the current one marked', async () => {
     renderFrame();
     const navigation = await screen.findByRole('navigation', { name: 'Main navigation' });

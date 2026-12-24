@@ -212,6 +212,7 @@ svg {
 /* Arabic is set in its own face and weights, with more room between lines —
    not the Latin rules applied to Arabic letters. */
 
+html[lang='en'] [lang='ar'],
 html[lang='ar'] body {
   font-family: var(--pc-font-arabic);
   font-weight: var(--pc-ar-weight-body);
@@ -220,6 +221,8 @@ html[lang='ar'] body {
 
 /* Arabic letters join. Tracking pulls them apart and breaks the words, so no
    rule anywhere may space Arabic out — including ones written for Latin. */
+html[lang='en'] [lang='ar'],
+html[lang='en'] [lang='ar'] *,
 html[lang='ar'] *,
 html[lang='ar'] *::before,
 html[lang='ar'] *::after {
@@ -283,5 +286,21 @@ html[dir='rtl'] :is(input[type='email'], input[type='url'], input.pc-input-ltr):
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* List screens may use the full workspace. Keep reading and form widths. */
+body:has(main table) :is(main.pc-page, main.page, .pc-app-context > .pc-breadcrumbs) {
+  max-inline-size: none;
+  min-inline-size: 0;
+  padding-inline: clamp(0.625rem, 2vw, 2rem);
+}
+
+@media screen {
+  main table {
+    max-inline-size: 100%;
+  }
+  main table :is(td, th) {
+    overflow-wrap: anywhere;
   }
 }

@@ -50,3 +50,21 @@ if (integrated) {
     'export const panel = ' + JSON.stringify(fragment) + ';\n',
   );
 }
+
+// The standalone pilot has no Next layout to supply Cairo.
+if (!integrated) {
+  const cairo = dirname(require.resolve('@fontsource/cairo/package.json'));
+  await copyFile(resolve(cairo, 'LICENSE'), resolve(target, 'CAIRO-LICENSE.txt'));
+  const blocks = [];
+  for (const weight of [400, 500, 600, 700]) {
+    for (const subset of ['arabic', 'latin']) {
+      const file = `cairo-${subset}-${weight}-normal.woff2`;
+      await copyFile(resolve(cairo, 'files', file), resolve(target, file));
+      blocks.push(
+        `@font-face{font-family:Cairo;font-display:swap;font-weight:${weight};src:url(./${file}) format('woff2');unicode-range:${subset === 'arabic' ? 'U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF' : 'U+0000-00FF,U+2000-206F'}}`,
+      );
+    }
+  }
+  const css = await readFile(resolve(local, 'src/style.css'), 'utf8');
+  await writeFile(resolve(target, 'style.css'), [...blocks, css].join('\n'));
+}

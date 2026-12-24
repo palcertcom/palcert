@@ -1,5 +1,6 @@
 'use client';
 
+import { TableText } from './ui/table-text';
 import type { AcademicMatch, RuleDefinition } from '@palcert/contracts';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -254,7 +255,7 @@ export function AcademicStandards({
                 {match.rules.map((r) => (
                   <tr key={r.ruleCode}>
                     <td>
-                      {ar ? r.titleAr : r.titleEn} <bdi>{r.ruleCode}</bdi>
+                      <TableText text={ar ? r.titleAr : r.titleEn} /> <bdi>{r.ruleCode}</bdi>
                     </td>
                     <td>{r.operator}</td>
                     <td>

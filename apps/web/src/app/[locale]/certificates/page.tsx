@@ -98,6 +98,8 @@ export default function CertificatesPage() {
             {
               key: 'standard',
               header: messages.standard,
+              preview: (row) =>
+                [row.documentTypeName, row.standardName, row.standardVersionLabel].join(' · '),
               cell: (certificate) => (
                 <span className="pc-cell-stack">
                   <bdi>{certificate.documentTypeName}</bdi>

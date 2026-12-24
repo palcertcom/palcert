@@ -242,7 +242,7 @@ importers:
 
   apps/web:
     dependencies:
-      '@fontsource/ibm-plex-sans-arabic':
+      '@fontsource/cairo':
         specifier: ^5.3.0
         version: 5.3.0
       '@palcert/config':
@@ -896,8 +896,8 @@ packages:
   '@expo-google-fonts/noto-sans-arabic@0.4.3':
     resolution: {integrity: sha512-YvtxyuegxPegu2g5urXJ+gQxRp8i798nQswTmEjwXOWR/fqy0Gvey6h5IoNRBrc43SxRxPezqCiR9ivpfPAXSg==}
 
-  '@fontsource/ibm-plex-sans-arabic@5.3.0':
-    resolution: {integrity: sha512-ZZ4g+JDgQY0NqSh4o0MNWU1sHQmtcee1g++aKAwyJvZxnT5y51JXsN1cIXnaQaMd40dcbK6QFYa+Z1LbaiNuqA==}
+  '@fontsource/cairo@5.3.0':
+    resolution: {integrity: sha512-MdY6+gee1DVz4eUvx1Dd8Y1f50WcRELRKwKBarYZA3zT8dMhkuTWbcoE1LzezAy97h/9rob87s02NI6L8MaDgA==}
 
   '@fontsource/noto-sans@5.3.0':
     resolution: {integrity: sha512-fBCog2PY7DiVVTEEqtI/Qdinx/knobHYfoGpjFXdfBX5RoJaBp1Prw2G75p0OIsdlMZg3cLo0c+YbIUYOxnQJw==}
@@ -5628,7 +5628,7 @@ snapshots:
 
   '@expo-google-fonts/noto-sans-arabic@0.4.3': {}
 
-  '@fontsource/ibm-plex-sans-arabic@5.3.0': {}
+  '@fontsource/cairo@5.3.0': {}
 
   '@fontsource/noto-sans@5.3.0': {}
 

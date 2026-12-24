@@ -29,6 +29,7 @@ export function AppShell({ locale, children }: { locale: Locale; children: React
   const shell = useShell();
   const sidebarId = useId();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [compact, setCompact] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -39,12 +40,20 @@ export function AppShell({ locale, children }: { locale: Locale; children: React
 
   useEffect(() => {
     if (!drawerOpen) return;
+    const wide = window.matchMedia?.('(width > 64rem)');
+    const dismiss = () => {
+      if (wide?.matches) setDrawerOpen(false);
+    };
+    wide?.addEventListener?.('change', dismiss);
     closeRef.current?.focus();
     function onKeyDown(event: KeyboardEvent): void {
       if (event.key === 'Escape') closeDrawer();
     }
     document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      wide?.removeEventListener?.('change', dismiss);
+    };
   }, [drawerOpen]);
 
   function closeDrawer(): void {
@@ -104,7 +113,11 @@ export function AppShell({ locale, children }: { locale: Locale; children: React
 
       {signedOut ? null : (
         <>
-          <div className="pc-app-rail" data-open={drawerOpen ? 'true' : 'false'}>
+          <div
+            className="pc-app-rail"
+            data-compact={compact}
+            data-open={drawerOpen ? 'true' : 'false'}
+          >
             <Sidebar
               id={sidebarId}
               locale={locale}
@@ -113,6 +126,8 @@ export function AppShell({ locale, children }: { locale: Locale; children: React
               organizations={shell.organizations}
               currentOrganization={shell.currentOrganization}
               drawerOpen={drawerOpen}
+              compact={compact}
+              onToggleCompact={() => setCompact((value) => !value)}
               onClose={closeDrawer}
               closeRef={closeRef}
             />

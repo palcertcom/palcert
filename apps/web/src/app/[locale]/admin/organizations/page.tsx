@@ -102,6 +102,7 @@ function All() {
       key: 'name',
       header: messages.organizations.name,
       primary: true,
+      preview: (row) => row.displayName,
       cell: (row) => (
         <Link href={`/${locale}/admin/organizations/${row.id}`}>
           <bdi>{row.displayName}</bdi>

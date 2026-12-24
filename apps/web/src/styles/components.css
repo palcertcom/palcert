@@ -1108,83 +1108,160 @@ html[dir='rtl'] .pc-icon-directional {
 }
 
 /* --- Responsive tables ---------------------------------------------------- */
-/* DataTable: an ordinary table on a wide screen, a stack of labelled cards on
-   a phone. The label comes from the cell's own data-label, which is the
-   column header, so nothing on the card is unnamed. */
-
+/* A single row can reveal its full values without moving any actions or links
+   to a duplicate view. Printing always includes the original values. */
 .pc-table [data-align='end'] {
   text-align: end;
 }
+.pc-row-toggle,
+.pc-cell-short {
+  display: none;
+}
+.pc-table-container {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+}
+.pc-table-stack :is(td, th) {
+  padding: 0.625rem clamp(0.5rem, 1vw, 0.875rem);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.pc-table-stack .pc-status {
+  white-space: normal;
+}
+.pc-table-stack td[data-primary] {
+  position: relative;
+}
+.pc-table-stack .pc-row-toggle {
+  position: absolute;
+  inset-inline-start: 0.125rem;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.5rem;
+  border: none;
+  border-radius: var(--pc-radius);
+  background: transparent;
+  color: var(--pc-gold-text);
+  cursor: pointer;
+}
+.pc-row-toggle:hover {
+  background: var(--pc-gold-tint);
+}
+.pc-row-toggle[aria-expanded='true'] svg {
+  rotate: 180deg;
+}
 
-@media (max-width: 47.99rem) {
-  .pc-table-responsive {
-    overflow: visible;
-    border: 0;
-    background: transparent;
+@media screen {
+  .pc-table-stack .pc-row-toggle[data-desktop='true'] {
+    display: inline-flex;
   }
-
-  .pc-table-stack,
-  .pc-table-stack tbody,
-  .pc-table-stack tr,
-  .pc-table-stack td {
+  .pc-table-stack td:has(.pc-row-toggle[data-desktop='true']) {
+    padding-inline-start: 2.5rem;
+  }
+  .pc-table-stack tr[data-expanded='false'] .pc-cell-short {
     display: block;
-    inline-size: 100%;
   }
-
-  .pc-table-stack thead {
+  .pc-table-stack tr[data-expanded='false'] .pc-cell-full {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;
     overflow: hidden;
     clip-path: inset(50%);
-    white-space: nowrap;
   }
-
-  .pc-table-stack tr {
-    margin-block-end: 0.75rem;
-    padding: 0.75rem 1rem;
-    border: 1px solid var(--pc-border);
-    border-radius: var(--pc-radius);
-    background: var(--pc-surface);
-  }
-
-  .pc-table-stack tbody tr:hover {
-    background: var(--pc-surface);
-  }
-
-  .pc-table-stack td,
-  .pc-table-stack td[data-align='end'] {
-    display: grid;
-    grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr);
-    gap: 0.75rem;
-    align-items: baseline;
-    padding: 0.35rem 0;
-    border: 0;
-    text-align: start;
-    overflow-wrap: anywhere;
-  }
-
-  .pc-table-stack td::before {
-    content: attr(data-label);
-    color: var(--pc-text-muted);
-    font-size: var(--pc-text-sm);
-    font-weight: 600;
-  }
-
-  /* The row's name heads the card and needs no label. */
-  .pc-table-stack td[data-primary='true'] {
+  .pc-table-stack tr[data-expanded='false'] .pc-cell-preview {
     display: block;
-    padding-block: 0 0.5rem;
-    margin-block-end: 0.25rem;
-    border-block-end: 1px solid var(--pc-border);
-    font-weight: 600;
+    max-inline-size: clamp(7rem, 20vw - 3rem, 32ch);
+    min-inline-size: 0;
   }
-
-  .pc-table-stack td[data-primary='true']::before {
-    content: none;
+  .pc-table-stack
+    tr[data-expanded='false']
+    .pc-cell-preview
+    :is(a, code, bdi, .pc-hint, .pc-ltr, .pc-cell-short, small) {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    max-inline-size: 100%;
+  }
+  .pc-table-stack tr[data-expanded='true'] .pc-cell-preview {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .pc-table-stack tr[data-expanded='true'] {
+    background: color-mix(in srgb, var(--pc-cream) 55%, white);
   }
 }
-
+@media screen and (max-width: 47.99rem) {
+  .pc-table-stack,
+  .pc-table-stack thead,
+  .pc-table-stack tbody {
+    display: block;
+  }
+  .pc-table-stack tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    align-items: center;
+    border-block-end: 1px solid var(--pc-border);
+    padding: 0.25rem;
+  }
+  .pc-table-stack tbody tr:last-child {
+    border: 0;
+  }
+  .pc-table-stack thead tr {
+    background: var(--pc-surface-muted);
+  }
+  .pc-table-stack tr > :is(td, th) {
+    display: none;
+    border: 0;
+    min-inline-size: 0;
+    padding: 0.5rem 0.375rem;
+  }
+  .pc-table-stack tr > [data-primary],
+  .pc-table-stack tr > [data-summary] {
+    display: block;
+    grid-row: 1;
+  }
+  .pc-table-stack tr > [data-primary] {
+    grid-column: 1;
+    padding-inline-start: 2.5rem;
+  }
+  .pc-table-stack tr > [data-summary] {
+    grid-column: 2;
+  }
+  .pc-table-stack .pc-row-toggle {
+    display: inline-flex;
+  }
+  .pc-table-stack tr[data-expanded='false'] .pc-cell-preview {
+    max-inline-size: 100%;
+  }
+  .pc-table-stack tr[data-expanded='true'] > td {
+    display: block;
+    grid-column: 1/-1;
+    grid-row: auto;
+    text-align: start;
+    border-block-end: 1px solid var(--pc-border);
+  }
+  .pc-table-stack tr[data-expanded='true'] > td[data-primary] {
+    grid-row: 1;
+  }
+  .pc-table-stack tr[data-expanded='true'] > td:last-child {
+    border: 0;
+  }
+  .pc-table-stack tr[data-expanded='true'] > td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--pc-gold-text);
+    font-size: var(--pc-text-xs);
+    font-weight: 600;
+  }
+  .pc-table-stack td :is(input, select, button:not(.pc-row-toggle), .pc-btn) {
+    max-inline-size: 100%;
+    white-space: normal;
+  }
+}
 /* --- Arabic ---------------------------------------------------------------- */
 /* The same components, with Arabic's own weights and room: medium for labels
    and controls, a little more line height so dots and marks are never
@@ -1591,4 +1668,81 @@ html[lang='ar'] .pc-table td {
 
 .pc-transfer {
   margin-block-start: 1.5rem;
+}
+
+.pc-table-stack .pc-row-toggle[data-needed='false'] {
+  display: none;
+}
+.pc-table-stack td:has(.pc-row-toggle[data-needed='false']) {
+  padding-inline-start: 0.5rem;
+}
+@media screen {
+  .pc-table-stack thead th {
+    white-space: normal;
+    overflow-wrap: normal;
+  }
+  .pc-table-stack .pc-cell-stack {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pc-table-stack .pc-cell-preview {
+    overflow-wrap: anywhere;
+  }
+  .pc-table-stack tr[data-expanded='false'] .pc-cell-preview {
+    width: 100%;
+  }
+  .pc-table-text {
+    display: none;
+  }
+  .pc-text-toggle {
+    padding: 0.25rem 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .pc-text-toggle:hover,
+  .pc-text-toggle:focus-visible {
+    text-decoration: underline dotted;
+    text-underline-offset: 0.2em;
+  }
+}
+@media print {
+  .pc-text-toggle {
+    display: none;
+  }
+}
+
+@media screen and (min-width: 23rem) and (max-width: 47.99rem) {
+  .pc-table-stack[data-extra='true'] tr {
+    grid-template-columns: minmax(0, 1.6fr) auto minmax(0, 1fr);
+  }
+  .pc-table-stack[data-extra='true'] tr:not([data-expanded='true']) > [data-extra] {
+    display: block;
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .pc-table-stack[data-extra='true'] tr:not([data-expanded='true']) > [data-summary] {
+    grid-column: 3;
+  }
+}
+
+/* Give list screens their full row even when an editor is available beside it. */
+.pc-detail-grid:has(> .pc-detail-main > .pc-table-responsive) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pc-detail-grid:has(> .pc-detail-main > .pc-table-responsive) > .pc-card {
+  inline-size: min(100%, 44rem);
+}
+@media screen and (min-width: 48rem) and (max-width: 74.99rem) {
+  .pc-table-stack:has(th:nth-child(5)) tr[data-expanded='false'] .pc-cell-preview {
+    max-inline-size: 7rem;
+  }
+}
+@media screen and (min-width: 75rem) {
+  .pc-table-stack tr[data-expanded='false'] td[data-primary] .pc-cell-preview {
+    min-inline-size: clamp(7rem, 18vw - 3rem, 27ch);
+  }
 }

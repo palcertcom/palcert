@@ -123,6 +123,7 @@ export default function DocumentsPage() {
               key: 'name',
               header: messages.documentName,
               primary: true,
+              preview: (row) => row.displayName,
               cell: (document) => (
                 <Link href={`/${locale}/documents/${document.id}`} dir="auto">
                   {document.displayName}

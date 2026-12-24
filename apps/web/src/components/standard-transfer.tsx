@@ -1,5 +1,6 @@
 'use client';
 
+import { TableText } from './ui/table-text';
 import { ProfileFields, profileCode } from '@/components/reference-profile';
 import { type ReferenceProfile } from '@palcert/contracts/standards/reference-profile';
 import Link from 'next/link';
@@ -801,7 +802,11 @@ function RuleRow({
       <tr className="transfer-rule" data-valid={rule.valid ? 'true' : 'false'}>
         <td data-label={m.colCode}>
           <code dir="ltr">{rule.ruleCode ?? '—'}</code>
-          {title !== null && <span className="transfer-rule-title">{title}</span>}
+          {title !== null && (
+            <span className="transfer-rule-title">
+              <TableText text={title} />
+            </span>
+          )}
         </td>
         <td data-label={m.colCategory}>
           {rule.category === null ? '—' : (sm.categories[rule.category] ?? rule.category)}
