@@ -13,6 +13,7 @@ import { getOrganizationMessages } from '@/i18n/organization-messages';
 import { getShellMessages } from '@/i18n/shell-messages';
 import {
   ApiError,
+  apiUrl,
   certificateReviewApi,
   type OrganizationCertificateFilter,
   type OrganizationCertificateListEntryResponse,
@@ -215,16 +216,25 @@ function Register({ locale, organizationId }: { locale: Locale; organizationId: 
         <div className="pc-row-actions">
           <Link href={`${base}/submissions/${row.submissionId}`}>{register.openSubmission}</Link>
           {row.issuanceStatus === 'ISSUED' && row.revokedAt === null ? (
-            <button
-              type="button"
-              className="pc-btn pc-btn-secondary pc-btn-sm"
-              disabled={downloading === row.id}
-              aria-busy={downloading === row.id}
-              aria-label={`${messages.download}: ${row.certificateNumber ?? row.id}`}
-              onClick={() => void download(row.id)}
-            >
-              {messages.download}
-            </button>
+            <>
+              <a
+                className="pc-btn pc-btn-secondary pc-btn-sm"
+                href={apiUrl(`/organizations/${organizationId}/certificates/${row.id}/formal`)}
+                aria-label={`${messages.download}: ${row.certificateNumber ?? row.id}`}
+              >
+                {messages.download}
+              </a>
+              <button
+                type="button"
+                className="pc-btn pc-btn-secondary pc-btn-sm"
+                disabled={downloading === row.id}
+                aria-busy={downloading === row.id}
+                aria-label={`${messages.original}: ${row.certificateNumber ?? row.id}`}
+                onClick={() => void download(row.id)}
+              >
+                {messages.original}
+              </button>
+            </>
           ) : null}
         </div>
       ),

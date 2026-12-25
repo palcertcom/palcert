@@ -86,10 +86,16 @@ describe('Organization certificates', () => {
     try {
       render(<OrganizationCertificatesPage />);
       const button = await screen.findByRole('button', {
-        name: `${en.download}: ${ISSUED.certificateNumber}`,
+        name: `${en.original}: ${ISSUED.certificateNumber}`,
       });
       expect(
-        screen.queryByRole('button', { name: `${en.download}: ${REVOKED.certificateNumber}` }),
+        screen.queryByRole('button', { name: `${en.original}: ${REVOKED.certificateNumber}` }),
+      ).toBeNull();
+      expect(
+        screen.getByRole('link', { name: `${en.download}: ${ISSUED.certificateNumber}` }),
+      ).toHaveAttribute('href', '/api/v1/organizations/org-1/certificates/cert-1/formal');
+      expect(
+        screen.queryByRole('link', { name: `${en.download}: ${REVOKED.certificateNumber}` }),
       ).toBeNull();
       fireEvent.click(button);
       await waitFor(() => {

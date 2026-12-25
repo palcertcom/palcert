@@ -5,6 +5,7 @@ import type { Locale } from '@/i18n/locales';
 import { getCertificatesMessages } from '@/i18n/certificates-messages';
 import {
   ApiError,
+  apiUrl,
   certificateReviewApi,
   certificatesApi,
   type CertificateResponse,
@@ -280,8 +281,14 @@ export function CertificateCard({
 
       {issued ? (
         <div className="pc-actions">
-          <button type="button" onClick={() => void download()} disabled={busy}>
+          <a
+            className="pc-btn pc-btn-primary"
+            href={apiUrl(`/certificates/${certificate.id}/formal`)}
+          >
             {messages.download}
+          </a>
+          <button type="button" onClick={() => void download()} disabled={busy}>
+            {messages.original}
           </button>
           {certificate.verificationUrl === null ? null : (
             <button type="button" className="pc-button-quiet" onClick={copyLink}>

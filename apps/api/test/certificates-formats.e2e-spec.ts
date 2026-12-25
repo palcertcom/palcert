@@ -1,6 +1,6 @@
 import { computeCertificateClaimHash } from '@palcert/contracts';
 import { createHash } from 'node:crypto';
-import { type AuthClient } from './support/auth-client';
+import { API, type AuthClient } from './support/auth-client';
 import {
   downloadCertificate,
   readCertificate,
@@ -63,7 +63,7 @@ describe('Certificates — formats and purposes (e2e)', () => {
 
   beforeEach(async () => {
     await resetState(context);
-    author = await createUser(context, 'author@example.com');
+    author = await createUser(context, 'author@example.com', 'ar');
     university = await createTenant(context, 'Islamic University of Gaza', 'registrar@example.com');
     standard = await publishStandardFor(context, university);
   });
@@ -117,6 +117,24 @@ describe('Certificates — formats and purposes (e2e)', () => {
     expect(download.status).toBe(200);
     expect(download.body.filename).toBe(`${view.body.certificateNumber}.pdf`);
 
+    const original = await context.adminDb.complianceCertificate.findUniqueOrThrow({
+      where: { id: certificateId },
+    });
+    expect(original.rendererVersion).toContain('+ar');
+    const path = `${API}/certificates/${certificateId}/formal`;
+    const copy = await author.client.get(path);
+    expect(copy.status).toBe(200);
+    expect(copy.headers['cache-control']).toContain('no-store');
+    expect(copy.body.toString('latin1')).toContain('/Lang (ar)');
+    expect(createHash('sha256').update(copy.body).digest('hex')).toBe(
+      original.certificateObjectSha256,
+    );
+    expect((await university.owner.client.get(path)).status).toBe(404);
+    const orgCopy = await university.owner.client.get(
+      `${API}/organizations/${university.organizationId}/certificates/${certificateId}/formal`,
+    );
+    expect(orgCopy.status).toBe(200);
+    expect(orgCopy.body.toString('latin1')).toContain('/Lang (en)');
     const verified = await verify(context, view.body.certificateNumber as string);
     expect(verified.status).toBe(200);
     expect(verified.body.documentFormat).toBe('DOCX');

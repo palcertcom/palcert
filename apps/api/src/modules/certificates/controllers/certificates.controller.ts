@@ -1,5 +1,5 @@
-import { Controller, Get, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
-import { ApiCookieAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Controller, Get, Header, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
+import { ApiCookieAuth, ApiOperation, ApiProduces, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   Permission,
   type CertificateEventView,
@@ -82,6 +82,19 @@ export class CertificatesController {
     return this.certificates.events_({
       certificateId: params.certificateId,
       userId: principal.userId,
+    });
+  }
+
+  @Get(':certificateId/formal')
+  @RequirePermissions(Permission.CERTIFICATE_READ_SELF)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiProduces('application/pdf')
+  @ApiOperation({ summary: 'Download a one-page certificate in your preferred language' })
+  formal(@Param() params: CertificateParamDto, @CurrentUser() principal: RequestPrincipal) {
+    return this.certificates.formal({
+      certificateId: params.certificateId,
+      userId: principal.userId,
+      preferredLocale: principal.preferredLocale,
     });
   }
 

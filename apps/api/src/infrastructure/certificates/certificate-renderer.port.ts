@@ -42,6 +42,7 @@ export interface CertificateLabels {
   readonly disclaimer: string;
   readonly disclaimerAr: string;
   readonly fields: CertificateFieldLabels;
+  readonly fieldsAr: CertificateFieldLabels;
 }
 
 export interface RenderedCertificate {
@@ -56,7 +57,7 @@ export abstract class CertificateRendererPort {
   /**
    * Render one certificate.
    *
-   * Given the same claim, the same template version, the same renderer version
+   * Given the same claim, locale, revocation flag, URL, the same template version, the same renderer version
    * and the same assets, this must produce the same bytes — so the artifact
    * hash a verifier is shown means something (§48).
    */
@@ -64,6 +65,8 @@ export abstract class CertificateRendererPort {
     readonly claim: CertificateClaim;
     readonly verificationUrl: string;
     readonly labels: CertificateLabels;
+    readonly locale?: 'ar' | 'en';
+    readonly revoked?: boolean;
   }): Promise<RenderedCertificate>;
 
   abstract get rendererName(): string;

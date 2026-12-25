@@ -66,14 +66,14 @@ statement.
 
 ## Eligibility, and the cases that look close enough
 
-| Technical determination | Institution decision | Certificate |
-| --- | --- | --- |
-| COMPLIANT | APPROVED | **yes** |
-| NON_COMPLIANT | APPROVED | no |
-| REVIEW_REQUIRED | APPROVED | no |
-| INDETERMINATE | APPROVED | no |
-| COMPLIANT | REJECTED | no |
-| COMPLIANT | SUBMITTED / UNDER_REVIEW / REVISION_REQUESTED | no |
+| Technical determination | Institution decision                          | Certificate |
+| ----------------------- | --------------------------------------------- | ----------- |
+| COMPLIANT               | APPROVED                                      | **yes**     |
+| NON_COMPLIANT           | APPROVED                                      | no          |
+| REVIEW_REQUIRED         | APPROVED                                      | no          |
+| INDETERMINATE           | APPROVED                                      | no          |
+| COMPLIANT               | REJECTED                                      | no          |
+| COMPLIANT               | SUBMITTED / UNDER_REVIEW / REVISION_REQUESTED | no          |
 
 The first two "no" rows are the ones worth care. A university approving a
 document PalCert found wanting is a perfectly ordinary Phase 14 outcome, and so
@@ -133,21 +133,19 @@ file; neither is an input to the other, so there is no cycle.
 
 ## The artifact
 
-Rendered with pdfkit and locally licensed Noto fonts — no network at render
-time, ever. Bilingual, with the Arabic laid out right-to-left in logical order
-rather than word-reversed, which is what a naive renderer produces and what an
-earlier draft of this code did produce. The QR encodes one string: the
-verification URL, built from server configuration. Nothing else is smuggled
-into it, and the URL appears nowhere as readable text.
+Formal v2 uses one A4 page. The worker reads the owner's preferred locale
+and embeds local fonts including Cairo. The printed link, clickable URI and
+QR carry the same configured verification URL. Captured names remain intact.
 
-The same claim renders to the same bytes, in a fresh process, on a different
-day. `rendererName`, `rendererVersion` and `templateVersion` are recorded with
-every certificate, so "same version, same bytes" stays checkable, and every
-dependency that affects the output is pinned exactly.
+The holder and institution can request a private, uncached PDF at the
+corresponding `GET :certificateId/formal` route. It uses the reader's saved
+locale and the verified original claim, including for older certificates.
+Revoked copies carry an explicit notice. The original download remains
+available separately. Public artifact hashes always refer to that original.
 
-The claim is also the only place the certificate's readable number and its
-verification code are kept once issuance is finished — see *Where the
-verification code lives* above.
+The same claim, URL, language and revocation state render to the same bytes
+with the same renderer and template versions. The renderer version records
+the language. Dependencies affecting the output are pinned.
 
 Both the claim and the PDF live in the private `derived` zone under
 identifier-only keys. Neither is public. The holder and the approving
@@ -163,13 +161,13 @@ A verification code is a **capability**: whoever holds one can verify that
 certificate. So the question is not "is it encrypted" but "what does a read of
 this table hand somebody".
 
-| Place | Holds | Why that is right |
-| --- | --- | --- |
-| `verification_code_hash` | SHA-256 of the canonical code | One-way. The only lookup authority, and it discloses nothing. |
-| `verification_code_ciphertext` | the code, AES-256-GCM, application key | Issuance staging only. The worker runs after the transaction that scheduled it, so the code must survive that gap; it is erased in the same statement that marks the certificate `ISSUED`. |
-| the private claim artifact | `certificateNumber`, `verificationCode` | A private per-certificate object, and the thing the holder's copies are made from. |
-| the PDF and its QR | the number and the URL | The holder's own copies, which is the entire point. |
-| **the relational row** | **nothing readable** | Dropping `certificate_number` is what makes the line above true. |
+| Place                          | Holds                                   | Why that is right                                                                                                                                                                          |
+| ------------------------------ | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `verification_code_hash`       | SHA-256 of the canonical code           | One-way. The only lookup authority, and it discloses nothing.                                                                                                                              |
+| `verification_code_ciphertext` | the code, AES-256-GCM, application key  | Issuance staging only. The worker runs after the transaction that scheduled it, so the code must survive that gap; it is erased in the same statement that marks the certificate `ISSUED`. |
+| the private claim artifact     | `certificateNumber`, `verificationCode` | A private per-certificate object, and the thing the holder's copies are made from.                                                                                                         |
+| the PDF and its QR             | the number and the URL                  | The holder's own copies, which is the entire point.                                                                                                                                        |
+| **the relational row**         | **nothing readable**                    | Dropping `certificate_number` is what makes the line above true.                                                                                                                           |
 
 `certificate_number` used to sit in that last row. It was `PC-` plus the same
 32 symbols as the code, so one `SELECT` returned a working verification for
@@ -240,10 +238,10 @@ it was withdrawn.
 
 The distinction that matters most:
 
-| What happened | Status | Retried |
-| --- | --- | --- |
+| What happened                                        | Status                                                                  | Retried                               |
+| ---------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------- |
 | Storage, renderer or infrastructure could not finish | `PENDING`, then `FAILED_RETRYABLE` once the queue's ladder is exhausted | yes — the ladder, then reconciliation |
-| The evidence does not hold up | `FAILED_PERMANENT` | **never** |
+| The evidence does not hold up                        | `FAILED_PERMANENT`                                                      | **never**                             |
 
 An outage says nothing about somebody's submission, so it is retried until it
 works, reusing the same certificate identity and the same verification code —

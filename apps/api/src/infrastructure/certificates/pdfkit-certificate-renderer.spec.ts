@@ -25,7 +25,7 @@ jest.setTimeout(30_000);
 /** The same file the renderer embeds, resolved the same way. */
 function arabicFontPath(): string {
   return createRequire(__filename).resolve(
-    '@expo-google-fonts/noto-sans-arabic/400Regular/NotoSansArabic_400Regular.ttf',
+    '@expo-google-fonts/cairo/400Regular/Cairo_400Regular.ttf',
   );
 }
 
@@ -128,7 +128,7 @@ describe('the certificate renderer', () => {
       labels: CERTIFICATE_LABELS,
     });
     const text = rendered.bytes.toString('latin1');
-    expect(text).toContain('NotoSansArabic');
+    expect(text).toContain('Cairo');
     expect(text).toContain('FontFile');
   });
 
@@ -145,6 +145,7 @@ describe('the certificate renderer', () => {
     if ('fonts' in opened) throw new Error('expected a single font, not a collection');
     const font = opened;
     const arabicText = [
+      ...Object.values(CERTIFICATE_LABELS.fieldsAr),
       CERTIFICATE_LABELS.titleAr,
       CERTIFICATE_LABELS.statementAr,
       CERTIFICATE_LABELS.disclaimerAr,
@@ -177,9 +178,32 @@ describe('the certificate renderer', () => {
     expect(encoder.mock.calls[0]).toHaveLength(1);
     encoder.mockRestore();
 
-    // And the URL never appears as readable text, so a link-scraper reading
-    // the document finds nothing the QR is meant to be the only route to.
-    expect(rendered.bytes.toString('latin1')).not.toContain('https://palcert.example');
+    const pdf = rendered.bytes.toString('latin1');
+    expect(pdf.match(/\/URI \([^)]*\)/g)).toEqual([`/URI (${url})`]);
+    expect(pdf).toContain('/Subtype /Link');
+  });
+
+  it.each(['ar', 'en'] as const)('fits all fields on one A4 page in %s', async (locale) => {
+    const params = {
+      claim: claim({
+        organizationName: 'الجامعة الإسلامية بغزة '.repeat(8),
+        standardName: 'معيار التوثيق الإنجليزي (APA 7) '.repeat(7),
+        standardCode: 'W'.repeat(80),
+        documentTypeName: 'W'.repeat(120),
+        validUntil: '2030-01-02T00:00:00.000Z',
+      }),
+      verificationUrl: url,
+      labels: CERTIFICATE_LABELS,
+      locale,
+    };
+    const rendered = await renderer.render(params);
+    const pdf = rendered.bytes.toString('latin1');
+    expect(pdf.match(/\/Type \/Page\b/g)).toHaveLength(1);
+    expect(pdf).toContain('/MediaBox [0 0 595.28 841.89]');
+    expect(pdf).toContain(`/Lang (${locale})`);
+    expect(rendered.rendererVersion).toContain('+' + locale);
+    expect((await renderer.render(params)).sha256).toBe(rendered.sha256);
+    expect((await renderer.render({ ...params, revoked: true })).sha256).not.toBe(rendered.sha256);
   });
 
   it('renders different verification URLs to different bytes', async () => {

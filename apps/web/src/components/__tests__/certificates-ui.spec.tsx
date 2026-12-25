@@ -170,7 +170,11 @@ describe('A holder’s own certificate', () => {
     });
 
     render(<CertificateCard locale="en" certificate={certificate()} api={api} />);
-    fireEvent.click(screen.getByRole('button', { name: en.download }));
+    expect(screen.getByRole('link', { name: en.download })).toHaveAttribute(
+      'href',
+      `/api/v1/certificates/${certificate().id}/formal`,
+    );
+    fireEvent.click(screen.getByRole('button', { name: en.original }));
 
     await waitFor(() => expect(download).toHaveBeenCalledWith(certificate().id));
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://storage.test/signed'));
@@ -190,7 +194,8 @@ describe('A holder’s own certificate', () => {
         })}
       />,
     );
-    expect(screen.queryByRole('button', { name: en.download })).toBeNull();
+    expect(screen.queryByRole('link', { name: en.download })).toBeNull();
+    expect(screen.queryByRole('button', { name: en.original })).toBeNull();
     expect(screen.getByText(label(en.issuanceStatuses, 'PENDING'))).toBeInTheDocument();
   });
 
@@ -206,7 +211,7 @@ describe('A holder’s own certificate', () => {
         })}
       />,
     );
-    expect(screen.getByRole('button', { name: en.download })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en.original })).toBeInTheDocument();
     expect(screen.getByText(label(en.statuses, 'REVOKED'))).toBeInTheDocument();
   });
 });

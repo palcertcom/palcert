@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, StreamableFile } from '@nestjs/common';
 import {
   AppError,
   CertificateIssuanceStatus,
@@ -22,6 +22,8 @@ import {
   type SubmissionCertificateStatusView,
 } from '@palcert/contracts';
 import { createHash } from 'node:crypto';
+import { CertificateRendererPort } from '../../../infrastructure/certificates/certificate-renderer.port';
+import { CERTIFICATE_LABELS } from '../../../infrastructure/certificates/certificate-labels';
 import { ApiConfigService } from '../../../config/api-config.service';
 import {
   ObjectStoragePort,
@@ -48,6 +50,7 @@ export class CertificateReadService {
     private readonly events: SecurityEventService,
     private readonly config: ApiConfigService,
     private readonly eligibility: CertificateEligibilityService,
+    private readonly renderer: CertificateRendererPort,
   ) {}
 
   /** The author's own certificates, newest first. */
@@ -280,17 +283,11 @@ export class CertificateReadService {
     }));
   }
 
-  /**
-   * A short-lived signed GET of the exact certificate PDF version (§52, §185).
-   *
-   * The exact object version, never "latest": a certificate's artifact is
-   * immutable, and asking for whatever is newest would quietly undermine that.
-   */
-  async download(params: {
-    readonly certificateId: string;
-    readonly userId: string;
-    readonly organizationId?: string;
-  }): Promise<{ method: 'GET'; url: string; expiresAt: string; filename: string }> {
+  private async downloadable(params: {
+    certificateId: string;
+    userId: string;
+    organizationId?: string;
+  }) {
     const certificate =
       params.organizationId === undefined
         ? await this.tenant.withUser(params.userId, (tx) =>
@@ -317,6 +314,58 @@ export class CertificateReadService {
       });
     }
 
+    return { ...certificate, certificateObjectKey: certificate.certificateObjectKey };
+  }
+
+  /** A localized presentation of verified evidence, including pre-v2 certificates.
+   * Never replace the original or change the digest public verification reports. */
+  async formal(params: {
+    certificateId: string;
+    userId: string;
+    organizationId?: string;
+    preferredLocale: string;
+  }): Promise<StreamableFile> {
+    const certificate = await this.downloadable(params);
+    const claim = await this.readClaim(certificate);
+    if (!claim)
+      throw new AppError(PalCertErrorCode.CERTIFICATE_EVIDENCE_INTEGRITY_FAILED, {
+        message: 'The issued certificate claim is unavailable.',
+      });
+    const locale = params.preferredLocale === 'ar' ? 'ar' : 'en';
+    const rendered = await this.renderer.render({
+      claim,
+      locale,
+      labels: CERTIFICATE_LABELS,
+      revoked:
+        certificate.issuanceStatus === CertificateIssuanceStatus.REVOKED ||
+        certificate.revokedAt !== null,
+      verificationUrl: `${this.config.publicWebUrl.replace(/\/+$/, '')}/verify/${claim.certificateNumber}`,
+    });
+    await this.events.audit({
+      action: 'CERTIFICATE_DOWNLOADED',
+      actorUserId: params.userId,
+      targetType: 'ComplianceCertificate',
+      targetId: certificate.id,
+      afterState: { organizationId: params.organizationId ?? null, layout: 'formal', locale },
+    });
+    return new StreamableFile(rendered.bytes, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="${claim.certificateNumber}-${locale}.pdf"`,
+    });
+  }
+
+  /**
+   * A short-lived signed GET of the exact certificate PDF version (§52, §185).
+   *
+   * The exact object version, never "latest": a certificate's artifact is
+   * immutable, and asking for whatever is newest would quietly undermine that.
+   */
+  async download(params: {
+    readonly certificateId: string;
+    readonly userId: string;
+    readonly organizationId?: string;
+  }): Promise<{ method: 'GET'; url: string; expiresAt: string; filename: string }> {
+    const certificate = await this.downloadable(params);
     // §70: a revoked certificate's artifact is still downloadable. It is the
     // record of what was issued; what changed is what verification says.
     // Named from the claim, which is where the number lives now. A download
