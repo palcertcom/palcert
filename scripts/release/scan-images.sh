@@ -26,8 +26,13 @@ fi
 
 if ! command -v trivy > /dev/null 2>&1; then
   echo "scan-images: installing trivy"
-  curl -sSfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
-    | sh -s -- -b /usr/local/bin > /dev/null
+  # Retry transient HTTP errors. Execute only a complete download.
+  installer=$(mktemp)
+  trap 'rm -f "$installer"' EXIT
+  curl --retry 4 --retry-max-time 100 --connect-timeout 10 --max-time 45 -fsSL \
+    https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh -o "$installer"
+  test -s "$installer"
+  sh "$installer" -b /usr/local/bin > /dev/null
 fi
 
 failed=0
