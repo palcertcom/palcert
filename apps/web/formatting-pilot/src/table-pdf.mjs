@@ -15,7 +15,7 @@ export async function tablePDF(model) {
     [400, 700].map((weight) => document.fonts.load(weight + ' 22px Cairo', 'مطابق Report')),
   );
   await document.fonts.ready;
-  const widths = [98, 330, 104, 142, 478],
+  const widths = [98, 300, 104, 142, 508],
     images = [];
   const ink = '#162f40',
     gold = '#a87820',
@@ -102,18 +102,18 @@ export async function tablePDF(model) {
     let count = Math.max(1, title.length, note.length),
       first = true;
     while (count) {
-      if (y + Math.min(count, 30) * 36 + 26 > H - 123 && y > 344) {
+      if (y + Math.min(count, 30) * 36 + 20 > H - 123 && y > 344) {
         await end();
         begin();
       }
-      const n = Math.min(count, Math.floor((H - 123 - y - 26) / 36));
-      const h = 36 * n + 26;
+      const n = Math.min(count, Math.floor((H - 123 - y - 20) / 36));
+      const h = 36 * n + 20;
       cells(h, r.serial % 2 ? '#f5f8f9' : 'white', (i, x, w) => {
         if (i === 0) text(String(r.serial), x, y + h / 2 + 8, w, 22, ink, true, true);
         if (i === 1 || i === 4)
           (i === 1 ? title : note)
             .splice(0, n)
-            .forEach((line, j) => text(line, x + 12, y + 38 + 36 * j, w - 24));
+            .forEach((line, j) => text(line, x + 12, y + 35 + 36 * j, w - 24));
         if (first && ((i === 2 && r.state === 'pass') || (i === 3 && r.state === 'fail'))) {
           const a = x + w / 2,
             b = y + h / 2;

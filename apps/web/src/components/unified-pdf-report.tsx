@@ -135,14 +135,14 @@ export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; loca
           </thead>
           <tbody>
             {report.items.map((row) => (
-              <tr key={row.id} data-status={row.state}>
+              <tr key={row.id} data-status={row.state} data-empty={row.note ? undefined : true}>
                 <td>{row.serial}</td>
                 <th scope="row">
                   <bdi>{row.title}</bdi>
                 </th>
                 <td>{row.state === 'pass' ? '✓' : ''}</td>
                 <td>{row.state === 'fail' ? '✓' : ''}</td>
-                <td>
+                <td data-label={report.columns[4]}>
                   <bdi>{row.note}</bdi>
                 </td>
               </tr>
