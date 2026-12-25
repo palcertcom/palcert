@@ -6,9 +6,7 @@ const refMap = {
   AUTHOR: 'APA.NAMES',
   AUTHORS: 'APA.NAMES',
   DATE: 'APA.YEAR',
-  YEAR: 'APA.YEAR',
   DOI: 'APA.DOI',
-  AMBIGUOUS: 'APA.PAIR',
   TITLE: 'APA.SOURCE',
   ELEMENTS: 'APA.SOURCE',
   APA_DATE: 'APA.YEAR',
@@ -18,9 +16,6 @@ const refMap = {
   DOI_FORMAT: 'APA.DOI',
   DOI_REPEAT: 'APA.DOI',
   ORDER: 'APA.ORDER',
-  UNMATCHED: 'APA.PAIR',
-  UNLINKED: 'APA.PAIR',
-  NO_CITATIONS: 'APA.CITE',
 };
 const clean = (s) =>
   String(s ?? '')
@@ -302,6 +297,9 @@ export function checklist(account, scan, locale = 'ar') {
   const iug = language || (version === '1.7' && /^IUG\.PDF\.(MASTER|PHD)\.MATH\.FRONT$/.test(code));
   if (iug) {
     const outside = [
+      // Published snapshots can still carry the retired examiner-only advisory rows.
+      'APA.CITE',
+      'APA.PAIR',
       'ABSTRACT.TRANSLATION',
       'BODY.LEADING',
       'BODY.PARAGRAPH',
@@ -411,10 +409,6 @@ export function checklist(account, scan, locale = 'ar') {
         'اضبط إزاحة أول سطر في الفقرة على 1 سم.',
         'Set first-line indentation to 1 cm.',
       ],
-      'APA.CITE': [
-        'طابق المؤلف والسنة. عند تكرار اسم العائلة لمؤلفين مختلفين أضف الحرف الأول من الاسم إلى الإحالة المناسبة.',
-        'Match the author and year. Add initials to disambiguate different first authors with the same surname.',
-      ],
       'APA.NAMES': [
         'اكتب أسماء المؤلفين في قائمة المراجع وفق APA 7 دون اختصارات المتن.',
         'Use APA 7 author names in references without in-text abbreviations.',
@@ -422,10 +416,6 @@ export function checklist(account, scan, locale = 'ar') {
       'APA.QUOTE': [
         'أضف رقم الصفحة أو الفقرة إلى الاقتباس المباشر.',
         'Add a page or paragraph locator to direct quotations.',
-      ],
-      'APA.PAIR': [
-        'وحّد اسم العائلة والسنة بين الإحالات والقائمة، وأظهر قائمة المراجع كنص مقروء.',
-        'Match surnames and years in citations and references. Export a searchable list.',
       ],
       'HUM.NOTE': [
         'ابدأ ترقيم حواشي كل صفحة من 1 دون فجوات.',
@@ -456,8 +446,15 @@ export function checklist(account, scan, locale = 'ar') {
   const a = scan?.references;
   if (a) {
     const list = [...(a.findings || []), ...(a.review || [])];
+    // A previously loaded reader can still supply obsolete citation diagnostics.
+    const bibliographyOnly = a.style?.startsWith('APA') || code.includes('.APA7.');
     const groups = new Map();
     for (const x of list) {
+      if (
+        bibliographyOnly &&
+        ['YEAR', 'AMBIGUOUS', 'UNMATCHED', 'UNLINKED', 'NO_CITATIONS', 'SEPARATOR'].includes(x.code)
+      )
+        continue;
       const id = rows.has(refMap[x.code]) ? refMap[x.code] : 'AUDIT.' + x.code;
       if (!groups.has(id)) groups.set(id, []);
       groups.get(id).push(x);
@@ -474,103 +471,12 @@ export function checklist(account, scan, locale = 'ar') {
       if (!rows.has(id)) manual(id, x.title, note);
       else if (['review', 'fail'].includes(rows.get(id).state)) rows.get(id).note += ' ' + note;
     }
-    const coverage = ar
-      ? a.summary
-      : a.unavailable
-        ? 'Export readable text under a References heading.'
-        : 'References read ' + a.entries + ' • tentative links ' + a.linked + '.';
-    const cite = rows.get('APA.CITE');
-    if (cite?.state === 'review' && !cite.locked && a.ambiguities?.length) {
-      const positions = a.ambiguities
-        .slice(0, 8)
-        .map((g) => g.ids.join('/') + ' ' + pageNote(g.pages).replace(/ • $/u, ''))
-        .join(ar ? ' • ' : ' | ');
-      cite.note =
-        t('الإحالات المرتبطة مبدئيًا ', 'Tentative citation matches ') +
-        a.matches +
-        t(' من ', ' of ') +
-        a.checked +
-        t(
-          '. أرقام المراجع المحتملة وصفحات الإحالة «',
-          '. Candidate entry numbers and citation pages «',
-        ) +
-        positions +
-        '». ' +
-        cite.guidance;
-    }
-    if (cite?.state === 'review' && !cite.locked && a.ambiguities?.length) {
-      const hints = a.ambiguities.flatMap((g) => g.hints || []).slice(0, 10);
-      const count = a.ambiguities.reduce((n, g) => n + g.count, 0);
-      cite.note += ' ' + t('عدد الإحالات الملتبسة ', 'Ambiguous citations ') + count + '.';
-      if (hints.length) {
-        cite.note +=
-          t(
-            ' اقتراحات من تشابه العبارة مع العنوان، لا تدخل في المطابقة. الترتيب داخل الصفحة لنفس مجموعة المراجع. ',
-            ' Title phrase suggestions only, not counted as matches. Occurrences are per group on each page. ',
-          ) +
-          hints
-            .map(
-              (h) =>
-                t('ص ', 'p. ') +
-                h.page +
-                t('، الإحالة ', ' occurrence ') +
-                h.index +
-                t('، مرجع ', ' entry ') +
-                h.entry,
-            )
-            .join(' • ') +
-          '.';
-      }
-    }
-    const pair = rows.get('APA.PAIR');
-    if (pair?.state === 'review') {
-      const related = new Set(a.relatedEntries || []);
-      const ids = a.unresolvedEntries?.filter((id) => !related.has(id)).slice(0, 30);
-      const unidentified = ids?.length
-        ? t(
-            ' مداخل أخرى دون استشهاد مقروء، بحسب ترتيب القائمة (حتى 30) «',
-            ' Entries without a clear citation in list order (up to 30) «',
-          ) +
-          ids.join(ar ? '، ' : ', ') +
-          '».'
-        : '';
-      const describe = (values, label) =>
-        values?.length
-          ? ' ' + label + ' «' + values.slice(0, 30).join(ar ? '، ' : ', ') + '».'
-          : '';
-      const missing =
-        describe(
-          a.ambiguousEntries,
-          t('مداخل لها إحالات ملتبسة فقط', 'Entries with ambiguous citations only'),
-        ) +
-        describe(
-          [...related],
-          t(
-            'ظهر اسم المؤلف الأول في إحالة أخرى. تحقّق من السنة والمشاركين قبل الربط',
-            'Same first author key elsewhere. Check year and coauthors before linking',
-          ),
-        ) +
-        unidentified;
-      if (
-        !pair.locked &&
-        a.ambiguities?.length &&
-        list.every((x) => ['ORDER', 'AMBIGUOUS', 'UNLINKED'].includes(x.code))
-      ) {
-        pair.note =
-          t('المراجع المرتبطة مبدئيًا ', 'Tentatively linked references ') +
-          a.linked +
-          t(' من ', ' of ') +
-          a.entries +
-          '. ' +
-          pair.guidance +
-          missing +
-          t(
-            ' تحقّق من المصدر قبل التعديل أو الحذف.',
-            ' Verify sources before editing or deleting.',
-          );
-      } else pair.note += ' ' + coverage + missing;
-    } else if (a.unavailable)
-      manual('AUDIT.SCOPE', t('نطاق تدقيق المراجع', 'Reference coverage'), coverage);
+    if (a.unavailable)
+      manual(
+        'AUDIT.SCOPE',
+        t('نطاق تدقيق المراجع', 'Reference coverage'),
+        ar ? a.summary : 'Export readable text under a References heading.',
+      );
   }
   const preferred = ['PAGE.WIDTH', 'PAGE.HEIGHT', ...sides.map((x) => 'PDF.INSET.' + x)];
   const order = (id) => {

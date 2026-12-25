@@ -1,9 +1,5 @@
 import { expect, it } from 'vitest';
-import {
-  pdfReferenceCollector,
-  structuredText,
-  captionParts,
-} from '../../formatting-pilot/src/pdf-structure.mjs';
+import { structuredText, captionParts } from '../../formatting-pilot/src/pdf-structure.mjs';
 import { auditReferences } from '../../formatting-pilot/src/reference-audit.mjs';
 import { digitalChecks, observePage } from '../../formatting-pilot/src/digital.mjs';
 import { checklist } from '../../formatting-pilot/src/checklist.mjs';
@@ -397,40 +393,83 @@ it('uses entry boundaries for spacing, ignores column labels and joins DOI suffi
   expect(JSON.stringify(distinct)).not.toMatch(/978-|DOI_REPEAT|Able|Baker/);
   expect(JSON.stringify(data('123-1'))).toContain('DOI_REPEAT');
 });
-it('uses initials and coauthors for a unique match and leaves collisions unresolved', () => {
-  const run = (c: string) =>
-    pdfAudit([
-      c,
-      'References',
-      'Doe, H., Jones, R., & Gray, E. (2020). Title. Journal.',
-      'Doe, R., Green, P., & Lane, F. (2020). Title. Journal.',
+it('removes examiner checks in both locales even with stale citation data and published guide rows', () => {
+  const archived = {
+    ...ar,
+    verdict: 'pass',
+    rules: [
+      rule('PAGE.WIDTH', 'PASS'),
+      rule('APA.CITE'),
+      rule('APA.PAIR'),
+      rule('APA.ORDER'),
+      rule('REF.GAP'),
+    ],
+  };
+  const measures = {
+    layout: { ...scan.layout, findings: [] },
+    digital: {
+      'APA.CITE': { state: 'review' },
+      'APA.PAIR': { state: 'fail' },
+      'APA.ORDER': { state: 'pass' },
+      'REF.GAP': { state: 'pass' },
+    },
+    references: {
+      style: 'APA7',
+      review: ['YEAR', 'UNMATCHED', 'UNLINKED', 'AMBIGUOUS', 'NO_CITATIONS', 'SEPARATOR'].map(
+        (code) => ({ code }),
+      ),
+    },
+  };
+  for (const locale of ['ar', 'en']) {
+    const report = checklist(archived, measures, locale);
+    expect(report.items.map((x: { id: string }) => x.id)).toEqual([
+      'PAGE.WIDTH',
+      'PDF.INSET.LEFT',
+      'PDF.INSET.RIGHT',
+      'PDF.INSET.TOP',
+      'PDF.INSET.BOTTOM',
+      'APA.ORDER',
+      'REF.GAP',
     ]);
-  expect(run('(Doe et al., 2020)')).toMatchObject({
-    checked: 1,
-    matches: 0,
-    ambiguities: [{ ids: [1, 2], pages: [1] }],
-  });
-  expect(run('(H. Doe et al., 2020; Doe, Green, et al., 2020)')).toMatchObject({
-    checked: 2,
-    matches: 2,
-    linked: 2,
-  });
-  expect(run('(Z. Doe et al., 2020)').matches).toBe(0);
+    expect(report.passed).toBe(true);
+    expect(report.totals).toEqual({ pass: 7, fail: 0, review: 0, na: 0 });
+    expect(checklist({ ...archived, verdict: 'fail' }, measures, locale).passed).toBe(false);
+    for (const id of ['REF.GAP', 'APA.ORDER']) {
+      expect(
+        checklist(
+          archived,
+          { ...measures, digital: { ...measures.digital, [id]: { state: 'fail' } } },
+          locale,
+        ).passed,
+      ).toBe(false);
+    }
+  }
 });
-it('matches wrapped and group authors but never interprets a fraction as a citation', () => {
-  const a = pdfAudit([
-    '(a test of 1/1000) (Lab Group (North), n.d.; Diaz-',
-    'Perez, 2019)',
-    'References',
-    'Diaz-Perez, H. (2019). Article. Journal.',
-    'Lab Group (North). (n.d.). Notes. Press.',
-  ]);
-  expect(a).toMatchObject({
-    checked: 2,
-    matches: 2,
-    linked: 2,
-    coverage: { names: 2, sortedPairs: 1 },
-  });
+it('removes the two legacy supplements without hiding a mandatory or unrelated rule', () => {
+  const input = {
+    code: 'REF1.EN.APA7.PDF.IUG.PHD.ENG',
+    version: '1.6',
+    rules: [rule('PAGE.WIDTH', 'PASS')],
+  };
+  const ids = checklist(input, {}).items.map((x: { id: string }) => x.id);
+  expect(ids).not.toContain('APA.CITE');
+  expect(ids).not.toContain('APA.PAIR');
+  expect(ids).toEqual(
+    expect.arrayContaining([
+      'APA.YEAR',
+      'APA.NAMES',
+      'APA.ORDER',
+      'REF.GAP',
+      'APA.DOI',
+      'APA.QUOTE',
+    ]),
+  );
+  const required = {
+    ...ar,
+    rules: [{ ...rule('APA.CITE', 'FAIL'), blocking: true }, rule('APA.PAIR', 'FAIL')],
+  };
+  expect(checklist(required, { layout: { ...scan.layout, findings: [] } }).totals.fail).toBe(2);
+  expect(checklist({ ...ar, code: 'CUSTOM', rules: [rule('APA.PAIR')] }, {}).totals.review).toBe(1);
 });
 it('compares compound surnames letter by letter and detects real out-of-order entries', () => {
   const lead = 'de Zee, Q. (2020). Book. Press.',
@@ -439,136 +478,16 @@ it('compares compound surnames letter by letter and detects real out-of-order en
   expect(JSON.stringify(pdfAudit(['References', next, lead]))).not.toContain('ORDER');
 });
 
-it('reconstructs a citation only inside its own PDF cell, including cells on the same baseline', () => {
-  const run = (cellId: number, page: number, y: number) => {
-    const reader = pdfReferenceCollector();
-    const token = (str: string, id: number, baseline: number) => ({
-      str,
-      transform: [1, 0, 0, 1, 45, baseline],
-      width: 85,
-      height: 10,
-      semantics: { paragraph: 3, cell: true, cellId: id },
-    });
-    const a = token('(Forest &', 1, 430),
-      b = token('Hill, 2022)', cellId, y);
-    if (page === 1) reader.collect([a, b], 1);
-    else {
-      reader.collect([a], 1);
-      reader.collect([b], page);
-    }
-    reader.collect(
-      ['References', 'Forest, H., & Hill, B. (2022). Islands. Press.'].map((str, i) => ({
-        ...token(str, 1, 600 - i * 14),
-        semantics: { paragraph: i + 1 },
-      })),
-      3,
-    );
-    return auditReferences(reader.data(), 'APA7');
-  };
-  expect(run(1, 1, 415)).toMatchObject({ checked: 1, matches: 1 });
-  expect(run(2, 1, 415).checked).toBe(0);
-  expect(run(2, 1, 430).checked).toBe(0);
-  expect(run(1, 2, 415).checked).toBe(0);
-});
-
-const alternatives = [
-  'Lane, A. B., Ellis, F., Turner, K., & Howe, W. (2021). Coastal migration. Review.',
-  'Lane, A. C., Ellis, F., Gray, J., & Howe, W. (2021). Soil nutrients. Review.',
-];
-it('uses multi-letter initials, additional coauthors and the original order of the list', () => {
-  for (const entries of [alternatives, [...alternatives].reverse()]) {
-    for (const text of [
-      '(A. B. Lane et al., 2021; A. C. Lane et al., 2021)',
-      'Lane, Ellis, Turner, et al. (2021) and Lane, Ellis, Gray, et al. (2021)',
-    ]) {
-      expect(pdfAudit([text, 'References', ...entries])).toMatchObject({
-        matches: 2,
-        checked: 2,
-        linked: 2,
-        ambiguities: [],
-      });
-    }
-    expect(pdfAudit(['(A. Lane et al., 2021)', 'References', ...entries]).matches).toBe(0);
-    expect(pdfAudit(['(A. Z. Lane et al., 2021)', 'References', ...entries]).matches).toBe(0);
-  }
-});
-it('shows per-occurrence hints but never counts title overlap as verified evidence', () => {
-  const a = pdfAudit([
-    'Coastal migration (Lane et al., 2021). Soil nutrients (Lane et al., 2021).',
-    'References',
-    ...alternatives,
-    'Tree, B. (2022). Rain. Press.',
-  ]);
-  expect(a).toMatchObject({
-    checked: 2,
-    matches: 0,
-    linked: 0,
-    unresolvedEntries: [3],
-    ambiguousEntries: [1, 2],
-    ambiguities: [
-      {
-        count: 2,
-        hints: [
-          { page: 1, index: 1, entry: 1 },
-          { page: 1, index: 2, entry: 2 },
-        ],
-      },
-    ],
-  });
-  expect(JSON.stringify(a)).not.toMatch(/Lane|Coastal|nutrients/iu);
-  const tie = pdfAudit([
-    'Coastal migration and soil nutrients (Lane et al., 2021)',
-    'References',
-    ...alternatives,
-  ]);
-  expect(tie.ambiguities).toMatchObject([{ hints: [] }]);
-});
-it('uses distinct year suffixes and keeps an incomplete year unresolved', () => {
-  const entries = ['Green, D. (2022a). Rain. Press.', 'Green, D. (2022b). Snow. Press.'];
-  expect(pdfAudit(['(Green, 2022a, b)', 'References', ...entries])).toMatchObject({
-    linked: 2,
-    checked: 2,
-    matches: 2,
-  });
-  expect(pdfAudit(['(Green, 2022)', 'References', ...entries])).toMatchObject({
-    linked: 0,
-    checked: 1,
-    matches: 0,
-    ambiguousEntries: [1, 2],
-  });
-  expect(pdfAudit(['(Green, 2022a)', 'References', ...entries])).toMatchObject({
-    linked: 1,
-    relatedEntries: [2],
-  });
-});
-it('uses only explicit unique organization abbreviations', () => {
-  const a = 'Ocean Data Office. (2018). Notes. Press.';
-  const b = 'Open Data Office. (2018). Article. Press.';
-  expect(pdfAudit(['(Ocean Data Office [ODO], 2018). (ODO, 2018)', 'References', a])).toMatchObject(
-    { matches: 2, linked: 1, checked: 2 },
-  );
-  expect(pdfAudit(['(ODO, 2018)', 'References', a]).matches).toBe(0);
-  expect(
-    pdfAudit([
-      '(Ocean Data Office [ODO], 2018). (ODO, 2018). (Open Data Office [ODO], 2018)',
-      'References',
-      a,
-      b,
-    ]),
-  ).toMatchObject({ matches: 2, checked: 3 });
-});
-it('disambiguates Arabic initials and treats unrelated names as unrelated', () => {
-  const source = [
-    'المراجع',
-    'سالم، م.، علي، ف.، و زيد، ك. (٢٠٢٠). الزراعة. مجلة.',
-    'سالم، ن.، علي، ف.، و زيد، ك. (٢٠٢٠). الإدارة. مجلة.',
+it('still reads Arabic and English reference entries without pairing them to prose', () => {
+  const refs = [
+    'قائمة المراجع',
+    'سالم، أحمد. (2020). عنوان أول. دار النشر.',
+    'سالم، محمد. (2020). عنوان آخر. دار النشر.',
   ];
-  expect(pdfAudit(['(م. سالم وآخرون، ٢٠٢٠؛ ن. سالم وآخرون، ٢٠٢٠)', ...source])).toMatchObject({
-    checked: 2,
-    matches: 2,
-    linked: 2,
-  });
-  expect(pdfAudit(['(سالم وآخرون، ٢٠٢٠)', ...source]).matches).toBe(0);
+  const a = pdfAudit(['(سالم وآخرون، ٢٠٢٠)', ...refs]);
+  expect(a.entries).toBe(2);
+  expect(a).toEqual(pdfAudit(['No citations here', ...refs]));
+  expect(a.review).toEqual([]);
 });
 it('keeps the page locator with its own tagged footnote in non-APA guides', () => {
   const notes = (paragraph: number) =>
@@ -590,33 +509,4 @@ it('preserves IEEE numbering without applying author-year rules', () => {
     'IEEE',
   );
   expect(a).toMatchObject({ checked: 2, linked: 2, matches: 2, ambiguities: [] });
-});
-
-it('keeps nested narrative dates and parenthesized organization names distinct', () => {
-  const author = 'Ramos, M. (2022). Article. Press.';
-  const other = 'Ellis, N. (2021). Article. Press.';
-  const institute = 'Lab Group (North). (2020). Study. Press.';
-  expect(pdfAudit(['(see Ramos (2022) for details)', 'References', author])).toMatchObject({
-    checked: 1,
-    matches: 1,
-    linked: 1,
-  });
-  expect(
-    pdfAudit([
-      '(see Ramos (2022, p. 8) and Ellis (2021); Lab Group (North), 2020)',
-      'References',
-      other,
-      institute,
-      author,
-    ]),
-  ).toMatchObject({ checked: 3, matches: 3, linked: 3 });
-  expect(
-    pdfAudit([
-      '(راجع سالم (٢٠٢١) للمزيد؛ كريم، ٢٠٢٠)',
-      'المراجع',
-      'سالم، م. (٢٠٢١). ورقة. مجلة.',
-      'كريم، ف. (٢٠٢٠). بحث. مجلة.',
-    ]),
-  ).toMatchObject({ checked: 2, matches: 2, linked: 2 });
-  expect(pdfAudit(['(see Ramos (2020) for details)', 'References', author]).matches).toBe(0);
 });

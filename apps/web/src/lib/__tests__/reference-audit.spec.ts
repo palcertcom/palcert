@@ -13,13 +13,14 @@ const run = (style: string, text: string, refs: string[], options = {}) =>
 const codes = (r: ReturnType<typeof auditReferences>) =>
   [...r.findings, ...r.review].map((v) => v.code);
 
-test('APA 7, parenthetical, narrative and grouped citations', () => {
+test('APA 7 reports only bibliography evidence', () => {
   const result = run('APA7', 'Ramos (2022) wrote this (Lee, 2021; Ramos, 2022, p. 5).', [
     other,
     ref,
   ]);
   assert.deepEqual(codes(result), []);
-  assert.deepEqual([result.entries, result.checked, result.matches, result.linked], [2, 3, 3, 2]);
+  assert.equal(result.entries, 2);
+  assert.deepEqual(result, run('APA7', '', [other, ref]));
   assert.ok(!JSON.stringify(result).includes('Ramos'));
 });
 test('Arabic punctuation, Eastern digits and multilingual references', () => {
@@ -32,21 +33,25 @@ test('Arabic punctuation, Eastern digits and multilingual references', () => {
     'نص إضافي',
   ].map(line);
   const result = auditReferences({ lines, format: 'DOCX' }, 'APA7');
-  assert.equal(result.linked, 2);
+  assert.equal(result.entries, 2);
   assert.deepEqual(codes(result), []);
 });
-test('conflicts and unmatched entries are not attributed as definite violations', () => {
+test('only bibliography order is reported when citation spelling and years differ', () => {
   const r = run('APA7', '(Ramos, 2018; Smith, 2021)', [ref, other]);
-  for (const code of ['YEAR', 'UNMATCHED', 'UNLINKED', 'ORDER']) assert.ok(codes(r).includes(code));
+  assert.deepEqual(codes(r), ['ORDER']);
   assert.equal(r.findings.length, 0);
 });
-test('distinguish same author and year with suffixes and refuse ambiguous matches', () => {
-  const a = ref.replace('2022', '2022a'),
-    b = ref.replace('2022', '2022b');
-  assert.equal(run('APA7', '(Ramos, 2022b)', [a, b]).matches, 1);
-  const r = run('APA7', '(Ramos, 2022)', [ref, ref.replace('synthetic', 'different')]);
-  assert.equal(r.matches, 0);
-  assert.ok(codes(r).includes('AMBIGUOUS'));
+test('APA bibliography checks are independent of ambiguous, absent or unmatched citations', () => {
+  for (const style of ['APA6', 'APA7']) {
+    const entries = [ref, ref.replace('synthetic', 'different')];
+    const baseline = run(style, '', entries);
+    assert.deepEqual(codes(baseline), []);
+    for (const body of ['(Ramos, 2022)', '(Ramos, 2022b)', 'Ramos (2022)', '(Missing, 2021)']) {
+      assert.deepEqual(run(style, body, entries), baseline);
+    }
+    for (const prop of ['linked', 'checked', 'matches', 'ambiguities', 'details'])
+      assert.ok(!(prop in baseline));
+  }
 });
 test('DOI case and repeated references, without contacting a DOI resolver', () => {
   const r = run('APA7', '(Ramos, 2022)', [
@@ -69,6 +74,7 @@ test('distinguish APA author thresholds by edition', () => {
 for (const version of ['17', '18']) {
   test('Chicago ' + version + ' author-date detects APA punctuation', () => {
     const r = run('CHICAGO' + version + 'AD', '(Ramos 2022, 22)', [ref.replace('(2022)', '2022')]);
+    assert.ok('matches' in r);
     assert.equal(r.matches, 1);
     assert.deepEqual(codes(r), []);
     const bad = run('CHICAGO' + version + 'AD', '(Ramos, 2022)', [ref]);
@@ -79,6 +85,7 @@ for (const version of ['17', '18']) {
     const style = 'CHICAGO' + version + 'NB';
     const notes = [line('John Ramos, A synthetic example, 21.', 3)];
     const r = run(style, '(Ramos, 2022)', [ref], { notes });
+    assert.ok('matches' in r);
     assert.equal(r.checked, 1);
     assert.equal(r.linked, 1);
     assert.ok(codes(run(style, 'Text', [ref, ref], { notes })).includes('NOTE_LINK'));
@@ -88,6 +95,7 @@ for (const version of ['17', '18']) {
 test('IEEE range, repeated citation, numbering and absent targets', () => {
   const refs = ['[1] ' + ref, '[2] ' + other, '[3] Sample book for testing, 2019.'];
   const r = run('IEEE', '[1]–[3] and [1]', refs);
+  assert.ok('matches' in r);
   assert.equal(r.matches, 4);
   assert.equal(r.linked, 3);
   assert.deepEqual(codes(r), []);
@@ -108,6 +116,7 @@ test('MLA author-page pointers, including Arabic', () => {
     },
     'MLA',
   );
+  assert.ok('matches' in r);
   assert.equal(r.matches, 2);
   assert.deepEqual(codes(r), []);
 });
@@ -115,7 +124,7 @@ test('no passing result for scans, missing sections, wrong profiles or unreadabl
   assert.ok(
     codes(auditReferences({ lines: [], format: 'PDF', unread: 3 }, 'APA7')).includes('NO_LIST'),
   );
-  assert.ok(codes(run('APA7', 'Chapter 1', [ref])).includes('NO_CITATIONS'));
+  assert.deepEqual(codes(run('APA7', 'Chapter 1', [ref])), []);
   assert.throws(() => run('OTHER', '(Ramos, 2022)', [ref]), /PROFILE/);
   assert.throws(() => run('APA7', 'x'.repeat(20000), [ref]), /LIMIT/);
 });
@@ -142,7 +151,7 @@ test('dates sharing one author, and separate Arabic and foreign sections', () =>
   ].map(line);
   const r = auditReferences({ lines, format: 'DOCX' }, 'APA7');
   assert.equal(r.entries, 3);
-  assert.equal(r.matches, 3);
+  assert.equal(r.coverage.dated, 3);
   assert.deepEqual(codes(r), []);
 });
 test('APA source elements and punctuation are suggestions only', () => {

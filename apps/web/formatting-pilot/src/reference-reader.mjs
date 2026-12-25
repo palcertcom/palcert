@@ -161,8 +161,7 @@ export function pdfAudit(style, profile) {
           summary:
             'المراجع المقروءة ' +
             a.entries +
-            ' • المرتبطة مبدئيًا ' +
-            a.linked +
+            (a.linked === undefined ? '' : ' • المرتبطة مبدئيًا ' + a.linked) +
             ' • التكرارات ' +
             a.findings.length +
             ' • ملاحظات التحقق ' +
