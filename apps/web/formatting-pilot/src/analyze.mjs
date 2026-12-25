@@ -10,6 +10,7 @@ const normalize = (s) =>
     .trim();
 const makeItem = (t, v) => ({
   s: normalize(t.str),
+  fontName: t.fontName,
   x: t.transform[4] - v.viewBox[0],
   y: v.viewBox[3] - t.transform[5],
   w: t.width,
@@ -320,6 +321,7 @@ export async function readPages(
   capture = false,
   moves = [],
   collect = null,
+  observe = null,
 ) {
   const pages = [];
   let count = 0,
@@ -451,6 +453,7 @@ export async function readPages(
           text: await digest(text),
         };
       }
+      if (observe) summary.digital = observe(items, v, summary, p, raw);
       pages.push(summary);
     } finally {
       p.cleanup();

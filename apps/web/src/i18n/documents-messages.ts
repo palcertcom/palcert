@@ -68,7 +68,7 @@ const en: DocumentsMessages = {
   myDocuments: 'My documents',
   noDocuments: 'You have no documents yet.',
   noDocumentsHint:
-    'Create a document, then upload a .docx or .pdf file to it. Your documents are private to you.',
+    'Create a document, then upload a PDF file to it. Your documents are private to you.',
   newDocument: 'New document',
   documentName: 'Document name',
   documentNameHint: 'For example: "PhD thesis — final draft". You can rename it later.',
@@ -90,8 +90,7 @@ const en: DocumentsMessages = {
 
   uploadTitle: 'Upload a new version',
   chooseFile: 'Choose a file',
-  chooseFileHint:
-    'Word (.docx) or PDF (.pdf). The file is checked for safety before it is accepted.',
+  chooseFileHint: 'PDF (.pdf) only. The file is checked for safety before it is accepted.',
   noFileChosen: 'No file chosen',
   upload: 'Upload',
   uploading: 'Uploading…',
@@ -127,17 +126,16 @@ const en: DocumentsMessages = {
     CANCELLED: 'Cancelled',
   },
   rejections: {
-    FILE_EXTENSION_UNSUPPORTED:
-      'This file type is not supported. Please upload a .docx or .pdf file.',
-    FILE_TYPE_UNSUPPORTED: 'This file type is not supported. Please upload a .docx or .pdf file.',
+    FILE_EXTENSION_UNSUPPORTED: 'This file type is not supported. Please upload a PDF file.',
+    FILE_TYPE_UNSUPPORTED: 'This file type is not supported. Please upload a PDF file.',
     FILE_TYPE_MISMATCH:
-      'The file does not match its extension. Please upload the original .docx or .pdf file.',
+      'The file does not match its extension. Please upload the original PDF file.',
     FILE_TOO_LARGE: 'The file is too large.',
     FILE_EMPTY: 'The file is empty.',
     FILE_CONTAINER_INVALID: 'The uploaded file does not appear to be a valid document.',
     FILE_ARCHIVE_UNSAFE: 'The file could not pass PalCert’s security checks.',
     FILE_MACRO_UNSUPPORTED:
-      'This file contains unsupported macro content. Save it as a plain .docx and try again.',
+      'This file contains unsupported macro content. Save it as a PDF and try again.',
     FILE_EMBEDDED_OBJECT_UNSUPPORTED:
       'This Word document contains an embedded object that PalCert cannot safely process.',
     FILE_EXTERNAL_CONTENT_UNSUPPORTED:
@@ -161,7 +159,7 @@ const en: DocumentsMessages = {
     UPLOAD_OBJECT_NOT_FOUND: 'The file has not finished uploading yet.',
     UPLOAD_SIZE_MISMATCH: 'The uploaded file is not the one that was selected. Please try again.',
     FILE_TOO_LARGE: 'The file is too large.',
-    FILE_EXTENSION_UNSUPPORTED: 'Only .docx and .pdf files can be uploaded.',
+    FILE_EXTENSION_UNSUPPORTED: 'Only PDF files can be uploaded.',
     UPLOAD_TRANSFER_FAILED: 'The upload could not be completed. Please try again.',
     UPLOAD_CANCELLED: 'The upload was cancelled.',
     STORAGE_UNAVAILABLE: 'File storage is temporarily unavailable. Please try again shortly.',
@@ -173,7 +171,7 @@ const en: DocumentsMessages = {
 const ar: DocumentsMessages = {
   myDocuments: 'مستنداتي',
   noDocuments: 'لا توجد لديك مستندات بعد.',
-  noDocumentsHint: 'أنشئ مستندًا ثم ارفع إليه ملف .docx أو .pdf. مستنداتك خاصة بك وحدك.',
+  noDocumentsHint: 'أنشئ مستندًا ثم ارفع إليه ملف PDF. مستنداتك خاصة بك وحدك.',
   newDocument: 'مستند جديد',
   documentName: 'اسم المستند',
   documentNameHint: 'مثلًا: «رسالة الدكتوراه — المسودة النهائية». يمكنك تغيير الاسم لاحقًا.',
@@ -195,7 +193,7 @@ const ar: DocumentsMessages = {
 
   uploadTitle: 'رفع نسخة جديدة',
   chooseFile: 'اختر ملفًا',
-  chooseFileHint: 'ملف Word (.docx) أو PDF (.pdf). يُفحص الملف للتأكد من سلامته قبل قبوله.',
+  chooseFileHint: 'ملف PDF (.pdf) فقط. يُفحص الملف للتأكد من سلامته قبل قبوله.',
   noFileChosen: 'لم يُختر أي ملف',
   upload: 'رفع',
   uploading: 'جارٍ الرفع…',
@@ -231,15 +229,15 @@ const ar: DocumentsMessages = {
     CANCELLED: 'أُلغي',
   },
   rejections: {
-    FILE_EXTENSION_UNSUPPORTED: 'نوع الملف غير مدعوم. يُرجى رفع ملف .docx أو .pdf.',
-    FILE_TYPE_UNSUPPORTED: 'نوع الملف غير مدعوم. يُرجى رفع ملف .docx أو .pdf.',
-    FILE_TYPE_MISMATCH: 'محتوى الملف لا يطابق امتداده. يُرجى رفع ملف .docx أو .pdf الأصلي.',
+    FILE_EXTENSION_UNSUPPORTED: 'نوع الملف غير مدعوم. يُرجى رفع ملف PDF.',
+    FILE_TYPE_UNSUPPORTED: 'نوع الملف غير مدعوم. يُرجى رفع ملف PDF.',
+    FILE_TYPE_MISMATCH: 'محتوى الملف لا يطابق امتداده. يُرجى رفع ملف PDF الأصلي.',
     FILE_TOO_LARGE: 'حجم الملف كبير جدًا.',
     FILE_EMPTY: 'الملف فارغ.',
     FILE_CONTAINER_INVALID: 'لا يبدو أن الملف المرفوع مستند صالح.',
     FILE_ARCHIVE_UNSAFE: 'لم يجتز الملف فحوصات الأمان في بال‌سيرت.',
     FILE_MACRO_UNSUPPORTED:
-      'يحتوي هذا الملف على وحدات ماكرو غير مدعومة. احفظه بصيغة .docx عادية وحاول مجددًا.',
+      'يحتوي هذا الملف على وحدات ماكرو غير مدعومة. احفظه بصيغة PDF وحاول مجددًا.',
     FILE_EMBEDDED_OBJECT_UNSUPPORTED:
       'يحتوي مستند Word على عنصر مضمّن لا يستطيع PalCert معالجته بأمان.',
     FILE_EXTERNAL_CONTENT_UNSUPPORTED: 'يشير هذا الملف إلى محتوى خارجي غير مدعوم.',
@@ -260,7 +258,7 @@ const ar: DocumentsMessages = {
     UPLOAD_OBJECT_NOT_FOUND: 'لم ينتهِ رفع الملف بعد.',
     UPLOAD_SIZE_MISMATCH: 'الملف المرفوع ليس الملف الذي تم اختياره. يُرجى المحاولة مجددًا.',
     FILE_TOO_LARGE: 'حجم الملف كبير جدًا.',
-    FILE_EXTENSION_UNSUPPORTED: 'يمكن رفع ملفات .docx و.pdf فقط.',
+    FILE_EXTENSION_UNSUPPORTED: 'يمكن رفع ملفات PDF فقط.',
     UPLOAD_TRANSFER_FAILED: 'لم يكتمل الرفع. يُرجى المحاولة مجددًا.',
     UPLOAD_CANCELLED: 'تم إلغاء الرفع.',
     STORAGE_UNAVAILABLE: 'تخزين الملفات غير متاح مؤقتًا. يُرجى المحاولة بعد قليل.',

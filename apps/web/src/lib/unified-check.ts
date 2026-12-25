@@ -4,6 +4,8 @@ import type { CheckResponse } from './api-client';
 import type { Locale } from '@/i18n/locales';
 
 export type Checklist = {
+  passed: boolean;
+  verdict: string;
   title: string;
   columns: string[];
   summary: string;

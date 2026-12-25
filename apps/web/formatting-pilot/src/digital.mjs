@@ -1,0 +1,656 @@
+// Page-local observations only. No PDF text, names, or image buffers reach
+// the saved report or the in-tab handoff. Units are PDF points.
+const near = (value, target, tolerance = 0.35) => Math.abs(value - target) <= tolerance;
+const arabic = /[ء-ي]{2}/u;
+const english = /[a-z]{2}/i;
+const normalize = (s) => s.replace(/\s+/g, ' ').trim();
+const sizeOf = (r) => r.size;
+const date = /(?:19|20)\d{2}/;
+const month =
+  /(?:january|february|march|april|may|june|july|august|september|october|november|december|يناير|فبراير|مارس|أبريل|مايو|يونيو|يوليو|أغسطس|سبتمبر|أكتوبر|نوفمبر|ديسمبر|كانون|تشرين|شباط|آذار|نيسان|أيار|حزيران|تموز|آب|أيلول)/i;
+function describeFont(page, key) {
+  try {
+    if (!key || !page?.commonObjs?.has(key)) return {};
+    const font = page.commonObjs.get(key);
+    const name = (font?.name || '').replace(/^[A-Z]{6}\+/, '').replace(/[\s_-]/g, '');
+    if (!name || /^(sansserif|serif|monospace|unknown)$/i.test(name)) return {};
+    return {
+      family: /^TimesNewRoman/i.test(name)
+        ? 'EN'
+        : /^SimplifiedArabic/i.test(name)
+          ? 'AR'
+          : 'other',
+      bold: !!font.bold || /bold|black|,bd/i.test(name),
+    };
+  } catch {
+    return {};
+  }
+}
+function linesOf(items, page) {
+  const groups = [];
+  const fonts = new Map();
+  for (const item of [...items].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    let line = groups.at(-1);
+    if (!line || Math.abs(line.y - item.y) > 2) {
+      line = { y: item.y, parts: [] };
+      groups.push(line);
+    }
+    line.parts.push(item);
+  }
+  return groups.map(({ y, parts }) => {
+    parts.sort((a, b) => a.x - b.x);
+    const first = parts[0];
+    const main = parts.reduce((a, b) => (b.w > a.w ? b : a));
+    const x = first.x,
+      right = Math.max(...parts.map((t) => t.x + t.w));
+    const runs = parts.filter((r) => r.s.length > 1);
+    if (!fonts.has(main.fontName)) fonts.set(main.fontName, describeFont(page, main.fontName));
+    const text = normalize(parts.map((r) => r.s).join(' '));
+    return {
+      y,
+      x,
+      right,
+      center: (x + right) / 2,
+      width: right - x,
+      text,
+      size: main.size,
+      ...fonts.get(main.fontName),
+      columns:
+        runs.length > 1 && runs.some((r, i) => i > 0 && r.x - runs[i - 1].x - runs[i - 1].w > 14),
+      cellSizes: runs.filter((r) => /[a-zء-ي0-9]/i.test(r.s)).map(sizeOf),
+    };
+  });
+}
+const metric = (r) => ({
+  size: r.size,
+  family: r.family,
+  bold: r.bold,
+  x: r.x,
+  right: r.right,
+  center: r.center,
+  y: r.y,
+});
+export function observePage(items, view, summary, page, raw) {
+  const { width, height } = view;
+  const lines = linesOf(items, page).filter((r) => r.y < height - 55 || r.text !== summary.letter);
+  const first = lines[0]?.text || '';
+  const top = normalize(
+    lines
+      .slice(0, 4)
+      .map((r) => r.text)
+      .join(' '),
+  );
+  const str = lines.map((r) => r.text).join(' ');
+  const result = {
+    width,
+    height,
+    readable: str.length > 1,
+    headings: [],
+    captions: [],
+    equations: [],
+    cells: [],
+    prose: [],
+    blocks: [],
+    refs: [],
+    abstract: summary.abstractLanguage,
+    dedication: /^(?:dedication|الإهداء|الاهداء|إهداء)\s*[:.]?$/i.test(first),
+    thanks: /^(?:acknowledge?ments?|الشكر والتقدير|شكر وتقدير|الشكر)\s*[:.]?$/i.test(first),
+    abbreviations:
+      /^(?:list of abbreviations|abbreviations|(?:قائمة|فهرس) (?:الاختصارات|المختصرات))/i.test(
+        first,
+      ),
+    approval: /^(?:approval|examination committee|قرار لجنة|صفحة الحكم|الحكم على)/i.test(first),
+    declaration:
+      /^(?:declaration|إقرار|الإقرار|اقرار)\b/i.test(first) ||
+      /^(?:إقرار|الإقرار|اقرار)/.test(first),
+    epigraph: /^(?:epigraph|اقتباس|الاستهلال|﴿)/i.test(first),
+    referenceTitle:
+      /^(?:references|bibliography|(?:قائمة )?(?:المراجع|المصادر)(?: والمراجع)?)\s*[:.]?$/iu.test(
+        first,
+      ),
+    appendixTitle: /^(?:appendix|appendices|الملاحق|ملحق)/i.test(first),
+    verses: 0,
+    unvocalized: 0,
+    quotations: 0,
+    locators: 0,
+    footnotes: 0,
+    noteNumbers: [],
+    special: 0,
+    translations: 0,
+    undatedTranslation: 0,
+    undatedContact: 0,
+    missingVerseSource: 0,
+    shortNoteFirst: false,
+    shortNotes: 0,
+    notesWithoutLocator: 0,
+    citationsMissingSource: 0,
+    referenceKeys: [],
+  };
+  if (summary.page === 1) {
+    // A bold author name can lie inside the title band. End that band at
+    // the byline instead of counting a correctly sized name as a bad title.
+    const byline = lines.find((r) =>
+      /^(?:by|prepared by|submitted by|الباحث|إعداد|اعداد)(?:$|[. :])/i.test(r.text),
+    );
+    const title = lines.filter(
+      (r) =>
+        r.y > height * 0.15 &&
+        r.y < Math.min(height * 0.62, byline?.y ?? Infinity) &&
+        r.size >= 15 &&
+        r.text.length >= 6 &&
+        !/university|faculty|graduate|الجامعة|الدراسات|كلية|supervis|إشراف|إعداد/i.test(r.text),
+    );
+    const at = lines.findIndex((r) =>
+      /^(by|prepared by|submitted by|الباحث|إعداد(?: الباحث| الطالب)?)\s*[:.]?$/i.test(r.text),
+    );
+    const by =
+      at >= 0
+        ? lines[at + 1]
+        : lines.find((r) =>
+            /^(?:prepared by|submitted by|إعداد الباحث|إعداد الطالب)\s*:?\s+.{3}/i.test(r.text),
+          );
+    const when = lines.find((r) => date.test(r.text) && month.test(r.text));
+    result.cover = {
+      university:
+        /islamic university (?:of |in )?gaza|الجامعة الإسلامية (?:بغزة|في غزة)|الجامعة الاسلامية بغزة/i.test(
+          str,
+        ),
+      faculty: /faculty|college|كلية/i.test(str),
+      graduate: /graduate (affairs|studies)|postgraduate|الدراسات العليا/i.test(str),
+      phd: /doctor of philosophy|doctorate|doctoral|ph\.?\s*d\.?\b|دكتوراه/i.test(str),
+      master: /\bmaster(?:[’']?s)?\b|ماجستير/i.test(str),
+      supervised: /(?:supervis(?:ed|ion|or)|إشراف|اشراف|المشرف)/i.test(str),
+      author: by && /[a-zء-ي]{2}/i.test(by.text) ? metric(by) : null,
+      en: title.filter((r) => english.test(r.text) && !arabic.test(r.text)).map(metric),
+      ar: title.filter((r) => arabic.test(r.text)).map(metric),
+      when: when ? metric(when) : null,
+    };
+  }
+  if (!summary.index) {
+    const chapter =
+      /^(?:chapter\s+(?:\d+|[ivx]+|one|two|three|four|five|six|seven|eight|nine|ten)\b|الفصل\s+\S+)/i;
+    result.chapter = chapter.test(top) && lines.length ? metric(lines[0]) : null;
+    let tableTop = -1,
+      block = null;
+    for (const r of lines) {
+      const s = r.text;
+      const level = /^(\d{1,2}\.\d{1,2}(?:\.\d{1,2})?)\.?\s+[a-zء-ي]/iu.exec(s);
+      if (level && !r.columns && s.length < 160)
+        result.headings.push({ ...metric(r), level: level[1].split('.').length - 1 });
+      const caption =
+        /^(table|figure|جدول|شكل|الشكل|الجدول)\s*[:(]?\s*(\d{1,3})[.-](\d{1,3})\s*\)?\s*[:.،-]?\s*(.+)$/iu.exec(
+          s,
+        );
+      if (caption) {
+        const type = /table|جدول/i.test(caption[1]) ? 'table' : 'figure';
+        result.captions.push({ ...metric(r), type, chapter: +caption[2], serial: +caption[3] });
+        tableTop = type === 'table' ? r.y : -1;
+      }
+      if (tableTop >= 0 && r.y > tableTop && r.y - tableTop < 280 && r.columns)
+        result.cells.push(...r.cellSizes);
+      if (
+        !r.columns &&
+        /[=≈≠∑∫]/.test(s) &&
+        /[+\-×÷*/^∑∫√]/.test(s) &&
+        !/[a-z]{5}|[ء-ي]{5}/i.test(s)
+      )
+        result.equations.push({ size: r.size, wide: r.width >= width * 0.56 });
+      if (/^(?:\d{1,3}[.)-]|\(\d{1,3}\))\s*\S+/.test(s) && r.y > height * 0.65 && r.size <= 12) {
+        const short = /المرجع السابق|المصدر السابق|نفسه|ibid/i.test(s);
+        if (short) {
+          result.shortNotes++;
+          if (!result.footnotes) result.shortNoteFirst = true;
+        }
+        if (!/(?:ص|صفحة|pp?\.)\s*[:.]?\s*\d+/iu.test(s)) result.notesWithoutLocator++;
+        if (!short && !/[,،:]/.test(s)) result.citationsMissingSource++;
+        result.footnotes++;
+        result.noteNumbers.push(Number(s.match(/\d+/)[0]));
+      }
+      if (/(?:ترجمة|translated by|as cited in|نقلا عن)/i.test(s)) {
+        result.translations++;
+        if (!date.test(s)) result.undatedTranslation++;
+      }
+      if (/personal communication|اتصال شخصي|تواصل شخصي/i.test(s)) {
+        result.special++;
+        if (!date.test(s)) result.undatedContact++;
+      }
+      // Used only to compare adjacent titles in this reading. These keys
+      // never leave digitalChecks and are not in the aggregate observations.
+      const key = /^\s*[[(]?(\d{1,4})[.)\]-]\s*(.{3,})$/u.exec(s);
+      if (key) {
+        const label = key[2].replace(/^(?:(?:ابن|أبو|ابو)\s+|ال)/u, '').slice(0, 64);
+        result.referenceKeys.push({
+          num: +key[1],
+          arabic: arabic.test(label),
+          label,
+          scripture: /القرآن الكريم/.test(key[2]),
+          year: date.test(s),
+          source: /[,،:]/.test(s),
+        });
+      }
+      if (
+        r.y > 55 &&
+        r.y < height - 70 &&
+        s.length >= 42 &&
+        !r.columns &&
+        !caption &&
+        !level &&
+        r.size > 7 &&
+        r.size < 19
+      ) {
+        const lang = arabic.test(s) ? 'AR' : english.test(s) ? 'EN' : null;
+        if (lang) result.prose.push({ ...metric(r), lang });
+        if (
+          lang &&
+          block &&
+          block.lang === lang &&
+          r.y - block.y > r.size * 0.9 &&
+          r.y - block.y < r.size * 2.5
+        ) {
+          result.blocks.push({
+            lang,
+            delta: r.y - block.y,
+            size: r.size,
+            indent: lang === 'AR' ? r.right - block.right : block.x - r.x,
+          });
+        }
+        block = { ...metric(r), lang };
+      } else block = null;
+      if (r.y < height - 55 && s.length > 2 && r.size >= 8 && r.size < 17)
+        result.refs.push({
+          ...metric(r),
+          entry: /\((?:(?:1[89]|20)\d\d[a-z]?|n\.d\.)\)/i.test(s),
+          numbered: /^\[?\d+[.\])]/.test(s),
+        });
+    }
+    const vocalized = raw?.map((r) => r.str ?? '').join('') ?? str;
+    for (const m of vocalized.matchAll(/﴿([^﴾]{1,1500})﴾/gu)) {
+      result.verses++;
+      const after = vocalized.slice(m.index + m[0].length, m.index + m[0].length + 110);
+      if (!/[ء-ي]{2,}.{0,50}[0-9٠-٩]/u.test(after)) result.missingVerseSource++;
+      if (!/[\u064b-\u0652]/u.test(m[1])) result.unvocalized++;
+    }
+    for (const m of str.matchAll(/[“"]([^"”]{8,1500})[”"]([^“"]{0,110})/gu)) {
+      result.quotations++;
+      if (/(?:pp?\.|para\.|ص[. ]?)\s*\d+/i.test(m[2])) result.locators++;
+    }
+  }
+  return result;
+}
+
+// Each rule names its measurable property. A missing required signal is
+// unknown. An optional element can be absent only on readable pages.
+export function digitalChecks(pages, stats = {}, code, refs) {
+  const out = {};
+  const ar = code.startsWith('REF1.AR.');
+  const lang = ar ? 'AR' : 'EN';
+  const first = pages[0]?.digital;
+  const list = pages.filter((p) => p.digital);
+  const pgs = (ps) => ps.map((p) => p.page);
+  const readable =
+    (code.startsWith('IUG.PDF.') || !!(stats?.start && stats?.end)) &&
+    pages.length > 0 &&
+    pages.every((p) => p.blank || p.digital?.readable);
+  const put = (id, ok, ps = [], value = '') => {
+    out[id] = { state: ok === null ? 'review' : ok ? 'pass' : 'fail', pages: ps, value };
+  };
+  const skip = (id) => {
+    out[id] = { state: readable ? 'na' : 'review', pages: [] };
+  };
+  const inspect = (id, rows, check, optional = false) => {
+    if (!rows.length) {
+      if (optional) skip(id);
+      else put(id, null);
+      return;
+    }
+    const results = rows.map((r) => ({ ...r, ok: check(r) }));
+    const bad = results.filter((r) => r.ok === false),
+      unknown = results.filter((r) => r.ok === null || r.ok === undefined);
+    const problem = bad.length ? bad : unknown;
+    put(id, bad.length ? false : unknown.length ? null : true, [
+      ...new Set(problem.map((r) => r.page)),
+    ]);
+  };
+  const face = (r, language, size, bold = true) => {
+    if (size && !near(r.size, size)) return false;
+    if (!r.family || (bold && r.bold === undefined)) return null;
+    return r.family === language && (!bold || r.bold);
+  };
+  const cover = first?.cover;
+  const front = list.filter((p) => p.page > 1 && p.page < (stats?.start || 12) && p.page !== 3);
+  const coverRead = first?.readable && cover;
+  const degree = code.includes('.PHD.') ? cover?.phd : cover?.master;
+  if (code.startsWith('IUG.PDF.')) {
+    put('MATH.COVER', coverRead ? cover.university && degree : null, [1]);
+    put('MATH.ABSTRACT', front.some((p) => p.digital.abstract === 'AR') ? true : null);
+    for (const [id, kind] of [
+      ['MATH.DECISION', 'approval'],
+      ['MATH.DECL', 'declaration'],
+    ]) {
+      const hit = front.filter((p) => p.digital[kind]);
+      if (hit.length) put(id, hit.length === 1, pgs(hit));
+      else skip(id);
+    }
+    return out;
+  }
+  if (coverRead) {
+    put('COVER.FIELDS', cover.university && cover.faculty && cover.graduate ? true : null, [1]);
+    put('COVER.DEGREE', degree ? true : cover.master || cover.phd ? false : null, [1]);
+    put('COVER.SUPERVISOR', cover.supervised ? true : null, [1]);
+    for (const key of ['EN', 'AR']) {
+      const runs = cover[key.toLowerCase()];
+      inspect(
+        'COVER.TITLE.' + key,
+        runs.map((r) => ({ ...r, page: 1 })),
+        (r) => face(r, key, key === 'AR' && !ar ? 0 : 20),
+      );
+    }
+    put('COVER.AUTHOR', cover.author ? face(cover.author, lang, 16) : null, [1]);
+    if (cover.when) put('COVER.DATE', face(cover.when, lang, 14), [1]);
+    else skip('COVER.DATE');
+  }
+  const abstracts = front.filter((p) => p.digital.abstract);
+  const toc = front.find((p) => p.index)?.page;
+  if (stats?.start && front.length) {
+    const ordered =
+      abstracts.length === 2 && abstracts[0].digital.abstract !== abstracts[1].digital.abstract;
+    const low = abstracts[0]?.page,
+      high = abstracts[1]?.page;
+    for (const [key, kind] of [
+      ['DECLARATION', 'declaration'],
+      ['DECISION', 'approval'],
+      ['DEDICATION', 'dedication'],
+      ['ACK', 'thanks'],
+      ['EPIGRAPH', 'epigraph'],
+    ]) {
+      const id = 'FRONT.' + key;
+      const hits = front.filter((p) => p.digital[kind]);
+      if (!hits.length) {
+        skip(id);
+        continue;
+      }
+      if (!ordered) {
+        put(id, null, pgs(hits));
+        continue;
+      }
+      const pos = hits[0].page;
+      put(
+        id,
+        hits.length === 1 &&
+          (['DECLARATION', 'DECISION'].includes(key)
+            ? pos < low
+            : pos > high && pos < (toc || stats.start)),
+        pgs(hits),
+      );
+    }
+  }
+  if (!ar && abstracts.length === 2) {
+    const roman = (n) =>
+      ['', 'X', 'XX', 'XXX'][Math.floor(n / 10)] +
+      ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'][n % 10];
+    const run = front.filter((p) => p.page >= abstracts[0].page);
+    if (
+      run.length > 0 &&
+      run.length < 40 &&
+      run.every((p) => p.letter && /^[IVXL]+$/.test(p.letter))
+    )
+      put(
+        'NUMBER.FRONT',
+        run.every((p, i) => p.letter === roman(i + 1)),
+        pgs(run),
+      );
+  }
+  const start = stats?.start,
+    end = stats?.end;
+  const main = list.filter((p) => p.page >= start && p.page < end);
+  const refsPage = main.find((p) => p.digital.referenceTitle || p.refs)?.page;
+  const prosePages = main.filter(
+    (p) => p.page < (refsPage || Infinity) && !p.separator && !p.index,
+  );
+  const collect = (key, ps = prosePages) =>
+    ps.flatMap((p) => p.digital[key].map((r) => ({ ...r, page: p.page, width: p.digital.width })));
+  const prose = collect('prose').filter((r) => r.lang === lang);
+  const bodySize = ar ? 14 : 12;
+  inspect('BODY.SIZE', prose, (r) => near(r.size, bodySize));
+  inspect('BODY.FONT', prose, (r) => face(r, lang, 0, false));
+  const blocks = collect('blocks').filter((r) => r.lang === lang);
+  // A visible geometric indent is observable even when paragraph styles are lost.
+  const indents = blocks.filter((r) => r.indent > 8);
+  inspect('BODY.INDENT', indents, (r) => near(r.indent, 72 / 2.54, 2));
+  const chapters = main.filter((p) => p.digital.chapter);
+  inspect('HEAD.CHAPTER', chapters, (p) => {
+    const r = p.digital.chapter;
+    if (
+      !near(r.size, ar ? 16 : 14) ||
+      !near(r.center, p.digital.width / 2 + (ar ? -7 : 7), 15) ||
+      r.y > p.digital.height * 0.7
+    )
+      return false;
+    if (ar && p.letter) return false;
+    return r.bold ?? null;
+  });
+  for (const i of [1, 2])
+    inspect(
+      'HEAD.LEVEL' + i,
+      collect('headings').filter((h) => h.level === i),
+      (r) => (near(r.size, bodySize + 2 - i) ? (r.bold ?? null) : false),
+      true,
+    );
+  const caps = collect('captions', main);
+  for (const [type, id] of [
+    ['table', 'TABLE.CAPTION'],
+    ['figure', 'FIG.CAPTION'],
+  ]) {
+    const subset = caps.filter((c) => c.type === type);
+    const series = new Map();
+    inspect(
+      id,
+      subset,
+      (c) => {
+        const next = (series.get(c.chapter) || 0) + 1;
+        series.set(c.chapter, c.serial);
+        return (
+          c.serial === next &&
+          near(c.size, 12) &&
+          (ar ? near(c.center, c.width / 2 - 7, 15) : near(c.x, (35 * 72) / 25.4, 6))
+        );
+      },
+      true,
+    );
+  }
+  const cells = prosePages.flatMap((p) => p.digital.cells.map((size) => ({ page: p.page, size })));
+  inspect(
+    'TABLE.SIZE',
+    cells,
+    (r) => r.size >= (ar ? 11 : 9) - 0.35 && r.size <= (ar ? 14 : 12) + 0.35,
+    !caps.some((c) => c.type === 'table'),
+  );
+  inspect(
+    'EQUATION.SIZE',
+    collect('equations'),
+    (r) => near(r.size, 12) || (r.wide && r.size >= 8.65 && r.size <= 12.35),
+    true,
+  );
+  inspect(
+    'BODY.VERSE',
+    prosePages.filter((p) => p.digital.verses),
+    (p) => p.digital.unvocalized === 0,
+    true,
+  );
+  const indices = front.filter((p) => p.index);
+  const links = indices.flatMap((p) => p.rows || []).filter((r) => r.id);
+  if (!start || !end) put('LISTS.MATCH', null);
+  else if (!caps.length && !links.length) skip('LISTS.MATCH');
+  else if (links.length && caps.length)
+    put(
+      'LISTS.MATCH',
+      links.length === caps.length &&
+        caps.every((c) =>
+          links.some(
+            (r) =>
+              r.id === c.type + ' ' + c.chapter + '.' + c.serial &&
+              r.target === c.page &&
+              r.printed === pages[c.page - 1]?.letter,
+          ),
+        ),
+    );
+  else put('LISTS.MATCH', null);
+  const abbr = front.filter((p) => p.digital.abbreviations);
+  if (abbr.length)
+    put(
+      'LISTS.ABBR',
+      indices.length ? abbr[0].page > indices.at(-1).page && abbr[0].page < start : null,
+      pgs(abbr),
+    );
+  else skip('LISTS.ABBR');
+  const appendix = list.find((p) => p.digital.appendixTitle);
+  if (refsPage) put('ORDER.END', !appendix || appendix.page > refsPage, [refsPage]);
+  const rl = collect(
+    'refs',
+    main.filter((p) => p.page >= (refsPage || Infinity)),
+  );
+  const other = code.includes('.OTHER.');
+  const referenceRows = rl.filter((r) => (other ? r.numbered : r.entry));
+  const scripture = prosePages.filter((p) => p.digital.verses);
+  const checkVerses = (p) => (p.digital.missingVerseSource === 0 ? true : null);
+  if (!other) {
+    inspect(
+      'APA.SPECIAL',
+      prosePages.filter((p) => p.digital.special || p.digital.verses),
+      (p) => (p.digital.undatedContact ? null : checkVerses(p)),
+      true,
+    );
+    inspect(
+      'APA.TRANSLATED',
+      main.filter((p) => p.digital.translations),
+      (p) => (p.digital.undatedTranslation ? null : true),
+      true,
+    );
+  }
+  if (referenceRows.length > 1) {
+    const gaps = rl.flatMap((r, i) =>
+      i > 0 && (other ? r.numbered : r.entry) && rl[i - 1].page === r.page
+        ? [{ page: r.page, gap: r.y - rl[i - 1].y, size: r.size }]
+        : [],
+    );
+    inspect('REF.GAP', gaps, (r) => r.gap >= r.size * 1.8);
+  } else if (referenceRows.length === 1 && (other || refs?.entries === 1)) skip('REF.GAP');
+  if (ar) {
+    const indented = rl.flatMap((r, i) =>
+      i > 0 &&
+      !(other ? r.numbered : r.entry) &&
+      (other ? rl[i - 1].numbered : rl[i - 1].entry) &&
+      rl[i - 1].page === r.page
+        ? [{ page: r.page, delta: rl[i - 1].right - r.right }]
+        : [],
+    );
+    inspect(
+      'REF.AR.INDENT',
+      indented,
+      (r) => near(r.delta, (0.63 * 72) / 2.54, 2),
+      referenceRows.length > 0,
+    );
+  }
+  if (code.includes('.OTHER.')) {
+    const notes = prosePages.filter((p) => p.digital.footnotes);
+    inspect(
+      'HUM.NOTE',
+      notes,
+      (p) => p.digital.noteNumbers.every((n, i, a) => (i === 0 ? n === 1 : n === a[i - 1] + 1)),
+      true,
+    );
+    inspect('HUM.SCRIPTURE', scripture, checkVerses, true);
+    inspect(
+      'HUM.REPEAT',
+      notes.filter((p) => p.digital.shortNotes),
+      (p) => !p.digital.shortNoteFirst,
+      true,
+    );
+    inspect(
+      'HUM.SOURCE',
+      notes,
+      (p) => (p.digital.notesWithoutLocator || p.digital.citationsMissingSource ? null : true),
+      true,
+    );
+    const books = collect(
+      'referenceKeys',
+      main.filter((p) => p.page >= (refsPage || Infinity)),
+    );
+    if (books.length) {
+      const sorted = new Intl.Collator('ar', { sensitivity: 'base' });
+      const previous = books.slice(0, -1);
+      put(
+        'HUM.LIST',
+        books.every((b, i) => !b.scripture && b.num === i + 1),
+        books.filter((b, i) => b.scripture || b.num !== i + 1).map((b) => b.page),
+      );
+      if (books.length === 1) skip('HUM.ORDER');
+      else
+        put(
+          'HUM.ORDER',
+          previous.every((b, i) =>
+            b.arabic === books[i + 1].arabic
+              ? sorted.compare(b.label, books[i + 1].label) <= 0
+              : b.arabic,
+          ),
+        );
+      inspect('HUM.TYPES', books, (b) => (b.source && b.year ? true : null));
+    }
+    return out;
+  }
+  const quotes = prosePages.filter((p) => p.digital.quotations);
+  inspect(
+    'APA.QUOTE',
+    quotes,
+    (p) => (p.digital.quotations === p.digital.locators ? true : null),
+    true,
+  );
+  if (!refs?.entries || refs.unavailable) return out;
+  const issues = [...(refs.review || []), ...(refs.findings || [])];
+  const coverage = refs.coverage || {};
+  const evidence = (id, ok, codes) => {
+    const hits = issues.filter((i) => codes.includes(i.code));
+    const counts = hits.length ? String(hits.length) : '';
+    put(
+      id,
+      hits.length
+        ? hits.some((h) => ['DOI_FORMAT', 'APA_OTHERS', 'APA_DATE', 'ORDER'].includes(h.code))
+          ? false
+          : null
+        : ok
+          ? true
+          : null,
+      [],
+      counts,
+    );
+  };
+  evidence(
+    'APA.PAIR',
+    refs.checked > 0 && refs.matches === refs.checked && refs.linked === refs.entries,
+    ['UNMATCHED', 'UNLINKED', 'AMBIGUOUS', 'YEAR', 'NO_CITATIONS', 'UNREAD', 'SECTIONS'],
+  );
+  evidence('APA.CITE', refs.checked > 0 && refs.checked === refs.matches, [
+    'UNMATCHED',
+    'AMBIGUOUS',
+    'YEAR',
+    'NO_CITATIONS',
+    'AUTHOR',
+    'DATE',
+    'APA_DATE',
+  ]);
+  evidence('APA.YEAR', coverage.dated === refs.entries, ['DATE', 'APA_DATE', 'YEAR', 'AMBIGUOUS']);
+  evidence('APA.SOURCE', coverage.complete === refs.entries, [
+    'TITLE',
+    'ELEMENTS',
+    'APA_PERIOD',
+    'APA_SOURCE',
+    'AUTHOR',
+    'DATE',
+  ]);
+  evidence('APA.NAMES', coverage.names === refs.entries, ['AUTHORS', 'APA_OTHERS', 'AUTHOR']);
+  if (refs.entries === 1) skip('APA.ORDER');
+  else evidence('APA.ORDER', coverage.sortedPairs === refs.entries - 1, ['ORDER', 'SECTIONS']);
+  if (coverage.dois === 0 && !issues.some((i) => i.code === 'DOI')) skip('APA.DOI');
+  else evidence('APA.DOI', coverage.dois > 0, ['DOI', 'DOI_FORMAT', 'DOI_REPEAT']);
+  return out;
+}

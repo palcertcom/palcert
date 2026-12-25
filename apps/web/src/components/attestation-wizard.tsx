@@ -1,4 +1,5 @@
 'use client';
+import { pdfAccept, isPdfUpload } from '@/lib/pdf-upload';
 
 import type {
   AttestationArtifactView,
@@ -25,19 +26,6 @@ import { attestationsApi, type AttestationMetadataInput } from '@/lib/attestatio
 
 const STEP = { INSTITUTION: 0, TYPE: 1, DETAILS: 2, FILE: 3, REVIEW: 4 } as const;
 const SETTLED = new Set(['READY', 'REJECTED', 'FAILED', 'UPLOAD_EXPIRED', 'CANCELLED']);
-const EXTENSIONS: Record<string, string> = {
-  PDF: '.pdf',
-  PNG: '.png',
-  JPEG: '.jpg,.jpeg',
-  WEBP: '.webp',
-};
-const MIME: Record<string, string> = {
-  PDF: 'application/pdf',
-  PNG: 'image/png',
-  JPEG: 'image/jpeg',
-  WEBP: 'image/webp',
-};
-
 type Fields = Record<
   | 'certificateTitle'
   | 'certificateType'
@@ -198,7 +186,7 @@ export function AttestationWizard({
     void api
       .catalogueTypes(organizationId)
       .then((rows) => {
-        if (!cancelled) setTypes(rows);
+        if (!cancelled) setTypes(rows.filter((row) => row.allowedFormats.includes('PDF')));
       })
       .catch((caught: unknown) => {
         if (!cancelled) fail(caught);
@@ -337,11 +325,6 @@ export function AttestationWizard({
   }
 
   const maxMb = type === null ? '20' : (type.maxFileBytes / (1024 * 1024)).toFixed(0);
-  const accept = (type?.allowedFormats ?? ['PDF', 'PNG', 'JPEG', 'WEBP'])
-    .flatMap((format) => [EXTENSIONS[format], MIME[format]])
-    .filter((value): value is string => value !== undefined)
-    .join(',');
-
   return (
     <section
       className="pc-card"
@@ -559,7 +542,7 @@ export function AttestationWizard({
                   </p>
                 </div>
               )}
-              <p className="pc-hint">{w.acceptedFormats(type.allowedFormats.join(', '), maxMb)}</p>
+              <p className="pc-hint">{w.acceptedFormats('PDF', maxMb)}</p>
             </>
           )}
           <div className="pc-field">
@@ -567,9 +550,19 @@ export function AttestationWizard({
             <input
               id={`${formId}-file`}
               type="file"
-              accept={accept}
+              accept={pdfAccept}
               aria-describedby={`${formId}-file-hint`}
-              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              onChange={(event) => {
+                const candidate = event.target.files?.[0];
+                if (candidate && !isPdfUpload(candidate)) {
+                  setFile(null);
+                  event.target.value = '';
+                  setError(locale === 'ar' ? 'يُقبل ملف PDF فقط.' : 'Upload a PDF file only.');
+                  return;
+                }
+                setError(null);
+                setFile(candidate ?? null);
+              }}
             />
             <p id={`${formId}-file-hint`} className="pc-hint">
               {w.fileHint}

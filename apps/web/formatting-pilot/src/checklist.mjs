@@ -3,6 +3,14 @@ import { ranges } from './report.mjs';
 
 const sides = ['LEFT', 'RIGHT', 'TOP', 'BOTTOM'];
 const refMap = {
+  AUTHOR: 'APA.NAMES',
+  AUTHORS: 'APA.NAMES',
+  DATE: 'APA.YEAR',
+  YEAR: 'APA.YEAR',
+  DOI: 'APA.DOI',
+  AMBIGUOUS: 'APA.PAIR',
+  TITLE: 'APA.SOURCE',
+  ELEMENTS: 'APA.SOURCE',
   APA_DATE: 'APA.YEAR',
   APA_OTHERS: 'APA.NAMES',
   APA_PERIOD: 'APA.SOURCE',
@@ -75,8 +83,16 @@ export function checklist(account, scan, locale = 'ar') {
         'Check that the reference list is present. Export a tagged PDF to help identify it.',
       );
     const issue = account.findings?.find((x) => x.code === id);
-    const state =
-      r.outcome === 'FAIL'
+    const absentTagProbe =
+      language &&
+      !r.blocking &&
+      r.severity === 'INFO' &&
+      r.outcome === 'INDETERMINATE' &&
+      ['CITATION.REGION.PDF', 'CITATION.TARGET.PDF'].includes(id) &&
+      scan?.tagged === false;
+    const state = absentTagProbe
+      ? 'na'
+      : r.outcome === 'FAIL'
         ? 'fail'
         : r.requiresReview || r.indeterminateFactCount > 0
           ? 'review'
@@ -93,7 +109,12 @@ export function checklist(account, scan, locale = 'ar') {
       title,
       state,
       state === 'na'
-        ? t('لا ينطبق', 'Not applicable')
+        ? absentTagProbe
+          ? t(
+              'لا توجد وسوم PDF لفحصها. يُفحص نص المراجع بشكل مستقل.',
+              'No PDF tags to inspect. Reference text is checked separately.',
+            )
+          : t('لا ينطبق', 'Not applicable')
         : state === 'pass'
           ? ''
           : sample + pageNote(issue?.pages) + fix,
@@ -245,7 +266,7 @@ export function checklist(account, scan, locale = 'ar') {
             'Image-only or sparse pages',
             'Inspect these pages and export readable text where appropriate.',
           ],
-          image: ['Visual review', 'Check the content on these pages visually.'],
+          image: ['Sparse text', 'Export a searchable PDF and include figure captions.'],
           appendix: ['Appendix margins', 'Inspect the binding edge and appendix exceptions.'],
           prelimMargins: [
             'Preliminary margins',
@@ -254,8 +275,13 @@ export function checklist(account, scan, locale = 'ar') {
         }[key];
         manual(
           'LAYOUT.' + key,
-          ar ? x.title : english[0],
-          pageNote(x.pages) + (ar ? x.fix : english[1]),
+          ar ? (key === 'scan' ? 'صفحات بلا نص مقروء' : x.title) : english[0],
+          pageNote(x.pages) +
+            (ar
+              ? ['image', 'scan'].includes(key)
+                ? 'صدّر ملف PDF بنص قابل للبحث وأظهر عناوين الأشكال.'
+                : x.fix
+              : english[1]),
         );
       }
     } else
@@ -268,6 +294,155 @@ export function checklist(account, scan, locale = 'ar') {
         ),
       );
   }
+
+  // Only omit advisory guide entries whose evidence lives outside PDF.
+  // A blocking, failed or institution-controlled result is never filtered.
+  const iug = language || (version === '1.7' && /^IUG\.PDF\.(MASTER|PHD)\.MATH\.FRONT$/.test(code));
+  if (iug) {
+    const outside = [
+      'ABSTRACT.TRANSLATION',
+      'BODY.LEADING',
+      'BODY.PARAGRAPH',
+      'BODY.PROOF',
+      'LISTS.SOURCE',
+      'PRINT.PAPER',
+      'PRINT.MEDIA',
+      'CHI.SYSTEM',
+    ];
+    for (const id of outside) {
+      const r = rows.get(id);
+      if (r && !r.locked && r.state === 'review') rows.delete(id);
+    }
+    const labels = {
+      'HUM.SOURCE': ['بيانات الحواشي ومواقع الاقتباس', 'Footnote fields and locators'],
+      'HUM.TYPES': [
+        'بيانات النشر والتاريخ في المداخل المرقمة',
+        'Publication fields and date in numbered entries',
+      ],
+      'HUM.REPEAT': [
+        'الإحالة المختصرة أول الصفحة',
+        'Repeated-source notation at the start of a page',
+      ],
+      'HUM.ORDER': ['ترتيب عناوين المداخل المرقمة', 'Order of numbered entry titles'],
+      'HUM.SCRIPTURE': [
+        'وجود اسم السورة ورقم الآية بعد النص المحدد',
+        'Chapter and verse locator after delimited text',
+      ],
+      'APA.TRANSLATED': [
+        'وجود سنة في إشارات الترجمة والنقل الثانوي',
+        'Year in translated and secondary citations',
+      ],
+      'APA.SPECIAL': [
+        'مصدر الآيات وتاريخ الاتصال الشخصي',
+        'Verse locators and personal communication dates',
+      ],
+      'REF.GAP': ['الفاصل المرئي بين المداخل المقروءة', 'Visible gap between readable entries'],
+
+      'COVER.FIELDS': [
+        'بيانات الجامعة والكلية والدراسات العليا',
+        'University, faculty and graduate studies labels',
+      ],
+      'COVER.AUTHOR': ['تنسيق اسم الباحث', 'Researcher name formatting'],
+      'COVER.TITLE.AR': ['تنسيق العنوان العربي', 'Arabic title formatting'],
+      'COVER.SUPERVISOR': ['وجود بيان الإشراف', 'Supervision statement'],
+      'COVER.DATE': ['تنسيق شهر المناقشة وسنتها', 'Month and year formatting'],
+      'FRONT.ACK': ['موضع صفحة الشكر', 'Acknowledgements position'],
+      'FRONT.DEDICATION': ['موضع صفحة الإهداء', 'Dedication position'],
+      'FRONT.DECISION': ['موضع صفحة الحكم إن وُجدت', 'Decision sheet position when present'],
+      'FRONT.DECLARATION': ['موضع صفحة الإقرار إن وُجدت', 'Declaration position when present'],
+      'FRONT.EPIGRAPH': ['موضع صفحة الاقتباس', 'Epigraph position'],
+      'BODY.INDENT': ['الإزاحة المرئية لأول سطر', 'Visible first-line indent'],
+      'BODY.VERSE': ['وجود تشكيل في الآيات المحددة', 'Diacritics in delimited verses'],
+      'HEAD.CHAPTER': [
+        'محاذاة عنوان الفصل وحجمه ووزنه',
+        'Chapter heading placement, size and weight',
+      ],
+      'TABLE.CAPTION': ['تنسيق عناوين الجداول وتسلسلها', 'Table caption format and sequence'],
+      'FIG.CAPTION': ['تنسيق عناوين الأشكال وتسلسلها', 'Figure caption format and sequence'],
+      'TOC.MATCH': ['أرقام الصفحات في روابط الفهرس', 'Linked contents page numbers'],
+      'APA.NAMES': ['صيغة أسماء المؤلفين في القائمة', 'Reference author name format'],
+      'APA.YEAR': ['وضوح سنوات النشر وتمييزها', 'Publication year readability and ambiguity'],
+      'APA.QUOTE': ['مواضع الاقتباسات المباشرة المحددة', 'Locators for delimited quotations'],
+      'APA.SOURCE': ['وجود عناصر المرجع الأساسية', 'Presence of basic reference elements'],
+      'HUM.NOTE': ['تسلسل أرقام الحواشي في كل صفحة', 'Footnote numbering on each page'],
+    };
+    const remedies = {
+      'COVER.FIELDS': [
+        'أظهر اسم الجامعة والكلية والدراسات العليا كنص مقروء في الغلاف.',
+        'Include the university, faculty and graduate studies as readable cover text.',
+      ],
+      'COVER.SUPERVISOR': [
+        'أضف عنوان الإشراف واسم المشرف كنص في الغلاف.',
+        'Add a supervision label and supervisor name on the cover.',
+      ],
+      'COVER.AUTHOR': [
+        'ضع اسم الباحث بعد سطر الإعداد بخط عريض 16 نقطة.',
+        'Set the author below the byline in 16 pt bold.',
+      ],
+      'COVER.TITLE.AR': [
+        language === 'AR'
+          ? 'استخدم خط Simplified Arabic عريضًا بحجم 20 نقطة.'
+          : 'استخدم خط Simplified Arabic عريضًا للعنوان العربي.',
+        'Use bold Simplified Arabic for the Arabic title.',
+      ],
+      'COVER.DEGREE': [
+        'أظهر اسم الدرجة المختارة بوضوح في الغلاف.',
+        'Include the chosen degree in readable cover text.',
+      ],
+      'FRONT.DECLARATION': [
+        'ضع الإقرار بعد الغلاف وقبل الملخصين عند تضمينه.',
+        'When included, place the declaration before the abstracts.',
+      ],
+      'FRONT.DECISION': [
+        'ضع صفحة الحكم قبل الملخصين عند تضمينها.',
+        'Place the decision page before the abstracts when included.',
+      ],
+      'BODY.VERSE': [
+        'أظهر النص المشكول بين علامتي الآية في ملف قابل للبحث.',
+        'Use readable text with diacritics between verse markers.',
+      ],
+      'BODY.INDENT': [
+        'اضبط إزاحة أول سطر في الفقرة على 1 سم.',
+        'Set first-line indentation to 1 cm.',
+      ],
+      'APA.NAMES': [
+        'اكتب أسماء المؤلفين في قائمة المراجع وفق APA 7 دون اختصارات المتن.',
+        'Use APA 7 author names in references without in-text abbreviations.',
+      ],
+      'APA.QUOTE': [
+        'أضف رقم الصفحة أو الفقرة إلى الاقتباس المباشر.',
+        'Add a page or paragraph locator to direct quotations.',
+      ],
+      'APA.PAIR': [
+        'وحّد اسم العائلة والسنة بين الإحالات والقائمة، وأظهر قائمة المراجع كنص مقروء.',
+        'Match surnames and years in citations and references. Export a searchable list.',
+      ],
+      'HUM.NOTE': [
+        'ابدأ ترقيم حواشي كل صفحة من 1 دون فجوات.',
+        'Restart footnotes at 1 on each page and keep the sequence continuous.',
+      ],
+    };
+    for (const [id, r] of rows) {
+      if (r.locked || r.state === 'fail') continue;
+      if (labels[id]) r.title = t(...labels[id]);
+      if (remedies[id]) r.guidance = r.note = t(...remedies[id]);
+      if (language && layout?.lang !== language.toLowerCase()) continue;
+      const obs = scan?.digital?.[id];
+      if (!obs || !['pass', 'fail', 'review', 'na'].includes(obs.state)) continue;
+      if (obs.state === 'na') {
+        if (r.state === 'review') {
+          r.state = 'na';
+          r.note = t('لا ينطبق على العناصر المقروءة.', 'Not applicable to the readable elements.');
+        }
+        continue;
+      }
+      const evidence = obs.value
+        ? t('مواضع محتملة ', 'Potential locations ') + obs.value + '.'
+        : '';
+      set(id, obs.state, obs.pages, evidence);
+    }
+  }
+
   const a = scan?.references;
   if (a) {
     const list = [...(a.findings || []), ...(a.review || [])];
@@ -280,22 +455,23 @@ export function checklist(account, scan, locale = 'ar') {
     for (const [id, items] of groups) {
       const x = items[0];
       const note =
-        [...new Set(items.map((v) => v.location))].filter(Boolean).join('، ') +
+        [...new Set(items.map((v) => v.location))].filter(Boolean).slice(0, 6).join('، ') +
+        (items.length > 6 ? t(' ومواضع أخرى', ' and more') : '') +
         ' ' +
         x.title +
         ' • ' +
         x.fix;
       if (!rows.has(id)) manual(id, x.title, note);
-      else if (rows.get(id).state === 'review') rows.get(id).note += ' ' + note;
+      else if (['review', 'fail'].includes(rows.get(id).state)) rows.get(id).note += ' ' + note;
     }
     const coverage = ar
       ? a.summary
       : a.unavailable
-        ? 'References could not be read. Inspect the list manually.'
+        ? 'Export readable text under a References heading.'
         : 'References read ' + a.entries + ' • tentative links ' + a.linked + '.';
     const pair = rows.get('APA.PAIR');
     if (pair?.state === 'review') pair.note += ' ' + coverage;
-    else if (a.unavailable || !list.length)
+    else if (a.unavailable)
       manual('AUDIT.SCOPE', t('نطاق تدقيق المراجع', 'Reference coverage'), coverage);
   }
   const preferred = ['PAGE.WIDTH', 'PAGE.HEIGHT', ...sides.map((x) => 'PDF.INSET.' + x)];
@@ -310,13 +486,30 @@ export function checklist(account, scan, locale = 'ar') {
     serial: i + 1,
     state,
     title,
-    note: state === 'review' ? t('للمراجعة • ', 'Review • ') + note : note.replace(/ • $/, ''),
+    note:
+      state === 'review'
+        ? t('تعذّر القياس • ', 'Unverified • ') +
+          (note || t('صدّر PDF بنص قابل للبحث وأعد الفحص.', 'Export searchable text and retry.'))
+        : note.replace(/ • $/, ''),
   }));
   const totals = Object.fromEntries(
     ['pass', 'fail', 'review', 'na'].map((s) => [s, items.filter((x) => x.state === s).length]),
   );
+  // Browser result is a formatting decision. The archived server report
+  // remains the sole authority for official submission and verification.
+  const unresolved = items.filter((x) => x.state === 'review');
+  const passed =
+    (account.verdict === undefined || account.verdict === 'pass') &&
+    totals.pass > 0 &&
+    !totals.fail &&
+    !unresolved.length;
+  const verdict = passed
+    ? t('اجتاز الفحص', 'Passed the check')
+    : t('لم يجتز الفحص', 'Did not pass the check');
   return {
     ar,
+    passed,
+    verdict,
     items,
     totals,
     name: account.name,
@@ -338,13 +531,13 @@ export function checklist(account, scan, locale = 'ar') {
       totals.pass +
       t('   •   غير مطابق ', '   •   Failed ') +
       totals.fail +
-      t('   •   للمراجعة ', '   •   Review ') +
+      t('   •   تعذّر القياس ', '   •   Unverified ') +
       totals.review +
       t('   •   لا ينطبق ', '   •   N/A ') +
       totals.na,
     scope: t(
-      'الخانتان الفارغتان تعنيان أن البند يحتاج مراجعة أو لا ينطبق. هذا التقرير لا يمنح اعتمادًا.',
-      'Empty boxes mean review or not applicable. This report does not certify acceptance.',
+      'النتيجة تخص فحص تنسيق PDF فقط. تعذّر القياس يمنع الاجتياز ولا يثبت وجود مخالفة.',
+      'PDF formatting only. Missing evidence prevents a pass but does not prove a violation.',
     ),
   };
 }

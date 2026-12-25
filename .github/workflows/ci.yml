@@ -87,10 +87,17 @@ jobs:
           pnpm --filter @palcert/web test --maxWorkers=1
           pnpm --filter @palcert/web build
 
-  node:
+  # Each job has its own runner, Postgres, queue, and S3 test storage.
+  # A single Jest worker still owns each database. The workspace lane
+  # runs the original early regressions, unit suites and application build.
+  node-lanes:
     needs: scope
     if: ${{ !cancelled() && needs.scope.outputs.profile != 'docs' && needs.scope.outputs.profile != 'web' }}
-    name: Node — lint, typecheck, test
+    name: Node / ${{ matrix.lane }}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [workspace, 1/5, 2/5, 3/5, 4/5, 5/5]
     runs-on: ubuntu-24.04
 
     services:
@@ -159,6 +166,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Automatic deployment boundary regressions
+        if: matrix.lane == 'workspace'
         run: |
           node --test scripts/release/automatic/*.test.mjs
           python3 -m unittest discover -s scripts/release/automatic -p 'test_*.py'
@@ -290,32 +298,39 @@ jobs:
       # is exactly the cross-language drift the generation step exists to
       # prevent, and it is invisible until something deserializes wrongly.
       - name: Check generated contracts are current
+        if: matrix.lane == 'workspace'
         run: pnpm --filter @palcert/contracts run generate:evaluation -- --check
 
       # A changed report hash means every hash PalCert has ever issued stops
       # verifying. That has to be a deliberate, versioned decision, not a
       # side effect of a refactor.
       - name: Verify the report golden
+        if: matrix.lane == 'workspace'
         run: pnpm --filter @palcert/contracts run verify:report-golden
 
       # The list of addresses PalCert refuses to open a socket to is generated
       # from committed IANA snapshots, never hand-written. A drift here is a
       # hole in the SSRF defence that no test elsewhere would notice.
       - name: Check the IANA special-purpose registry is current
+        if: matrix.lane == 'workspace'
         run: pnpm webhooks:check-iana
 
       # The phase table and the phase sections are edited at opposite ends of a
       # phase, which is how they came to disagree about ten of them at once.
       - name: Check the phase documentation agrees with itself
+        if: matrix.lane == 'workspace'
         run: pnpm docs:check-phases
 
       - name: Check formatting
+        if: matrix.lane == 'workspace'
         run: pnpm format:check
 
       - name: Lint
+        if: matrix.lane == 'workspace'
         run: pnpm lint
 
       - name: Typecheck
+        if: matrix.lane == 'workspace'
         run: pnpm typecheck
 
       - name: Apply database migrations
@@ -335,11 +350,13 @@ jobs:
         run: pnpm storage:provision
 
       - name: Institution revenue and account reports regression tests
+        if: matrix.lane == 'workspace'
         env:
           NODE_OPTIONS: --max-old-space-size=3072
         run: pnpm --filter @palcert/api test:e2e --runTestsByPath test/revenue-sharing.e2e-spec.ts test/account-reports.e2e-spec.ts --logHeapUsage
 
       - name: SmartFix journey regression tests
+        if: matrix.lane == 'workspace'
         # Fail early on the changed real-database flow before running the
         # complete suites below. This does not replace the full E2E gate.
         env:
@@ -347,22 +364,26 @@ jobs:
         run: pnpm --filter @palcert/api test:e2e --runTestsByPath test/smartfix-journey.e2e-spec.ts --logHeapUsage
 
       - name: Unit and integration tests
+        if: matrix.lane == 'workspace'
         # Keep both workspace scheduling and test workers serial on the
         # runner's four vCPUs. Concurrent compilation competes with wall-clock
         # report/TLS assertions; their existing deadlines remain unchanged.
         run: pnpm -r --workspace-concurrency=1 test --maxWorkers=1
 
       - name: API end-to-end tests
+        if: matrix.lane != 'workspace'
         env:
+          SHARD: ${{ matrix.lane }}
           # Jest runs one E2E worker and recycles it between suites at its
           # memory threshold. Bound a single suite's heap as well; an 8 GiB
           # monolithic run would claim half of a 16 GB runner already holding
           # PostgreSQL, Redis and MinIO, and once left orphan workers after
           # setup timeouts. No test deadlines are relaxed.
           NODE_OPTIONS: --max-old-space-size=3072
-        run: pnpm --filter @palcert/api test:e2e --logHeapUsage
+        run: pnpm --filter @palcert/api test:e2e --logHeapUsage --shard="$SHARD"
 
       - name: Build applications
+        if: matrix.lane == 'workspace'
         run: pnpm -r --filter "./apps/**" build
 
       - name: Disk at the end of the job
@@ -378,6 +399,18 @@ jobs:
       - name: Stop MinIO
         if: always()
         run: docker rm -f "palcert-ci-minio-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >/dev/null 2>&1 || true
+
+  # Preserve the required check name. A failed or missing lane cannot pass.
+  node:
+    name: Node — lint, typecheck, test
+    needs: [scope, node-lanes]
+    if: ${{ !cancelled() && needs.scope.outputs.profile != 'docs' && needs.scope.outputs.profile != 'web' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every Node lane
+        env:
+          RESULT: ${{ needs.node-lanes.result }}
+        run: test "$RESULT" = success
 
   python:
     needs: scope

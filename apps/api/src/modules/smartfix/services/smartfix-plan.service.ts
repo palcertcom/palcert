@@ -269,6 +269,10 @@ export class SmartFixPlanService {
     }
   }
 
+  assertAiAvailable(): void {
+    this.aiPlanner.assertEnabled();
+  }
+
   /** The plan document itself, read back from storage. */
   async artifact(
     userId: string,

@@ -16,6 +16,10 @@ export class ApiConfigService {
     return this.env.NODE_ENV;
   }
 
+  get pdfOnly(): boolean {
+    return this.isProduction || this.env.ALLOW_LEGACY_DOCUMENTS !== true;
+  }
+
   get isProduction(): boolean {
     return this.env.NODE_ENV === 'production';
   }
@@ -219,6 +223,7 @@ export class ApiConfigService {
 
   get fullDocxEnabled(): boolean {
     return (
+      !this.isProduction &&
       this.env.SMARTFIX_CLAUDE_DOCX_ENABLED === true &&
       this.env.AI_ENABLED &&
       this.env.AI_PRIMARY_PROVIDER === 'anthropic' &&

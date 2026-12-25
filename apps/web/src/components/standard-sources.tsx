@@ -1,4 +1,5 @@
 'use client';
+import { pdfAccept, isPdfUpload } from '@/lib/pdf-upload';
 
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { AIServiceFee, useAIServiceQuote, type AIServiceFeeApi } from '@/components/ai-service-fee';
@@ -437,11 +438,13 @@ export function StandardSourcesPanel({
             value={sourceKind}
             onChange={(event) => setSourceKind(event.target.value)}
           >
-            {Object.entries(messages.sourceKinds).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
+            {Object.entries(messages.sourceKinds)
+              .filter(([value]) => value === 'GUIDELINE_PDF')
+              .map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
           </select>
           {/* The distinction the whole phase rests on, stated where the choice
               is made rather than only in a proposal card afterwards (§4). */}
@@ -465,7 +468,18 @@ export function StandardSourcesPanel({
           <input
             id={fileFieldId}
             type="file"
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            accept={pdfAccept}
+            onChange={(event) => {
+              const candidate = event.target.files?.[0];
+              if (candidate && !isPdfUpload(candidate)) {
+                setFile(null);
+                event.target.value = '';
+                setError(locale === 'ar' ? 'يُقبل ملف PDF فقط.' : 'Upload a PDF file only.');
+                return;
+              }
+              setError(null);
+              setFile(candidate ?? null);
+            }}
           />
 
           {uploadFraction !== null && (

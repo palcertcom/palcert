@@ -89,6 +89,7 @@ export function applyTestEnvironment(overrides: TestEnvironmentOverrides = {}): 
     // AI is on in tests, served by the deterministic double. The real
     // adapter is proved separately against a controlled HTTP server; these
     // suites are about orchestration, isolation and the guarantees around it.
+    ALLOW_LEGACY_DOCUMENTS: 'true',
     AI_ENABLED: 'true',
     AI_PRIMARY_PROVIDER: 'fake',
     // Phase 10. The double confirms payments nobody made, which is exactly

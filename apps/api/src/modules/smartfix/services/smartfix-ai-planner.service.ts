@@ -64,7 +64,11 @@ export class SmartFixAIPlannerService {
   ) {}
 
   assertEnabled(fullDocx = false): void {
-    if (!this.config.ai.enabled || (fullDocx && !this.config.fullDocxEnabled)) {
+    if (
+      this.config.isProduction ||
+      !this.config.ai.enabled ||
+      (fullDocx && !this.config.fullDocxEnabled)
+    ) {
       throw new AppError(PalCertErrorCode.AI_DISABLED, {
         message: 'AI formatting is not enabled.',
       });

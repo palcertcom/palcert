@@ -232,6 +232,8 @@ export const storageEnvSchema = z.object({
     .regex(/^[a-f0-9-]{36}:[a-f0-9]{64}:[a-f0-9]{64}$/)
     .optional(),
   SMARTFIX_CLAUDE_DOCX_ENABLED: booleanFromEnv.prefault('false'),
+  // Compatibility fixtures may exercise archived formats in isolated environments.
+  ALLOW_LEGACY_DOCUMENTS: booleanFromEnv.optional(),
   AI_ENABLED: booleanFromEnv.prefault('false'),
   AI_PRIMARY_PROVIDER: z.enum(['anthropic', 'fake']).prefault('anthropic'),
   /**

@@ -93,6 +93,9 @@ export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; loca
   return (
     <section className="pc-card" aria-label={report.title}>
       <h2>{report.title}</h2>
+      <div role="status" className={styles.verdict} data-passed={report.passed}>
+        {report.verdict}
+      </div>
       {report.source && <p>{report.source}</p>}
       <p>
         <strong>{report.summary}</strong>
@@ -100,8 +103,10 @@ export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; loca
       <p className="pc-hint">{report.scope}</p>
       {check.pdfDocument?.imageOnlyPages ? (
         <p>
-          {ar ? 'صفحات مصوّرة قد تحتاج مراجعة يدوية' : 'Image-only pages may need manual review'} (
-          {check.pdfDocument.imageOnlyPages})
+          {ar
+            ? 'صفحات مصوّرة. صدّر نسخة PDF تتضمن نصًا قابلًا للبحث'
+            : 'Image-only pages. Export a searchable PDF'}{' '}
+          ({check.pdfDocument.imageOnlyPages})
         </p>
       ) : null}
       <div className="no-print">

@@ -1,3 +1,15 @@
+.verdict {
+  font-weight: 700;
+  font-size: 1.35rem;
+  color: #952d20;
+  background: #fdf1ec;
+  padding: 0.7rem 1rem;
+  border-inline-start: 4px solid currentColor;
+}
+.verdict[data-passed='true'] {
+  color: #146854;
+  background: #e8f3f0;
+}
 .viewport {
   overflow-x: auto;
   margin-block: 1rem;
