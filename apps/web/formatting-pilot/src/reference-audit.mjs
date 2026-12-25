@@ -224,6 +224,23 @@ function authorHint(lead) {
     multiple: /\bet al\b|وآخرون/iu.test(name),
   };
 }
+// Keep the original offset of a narrative date inside an aside. A non-date
+// parenthesis can be part of an organization name and stays with its group.
+function* citationSegments(group, style) {
+  for (const part of group[1].matchAll(/[^;؛]+/gu)) {
+    let nested = false;
+    if (authorDates.has(style)) {
+      for (const inner of part[0].matchAll(/\(([^()]{1,60})\)/gu)) {
+        const value = inner[1].trim();
+        if (date.exec(value)?.index !== 0) continue;
+        nested = true;
+        yield { segment: value, index: group.index + 1 + part.index + inner.index };
+      }
+    }
+    if (!nested) yield { segment: part[0], index: group.index };
+  }
+}
+
 function citations(lines, style, byName, issue) {
   const list = [];
   const aliases = new Map();
@@ -274,7 +291,7 @@ function citations(lines, style, byName, issue) {
         .slice(Math.max(0, m.index - 320), m.index)
         .split(/(?:[!?؟۔]|\.(?=\s+\p{Lu}))\s+/u)
         .at(-1);
-      for (const segment of m[1].split(/[;؛]/u)) {
+      for (const { segment, index } of citationSegments(m, style)) {
         if (style === 'MLA') {
           const found = /^(.{1,80}?)\s+(\d{1,5}(?:[-–]\d{1,5})?)$/u.exec(segment.trim());
           if (
@@ -309,7 +326,7 @@ function citations(lines, style, byName, issue) {
         }
         const narrative = !lead;
         if (narrative) {
-          const before = text.slice(Math.max(0, m.index - 110), m.index).trim();
+          const before = text.slice(Math.max(0, index - 110), index).trim();
           const tokens = before.split(/\s+/u);
           for (let n = Math.min(tokens.length, 6); n >= 1; n--) {
             const phrase = tokens.slice(-n).join(' ');

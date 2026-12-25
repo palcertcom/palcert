@@ -591,3 +591,32 @@ it('preserves IEEE numbering without applying author-year rules', () => {
   );
   expect(a).toMatchObject({ checked: 2, linked: 2, matches: 2, ambiguities: [] });
 });
+
+it('keeps nested narrative dates and parenthesized organization names distinct', () => {
+  const author = 'Ramos, M. (2022). Article. Press.';
+  const other = 'Ellis, N. (2021). Article. Press.';
+  const institute = 'Lab Group (North). (2020). Study. Press.';
+  expect(pdfAudit(['(see Ramos (2022) for details)', 'References', author])).toMatchObject({
+    checked: 1,
+    matches: 1,
+    linked: 1,
+  });
+  expect(
+    pdfAudit([
+      '(see Ramos (2022, p. 8) and Ellis (2021); Lab Group (North), 2020)',
+      'References',
+      other,
+      institute,
+      author,
+    ]),
+  ).toMatchObject({ checked: 3, matches: 3, linked: 3 });
+  expect(
+    pdfAudit([
+      '(راجع سالم (٢٠٢١) للمزيد؛ كريم، ٢٠٢٠)',
+      'المراجع',
+      'سالم، م. (٢٠٢١). ورقة. مجلة.',
+      'كريم، ف. (٢٠٢٠). بحث. مجلة.',
+    ]),
+  ).toMatchObject({ checked: 2, matches: 2, linked: 2 });
+  expect(pdfAudit(['(see Ramos (2020) for details)', 'References', author]).matches).toBe(0);
+});
