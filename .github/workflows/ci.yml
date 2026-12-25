@@ -5,12 +5,16 @@ on:
     # Release calls every CI gate on main; do not start a duplicate CI run.
     branches: ['**', '!main']
   pull_request:
-  # Called by the release workflow, so a release candidate passes exactly the
-  # gates every commit passes -- one definition, not a copy that can drift.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  # Reusable release calls always run the full gates.
   workflow_call:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  # A branch push must never cancel the full checks on a reviewable PR.
+  group: >-
+    ci-${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{
+      github.event_name == 'pull_request' && !github.event.pull_request.draft && github.ref ||
+      format('work/{0}', github.head_ref || github.ref_name) }}
   cancel-in-progress: true
 
 env:
@@ -28,7 +32,64 @@ permissions:
 # pull request from a fork may run here: an ephemeral VM that GitHub discards
 # after the job, never a machine of ours. No paid or larger runner is used.
 jobs:
+  scope:
+    name: Select checks
+    runs-on: ubuntu-24.04
+    outputs:
+      profile: ${{ steps.select.outputs.profile }}
+      rehearsal: ${{ steps.rehearse.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test CI selection
+        run: node --test scripts/ci/feedback.test.mjs
+      - id: select
+        env:
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/ci/feedback.mjs
+      # Exercise the quick web job alongside all full gates on CI changes.
+      - id: rehearse
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if ! git diff --quiet "$BASE_SHA" HEAD -- .github/workflows/ci.yml scripts/ci/feedback*.mjs; then
+            echo "web=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  quick:
+    name: Quick feedback
+    needs: scope
+    if: needs.scope.outputs.profile == 'docs' || needs.scope.outputs.profile == 'web' || needs.scope.outputs.rehearsal == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check phase documentation
+        run: node scripts/check-phase-docs.mjs
+      - uses: pnpm/action-setup@v4
+        if: needs.scope.outputs.profile == 'web' || needs.scope.outputs.rehearsal == 'true'
+      - uses: actions/setup-node@v4
+        if: needs.scope.outputs.profile == 'web' || needs.scope.outputs.rehearsal == 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: Check the web application
+        if: needs.scope.outputs.profile == 'web' || needs.scope.outputs.rehearsal == 'true'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter '@palcert/web^...' build
+          pnpm exec prettier --check apps/web/src
+          pnpm exec eslint apps/web/src
+          pnpm --filter @palcert/web typecheck
+          pnpm --filter @palcert/web test --maxWorkers=1
+          pnpm --filter @palcert/web build
+
   node:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.profile != 'docs' && needs.scope.outputs.profile != 'web' }}
     name: Node — lint, typecheck, test
     runs-on: ubuntu-24.04
 
@@ -319,6 +380,8 @@ jobs:
         run: docker rm -f "palcert-ci-minio-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >/dev/null 2>&1 || true
 
   python:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.profile != 'docs' && needs.scope.outputs.profile != 'web' }}
     name: Python — lint, typecheck, test
     runs-on: ubuntu-24.04
     defaults:
@@ -360,6 +423,8 @@ jobs:
         run: pytest --no-cov tests/engine/test_performance.py
 
   docker:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.profile != 'docs' && needs.scope.outputs.profile != 'web' }}
     name: Production images build and run
     runs-on: ubuntu-24.04
     steps:
