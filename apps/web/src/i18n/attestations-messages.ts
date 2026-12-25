@@ -489,9 +489,8 @@ const en: AttestationsMessages = {
     description: 'Description',
   },
   rejections: {
-    FILE_EXTENSION_UNSUPPORTED:
-      'This file type is not accepted. Upload a PDF, PNG, JPEG or WebP file.',
-    FILE_TYPE_UNSUPPORTED: 'This file type is not accepted. Upload a PDF, PNG, JPEG or WebP file.',
+    FILE_EXTENSION_UNSUPPORTED: 'This file type is not accepted. Upload a PDF file.',
+    FILE_TYPE_UNSUPPORTED: 'This file type is not accepted. Upload a PDF file.',
     FILE_TYPE_MISMATCH: 'The file’s contents do not match its name. Upload the original file.',
     FILE_TOO_LARGE: 'The file is larger than this institution accepts.',
     FILE_EMPTY: 'The file is empty.',
@@ -1033,8 +1032,8 @@ const ar: AttestationsMessages = {
     description: 'الوصف',
   },
   rejections: {
-    FILE_EXTENSION_UNSUPPORTED: 'نوع الملف غير مقبول. ارفع ملف PDF أو PNG أو JPEG أو WebP.',
-    FILE_TYPE_UNSUPPORTED: 'نوع الملف غير مقبول. ارفع ملف PDF أو PNG أو JPEG أو WebP.',
+    FILE_EXTENSION_UNSUPPORTED: 'نوع الملف غير مقبول. ارفع ملف PDF فقط.',
+    FILE_TYPE_UNSUPPORTED: 'نوع الملف غير مقبول. ارفع ملف PDF فقط.',
     FILE_TYPE_MISMATCH: 'محتوى الملف لا يطابق اسمه. ارفع الملف الأصلي.',
     FILE_TOO_LARGE: 'حجم الملف أكبر مما تقبله هذه المؤسسة.',
     FILE_EMPTY: 'الملف فارغ.',

@@ -80,9 +80,9 @@ export class AttestationArtifactService {
 
     const originalFilename = sanitizeOriginalFilename(input.originalFilename);
     const expectedFormat = attestationFormatForFilename(originalFilename);
-    if (expectedFormat === null) {
+    if (expectedFormat === null || (this.config.pdfOnly && expectedFormat !== 'PDF')) {
       throw new AppError(PalCertErrorCode.ATTESTATION_ARTIFACT_TYPE_NOT_ALLOWED, {
-        message: 'Upload a PDF, PNG, JPEG or WebP file.',
+        message: 'Upload a PDF file.',
       });
     }
     const clientSha256 = input.sha256?.toLowerCase() ?? null;
@@ -206,6 +206,10 @@ export class AttestationArtifactService {
       this.loadOwn(tx, userId, requestId, artifactId),
     );
     if (current.status !== AttestationArtifactStatus.AWAITING_UPLOAD) return artifactView(current)!;
+    if (this.config.pdfOnly && current.expectedFormat !== 'PDF')
+      throw new AppError(PalCertErrorCode.ATTESTATION_ARTIFACT_TYPE_NOT_ALLOWED, {
+        message: 'Upload a PDF.',
+      });
     if (current.uploadExpiresAt.getTime() <= this.clock.now().getTime()) {
       await this.tenant.withUser(userId, (tx) =>
         tx.attestationArtifact.updateMany({
@@ -397,6 +401,10 @@ export class AttestationArtifactService {
   private async authorize(
     artifact: AttestationArtifact,
   ): Promise<AttestationUploadAuthorizationView> {
+    if (this.config.pdfOnly && artifact.expectedFormat !== 'PDF')
+      throw new AppError(PalCertErrorCode.ATTESTATION_ARTIFACT_TYPE_NOT_ALLOWED, {
+        message: 'Upload a PDF.',
+      });
     const remaining = Math.floor(
       (artifact.uploadExpiresAt.getTime() - this.clock.now().getTime()) / 1000,
     );

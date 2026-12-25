@@ -1,3 +1,4 @@
+import { ApiConfigService } from '../../../config/api-config.service';
 import { Injectable } from '@nestjs/common';
 import {
   AppError,
@@ -81,6 +82,7 @@ export class DocumentCheckService {
     private readonly events: SecurityEventService,
     private readonly clock: ClockPort,
     private readonly logger: PinoLogger,
+    private readonly config: ApiConfigService,
   ) {
     this.logger.setContext(DocumentCheckService.name);
   }
@@ -719,14 +721,14 @@ export class DocumentCheckService {
       });
     }
     if (
-      version.detectedFormat !== DocumentFormat.DOCX &&
+      (this.config.pdfOnly || version.detectedFormat !== DocumentFormat.DOCX) &&
       version.detectedFormat !== DocumentFormat.PDF
     ) {
       // Each format is routed to its own analyzer (Phase 13 §10). Routing one
       // into the other's logic would produce a confident answer about evidence
       // PalCert never read (§25).
       throw new AppError(PalCertErrorCode.CHECK_DOCUMENT_FORMAT_UNSUPPORTED, {
-        message: 'PalCert can check Word documents and PDFs.',
+        message: 'Upload a PDF to start a check.',
         details: { format: version.detectedFormat },
       });
     }

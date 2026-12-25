@@ -146,7 +146,7 @@ const en: ChecksMessages = {
   reviewHeading: 'Your choices',
   noReadyDocuments: 'No document is ready to check',
   noReadyDocumentsHint:
-    'Upload a .docx or .pdf file to one of your documents. Once PalCert has processed it, it can be checked.',
+    'Upload a PDF file to one of your documents. Once PalCert has processed it, it can be checked.',
   goToDocuments: 'Go to my documents',
   chooseVersion: 'Version',
   chooseOrganization: 'Institution',
@@ -277,7 +277,7 @@ const en: ChecksMessages = {
     CHECK_STANDARD_NOT_AVAILABLE:
       'That standard is not available to check against. It may have been withdrawn.',
     CHECK_DOCUMENT_NOT_READY: 'That version is still being processed. Try again in a moment.',
-    CHECK_DOCUMENT_FORMAT_UNSUPPORTED: 'PalCert can currently check Word (.docx) documents only.',
+    CHECK_DOCUMENT_FORMAT_UNSUPPORTED: 'PalCert can currently check PDF documents only.',
     CHECK_ALREADY_COMPLETED: 'This check has already produced a report.',
     CHECK_NOT_RETRYABLE: 'Only a check that failed can be tried again.',
     REPORT_NOT_FOUND: 'This check has not produced a report yet.',
@@ -309,8 +309,7 @@ const ar: ChecksMessages = {
   change: 'تغيير',
   reviewHeading: 'اختياراتك',
   noReadyDocuments: 'لا يوجد مستند جاهز للفحص',
-  noReadyDocumentsHint:
-    'ارفع ملف ‎.docx‎ أو ‎.pdf‎ إلى أحد مستنداتك. بعد أن تعالجه بال‌سيرت يصبح قابلًا للفحص.',
+  noReadyDocumentsHint: 'ارفع ملف PDF إلى أحد مستنداتك. بعد أن تعالجه بال‌سيرت يصبح قابلًا للفحص.',
   goToDocuments: 'انتقل إلى مستنداتي',
   chooseVersion: 'النسخة',
   chooseOrganization: 'المؤسسة',
@@ -429,7 +428,7 @@ const ar: ChecksMessages = {
     CHECK_NOT_FOUND: 'تعذّر العثور على هذا الفحص.',
     CHECK_STANDARD_NOT_AVAILABLE: 'هذا المعيار غير متاح للفحص. ربما تم سحبه.',
     CHECK_DOCUMENT_NOT_READY: 'ما زالت هذه النسخة قيد المعالجة. حاول بعد لحظات.',
-    CHECK_DOCUMENT_FORMAT_UNSUPPORTED: 'يفحص PalCert حالياً مستندات Word‏ (.docx) فقط.',
+    CHECK_DOCUMENT_FORMAT_UNSUPPORTED: 'يفحص PalCert حالياً مستندات PDF فقط.',
     CHECK_ALREADY_COMPLETED: 'أصدر هذا الفحص تقريره بالفعل.',
     CHECK_NOT_RETRYABLE: 'لا يمكن إعادة المحاولة إلا لفحص أخفق.',
     REPORT_NOT_FOUND: 'لم يصدر هذا الفحص تقريراً بعد.',

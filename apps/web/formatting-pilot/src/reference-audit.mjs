@@ -520,6 +520,23 @@ export function auditReferences({ lines, notes = [], unread = 0, format }, style
     review,
     details,
     entries: refs.length,
+    coverage: {
+      dois: refs.filter((e) => e.doi).length,
+      dated: refs.filter((e) => e.year && e.author).length,
+      names: refs.filter((e) => e.author && surname.test(e.body)).length,
+      complete: refs.filter(
+        (e) => e.when && e.author && /\p{L}/u.test(e.body.slice(e.when.index + e.when[0].length)),
+      ).length,
+      sortedPairs: refs.filter(
+        (e, i) =>
+          i &&
+          e.section === refs[i - 1].section &&
+          surname.test(e.body) &&
+          surname.test(refs[i - 1].body) &&
+          /^[a-z-]+$/iu.test(e.author) &&
+          /^[a-z-]+$/iu.test(refs[i - 1].author),
+      ).length,
+    },
     linked: linked.size,
     matches,
     checked: nb ? notes.length : mentions.length,

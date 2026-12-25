@@ -117,6 +117,11 @@ export class StandardSourceService {
   ): Promise<CreateStandardSourceResponse> {
     const originalFilename = sanitizeOriginalFilename(input.originalFilename);
     const expectedFormat = SOURCE_KIND_FORMAT[input.sourceKind];
+    if (this.config.pdfOnly && (expectedFormat !== 'PDF' || !/\.pdf$/i.test(originalFilename))) {
+      throw new AppError(PalCertErrorCode.FILE_EXTENSION_UNSUPPORTED, {
+        message: 'Upload a PDF guideline.',
+      });
+    }
     const maxBytes = this.config.upload.maxBytesByFormat[expectedFormat];
     if (input.sizeBytes > maxBytes) {
       throw new AppError(PalCertErrorCode.FILE_TOO_LARGE, {
@@ -212,6 +217,11 @@ export class StandardSourceService {
     const current = await this.load(context, versionId, sourceId);
     if (current.status !== StandardSourceStatus.AWAITING_UPLOAD) return toSourceView(current);
 
+    if (this.config.pdfOnly && current.expectedFormat !== 'PDF') {
+      throw new AppError(PalCertErrorCode.FILE_EXTENSION_UNSUPPORTED, {
+        message: 'Upload a PDF guideline.',
+      });
+    }
     if (current.uploadExpiresAt.getTime() <= this.clock.now().getTime()) {
       await this.settleExpired(context, sourceId);
       throw new AppError(PalCertErrorCode.UPLOAD_SESSION_EXPIRED, {
@@ -428,6 +438,10 @@ export class StandardSourceService {
     source: StandardSourceAsset,
     format: 'PDF' | 'DOCX',
   ): Promise<CreateStandardSourceResponse['upload']> {
+    if (this.config.pdfOnly && (source.expectedFormat !== 'PDF' || format !== 'PDF'))
+      throw new AppError(PalCertErrorCode.FILE_EXTENSION_UNSUPPORTED, {
+        message: 'Only PDF guidelines are accepted.',
+      });
     const remaining = Math.floor(
       (source.uploadExpiresAt.getTime() - this.clock.now().getTime()) / 1000,
     );

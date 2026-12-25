@@ -137,6 +137,7 @@ export class DocumentVersionService {
   ): Promise<CreateDocumentVersionResponse> {
     const originalFilename = sanitizeOriginalFilename(input.originalFilename);
     const expectedFormat = formatForFilename(originalFilename);
+    this.assertUploadFormat(expectedFormat, input.declaredMimeType);
     const maxBytes = this.config.upload.maxBytesByFormat[expectedFormat];
     if (input.sizeBytes > maxBytes) {
       throw new AppError(PalCertErrorCode.FILE_TOO_LARGE, {
@@ -267,10 +268,28 @@ export class DocumentVersionService {
     return this.authorize(version, version.expectedFormat as DocumentFormat);
   }
 
+  private assertUploadFormat(format: string, mime?: string | null): void {
+    if (!this.config.pdfOnly) return;
+    if (format !== 'PDF') {
+      throw new AppError(PalCertErrorCode.FILE_EXTENSION_UNSUPPORTED, {
+        message: 'Only PDF documents are accepted.',
+      });
+    }
+    if (
+      mime &&
+      !['application/pdf', 'application/octet-stream'].includes(mime.trim().toLowerCase())
+    ) {
+      throw new AppError(PalCertErrorCode.FILE_TYPE_MISMATCH, {
+        message: 'The content type must match PDF.',
+      });
+    }
+  }
+
   private async authorize(
     version: VersionWithSession,
     format: DocumentFormat,
   ): Promise<UploadAuthorizationView> {
+    this.assertUploadFormat(format);
     const session = version.uploadSession;
     if (session === null) {
       throw new AppError(PalCertErrorCode.UPLOAD_SESSION_NOT_FOUND, {
@@ -350,6 +369,7 @@ export class DocumentVersionService {
       if (current.status === DocumentVersionStatus.CANCELLED) throw uploadCancelled();
       return toDocumentVersionView(current);
     }
+    this.assertUploadFormat(current.expectedFormat);
     if (current.uploadSession === null) {
       throw new AppError(PalCertErrorCode.UPLOAD_SESSION_NOT_FOUND, {
         message: 'No upload session.',
@@ -575,6 +595,7 @@ export class DocumentVersionService {
     const outcome = await this.tenant.withUser(userId, async (tx) => {
       await loadDocument(tx, documentId);
       const locked = await lockVersion(tx, versionId);
+      this.assertUploadFormat(locked.expectedFormat);
       if (locked.status !== DocumentVersionStatus.FAILED || locked.quarantineDeletedAt !== null) {
         throw new AppError(PalCertErrorCode.DOCUMENT_VERSION_NOT_RETRYABLE, {
           message:
@@ -759,7 +780,7 @@ function formatForFilename(filename: string): DocumentFormat {
   const format = SUPPORTED_UPLOAD_EXTENSIONS[extensionOf(filename)];
   if (format === undefined) {
     throw new AppError(PalCertErrorCode.FILE_EXTENSION_UNSUPPORTED, {
-      message: 'Only .docx and .pdf files can be uploaded.',
+      message: 'Unsupported file extension.',
       details: { supported: Object.keys(SUPPORTED_UPLOAD_EXTENSIONS) },
     });
   }

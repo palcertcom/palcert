@@ -69,7 +69,14 @@ describe('DocumentUploader — accessibility and stages (§78, §81)', () => {
     );
     const input = screen.getByLabelText(en.chooseFile) as HTMLInputElement;
     expect(input.type).toBe('file');
-    expect(input.accept).toContain('.docx');
+    expect(input.accept).toBe('.pdf,application/pdf');
+    for (const file of [
+      new File(['x'], 'wrong.docx'),
+      new File(['x'], 'fake.pdf', { type: 'image/png' }),
+    ]) {
+      fireEvent.change(input, { target: { files: [file] } });
+      expect(screen.getByRole('button', { name: en.upload })).toBeDisabled();
+    }
     expect(screen.getByRole('button', { name: en.upload })).toBeDisabled();
     expect(screen.getByText(en.noFileChosen)).toBeInTheDocument();
   });
@@ -134,7 +141,7 @@ describe('DocumentUploader — accessibility and stages (§78, §81)', () => {
       />,
     );
     fireEvent.change(screen.getByLabelText(en.chooseFile), {
-      target: { files: [new File(['x'], 'a.docx')] },
+      target: { files: [new File(['x'], 'a.pdf')] },
     });
     fireEvent.click(screen.getByRole('button', { name: en.upload }));
 

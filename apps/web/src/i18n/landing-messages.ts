@@ -222,7 +222,7 @@ const en: LandingMessages = {
     services: {
       checking: {
         title: 'Document checking',
-        text: 'Word and PDF, against the standards institutions publish',
+        text: 'PDF, against the standards institutions publish',
       },
       attestation: {
         title: 'Institutional certificate attestation',
@@ -245,9 +245,8 @@ const en: LandingMessages = {
     checking: {
       title: 'Document checking',
       text:
-        'Check a Word or PDF document against a standard an institution has published. The ' +
-        'report shows, rule by rule, what is met and what is not, and SmartFix can correct ' +
-        'flagged formatting.',
+        'Check a PDF document against a standard an institution has published. The ' +
+        'report identifies the formatting issues and explains how to correct them.',
       points: [
         'Reports tied to the exact document version',
         'Official submission to the institution when required',
@@ -287,7 +286,7 @@ const en: LandingMessages = {
   },
 
   sample: {
-    documentName: 'Master’s thesis — final.docx',
+    documentName: 'Master’s thesis — final.pdf',
     secondDocumentName: 'Research proposal.pdf',
     standardName: 'Graduate Thesis Formatting · v3',
     institution: 'Sample University',
@@ -328,15 +327,13 @@ const en: LandingMessages = {
         title: 'Check',
         actor: 'author',
         text:
-          'Upload a Word or PDF document and check it against a published standard. The report ' +
-          'states, rule by rule, what was met, what was not, and what needs a person to review.',
+          'Upload a PDF document and check it against a published standard. The report ' +
+          'shows the measured requirements and explains the result.',
       },
       {
         title: 'Fix',
         actor: 'author',
-        text:
-          'SmartFix lists every formatting correction before it runs, then produces a corrected ' +
-          'copy as a new version. Your original is never changed and your writing never rewritten.',
+        text: 'Use the report to correct the source, then export a new PDF. Your original stays intact.',
       },
       {
         title: 'Verify',
@@ -387,16 +384,12 @@ const en: LandingMessages = {
           'a record of anything that could not be measured.',
       },
       smartfix: {
-        title: 'SmartFix',
-        text:
-          'Automatic correction of flagged formatting in Word documents — sizes, fonts, spacing, ' +
-          'margins — shown in full before it runs.',
+        title: 'Correction guidance',
+        text: 'See how to correct each formatting issue in the source file.',
       },
       ai: {
-        title: 'AI review',
-        text:
-          'An optional second opinion on requirements that need reading rather than measuring. ' +
-          'It runs only with your consent and never changes the technical result.',
+        title: 'PDF measurements',
+        text: 'Inspect page geometry, numbering and readable text directly in the browser.',
       },
       submissions: {
         title: 'Official submissions',
@@ -517,9 +510,7 @@ const en: LandingMessages = {
       },
       {
         title: 'Corrections without rewriting',
-        text:
-          'SmartFix changes formatting only, lists every change first, and keeps your original ' +
-          'untouched.',
+        text: 'The report explains how to adjust the formatting. Your original file stays intact.',
       },
       {
         title: 'The exact version, every time',
@@ -753,7 +744,7 @@ const ar: LandingMessages = {
     services: {
       checking: {
         title: 'فحص المستندات',
-        text: 'مستندات Word وPDF وفق المعايير التي تنشرها المؤسسات',
+        text: 'مستندات PDF وفق المعايير التي تنشرها المؤسسات',
       },
       attestation: {
         title: 'المصادقة المؤسسية على الشهادات',
@@ -776,8 +767,8 @@ const ar: LandingMessages = {
     checking: {
       title: 'فحص المستندات',
       text:
-        'افحص مستند Word أو PDF وفق معيار نشرته مؤسسة. يبيّن التقرير، قاعدةً قاعدة، ما ' +
-        'استوفاه المستند وما لم يستوفه، ويمكن لأداة SmartFix تصحيح التنسيق المُشار إليه.',
+        'افحص مستند PDF وفق معيار نشرته مؤسسة. يبيّن التقرير، قاعدةً قاعدة، ما ' +
+        'استوفاه المستند وما لم يستوفه وكيفية تصحيح المخالفات.',
       points: ['تقارير مرتبطة بنسخة المستند ذاتها', 'تقديم رسمي إلى المؤسسة عند الحاجة'],
       action: 'ابدأ الفحص',
     },
@@ -813,7 +804,7 @@ const ar: LandingMessages = {
   },
 
   sample: {
-    documentName: 'رسالة الماجستير — النسخة النهائية.docx',
+    documentName: 'رسالة الماجستير — النسخة النهائية.pdf',
     secondDocumentName: 'مقترح البحث.pdf',
     standardName: 'دليل تنسيق رسائل الدراسات العليا · الإصدار 3',
     institution: 'جامعة افتراضية',
@@ -854,15 +845,13 @@ const ar: LandingMessages = {
         title: 'فحص',
         actor: 'author',
         text:
-          'ارفع مستند Word أو PDF وافحصه وفق معيار منشور. يبيّن التقرير، قاعدةً قاعدة، ما ' +
-          'استُوفي وما لم يُستوفَ وما يحتاج إلى مراجعة بشرية.',
+          'ارفع مستند PDF وافحصه وفق معيار منشور. يبيّن التقرير، قاعدةً قاعدة، ما ' +
+          'يمكن قياسه وطريقة معالجة المخالفات.',
       },
       {
         title: 'تصحيح',
         actor: 'author',
-        text:
-          'يعرض التصحيح الذكي كل تعديل على التنسيق قبل تنفيذه، ثم يُنتج نسخة مصحّحة جديدة. لا ' +
-          'يُمسّ مستندك الأصلي، ولا يُعاد تحرير ما كتبته.',
+        text: 'طبّق ملاحظات التقرير في الملف المصدر ثم صدّر نسخة PDF جديدة. يبقى الملف الأصلي محفوظًا.',
       },
       {
         title: 'تحقق',
@@ -907,16 +896,12 @@ const ar: LandingMessages = {
         text: 'تقارير امتثال قاعدةً قاعدة وفق معيار منشور، بنتيجة واضحة وسجلّ لكل ما تعذّر قياسه.',
       },
       smartfix: {
-        title: 'التصحيح الذكي',
-        text:
-          'تصحيح تلقائي للتنسيق المرصود في مستندات Word، من أحجام وخطوط وتباعد وهوامش، يُعرض ' +
-          'كاملًا قبل تنفيذه.',
+        title: 'إرشادات التصحيح',
+        text: 'توضّح الملاحظات كيف تعالج مخالفات التنسيق في الملف المصدر.',
       },
       ai: {
-        title: 'المراجعة بالذكاء الاصطناعي',
-        text:
-          'رأي ثانٍ اختياري في المتطلبات التي تحتاج إلى قراءة لا إلى قياس. لا تعمل إلا بموافقتك، ' +
-          'ولا تغيّر النتيجة الفنية أبدًا.',
+        title: 'قياسات PDF',
+        text: 'يتحقق المتصفح من أبعاد الصفحة والترقيم والنص المقروء.',
       },
       submissions: {
         title: 'التقديمات الرسمية',
@@ -1027,7 +1012,7 @@ const ar: LandingMessages = {
       },
       {
         title: 'تصحيح دون إعادة كتابة',
-        text: 'يغيّر التصحيح الذكي التنسيق وحده، ويعرض كل تعديل مسبقًا، ويحفظ مستندك الأصلي كما هو.',
+        text: 'توضح الملاحظات طريقة تعديل التنسيق ويبقى مستندك الأصلي كما هو.',
       },
       {
         title: 'النسخة ذاتها في كل مرحلة',

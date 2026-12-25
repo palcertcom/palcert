@@ -74,9 +74,10 @@ export async function tablePDF(model) {
     text('PalCert', ar ? 44 : 936, 98, 260, 34, teal, true, true);
     text(model.name + '   •   ' + model.date, 44, 145, W - 88, 24, ink, true);
     text(model.standard, 44, 187, W - 88, 21);
-    rect(44, 208, W - 88, 60, '#e8f3f0');
-    text(model.summary, 56, 248, W - 112, 23, teal, true, true);
-    y = 286;
+    rect(44, 208, W - 88, 105, model.passed ? '#e8f3f0' : '#fdf1ec');
+    text(model.verdict, 56, 251, W - 112, 32, model.passed ? teal : '#952d20', true, true);
+    text(model.summary, 56, 295, W - 112, 22, ink, true, true);
+    y = 330;
     cells(58, ink, (i, x, w) => text(columns[i], x + 4, y + 39, w - 8, 21, 'white', true, true));
   }
   async function end() {
@@ -104,7 +105,7 @@ export async function tablePDF(model) {
     let count = Math.max(1, title.length, note.length),
       first = true;
     while (count) {
-      if (y + Math.min(count, 30) * 36 + 20 > H - 123 && y > 344) {
+      if (y + Math.min(count, 30) * 36 + 20 > H - 123 && y > 388) {
         await end();
         begin();
       }

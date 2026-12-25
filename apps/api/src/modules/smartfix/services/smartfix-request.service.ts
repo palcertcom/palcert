@@ -111,6 +111,7 @@ export class SmartFixRequestService {
     // The preview must resolve the entire standard before execution approval.
     // Load the hash-verified artifact rather than trusting summary counts.
     const { plan: artifact } = await this.plans.artifact(userId, plan.id);
+    if (artifact.aiPlanning) this.plans.assertAiAvailable();
     const engine = artifact.engine as Record<string, unknown> | undefined;
     if (
       engine?.capabilityRegistryVersion !== CAPABILITY_REGISTRY_VERSION ||

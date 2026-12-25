@@ -61,9 +61,14 @@ beforeEach(() => {
         id: 'd-1',
         displayName: 'Thesis — final',
         status: 'ACTIVE',
-        latestVersion: { id: 'v-1', status: 'READY', versionNumber: 1 },
+        latestVersion: { id: 'v-1', status: 'READY', detectedFormat: 'PDF', versionNumber: 1 },
         createdAt: '2026-01-01T00:00:00.000Z',
         updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'old',
+        displayName: 'Archived Word file',
+        latestVersion: { id: 'v-word', status: 'READY', detectedFormat: 'DOCX' },
       },
       {
         id: 'd-2',
@@ -127,7 +132,12 @@ describe('New check, step by step', () => {
     await screen.findByRole('option', { name: 'Thesis' });
     fireEvent.change(screen.getByLabelText(en.chooseDocumentType), { target: { value: 't-1' } });
     fireEvent.click(next());
+    const language = await screen.findByLabelText('PDF language');
+    fireEvent.change(language, { target: { value: 'EN' } });
+    fireEvent.change(screen.getByLabelText('Citation style'), { target: { value: 'APA7' } });
     await screen.findByRole('option', { name: /English · APA 7/ });
+    fireEvent.change(language, { target: { value: 'AR' } });
+    fireEvent.change(screen.getByLabelText('Citation style'), { target: { value: 'CHICAGO18NB' } });
     expect(screen.getByRole('option', { name: /Arabic · Chicago 18 · Notes/ })).toBeInTheDocument();
     expect(screen.queryByTestId('purchase-panel')).toBeNull();
     fireEvent.change(screen.getByLabelText(en.chooseStandard), { target: { value: 's-2' } });
@@ -143,6 +153,7 @@ describe('New check, step by step', () => {
       expect(screen.getByRole('option', { name: 'Thesis — final' })).toBeInTheDocument(),
     );
     expect(screen.queryByRole('option', { name: 'Still processing' })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'Archived Word file' })).toBeNull();
     expect(next()).toBeDisabled();
     fireEvent.change(select, { target: { value: 'd-1' } });
     expect(next()).toBeEnabled();
@@ -208,6 +219,7 @@ describe('New check, step by step', () => {
       'href',
       '/en/documents',
     );
+    expect(screen.queryByRole('option', { name: 'Archived Word file' })).toBeNull();
     expect(next()).toBeDisabled();
   });
 });

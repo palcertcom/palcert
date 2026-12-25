@@ -1,4 +1,5 @@
 'use client';
+import { pdfAccept, isPdfUpload } from '@/lib/pdf-upload';
 
 import { useEffect, useId, useRef, useState } from 'react';
 import type { DocumentsMessages } from '@/i18n/documents-messages';
@@ -201,11 +202,18 @@ export function DocumentUploader({
         <input
           id={inputId}
           type="file"
-          accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          accept={pdfAccept}
           disabled={busy}
           aria-describedby={`${inputId}-hint`}
           onChange={(event) => {
-            setFile(event.target.files?.[0] ?? null);
+            const selected = event.target.files?.[0];
+            if (selected && !isPdfUpload(selected)) {
+              setFile(null);
+              event.target.value = '';
+              setPhase({ kind: 'error', code: 'FILE_EXTENSION_UNSUPPORTED' });
+              return;
+            }
+            setFile(selected ?? null);
             setPhase({ kind: 'idle' });
           }}
         />

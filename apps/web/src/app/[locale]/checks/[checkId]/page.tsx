@@ -4,13 +4,11 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FormError } from '@/components/auth-form';
-import { AIReviewSection } from '@/components/ai-review';
 import { ReportDownload } from '@/components/check-layout';
 import { CheckFindings } from '@/components/check-findings';
 import { CancelCheckButton, CheckBillingSummary } from '@/components/check-billing';
 import { DeterminationBadge } from '@/components/determination-badge';
 import { UnifiedPdfReport } from '@/components/unified-pdf-report';
-import { SmartFixSection } from '@/components/smartfix';
 import { SubmitSection } from '@/components/submission';
 import { PageHeader } from '@/components/ui/page-header';
 import { LoadingState } from '@/components/ui/states';
@@ -246,6 +244,11 @@ export default function CheckPage() {
 
       {done && check.determination !== null && (
         <>
+          {check.status === 'COMPLETED' && (
+            <div className="no-print">
+              <SubmitSection checkId={checkId} locale={locale} />
+            </div>
+          )}
           {check.documentFormat === 'PDF' ? (
             <UnifiedPdfReport key={check.id} check={check} locale={locale} />
           ) : (
@@ -312,29 +315,6 @@ export default function CheckPage() {
               <CheckFindings key={'findings-' + check.id} checkId={checkId} locale={locale} />
             </>
           )}
-
-          {/*
-            After the deterministic findings, never mixed into them. The
-            technical result stays visually primary; the AI review is a
-            clearly-labelled second opinion beneath it (§65).
-          */}
-          <AIReviewSection checkId={checkId} locale={locale} />
-
-          {/*
-            SmartFix comes after the findings on purpose. A correction is
-            something a person decides on once they have read what is wrong,
-            not a button that pre-empts reading it (§112).
-          */}
-          {/* Server SmartFix remains DOCX only. */}
-          {check.documentFormat !== 'PDF' && <SmartFixSection checkId={checkId} locale={locale} />}
-
-          {/*
-            Last, and never automatic (Phase 14 §20). A check finishing, a
-            correction being delivered and a payment settling all leave this
-            exactly where it is: not submitted. The section shows what would be
-            shared before it offers the button that shares it.
-          */}
-          {check.status === 'COMPLETED' && <SubmitSection checkId={checkId} locale={locale} />}
 
           {report !== null && (
             <section className="pc-card integrity" aria-labelledby="integrity-heading">

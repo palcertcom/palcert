@@ -124,3 +124,61 @@ it('measures ordered abstracts and never counts split Arabic glyphs as words', (
     );
   }
 });
+
+it('returns one fail-closed decision in either locale and preserves institutional evidence', () => {
+  const input = { code: 'OTHER', version: '1', rules: [rule('SIZE', 'PASS')] };
+  expect(checklist(input, {}).verdict).toBe('اجتاز الفحص');
+  expect(checklist(input, {}, 'en').verdict).toBe('Passed the check');
+  for (const verdict of ['fail', 'review'])
+    expect(checklist({ ...input, verdict }, {}).passed).toBe(false);
+  for (const outcome of ['NOT_APPLICABLE', 'INDETERMINATE', 'FAIL']) {
+    const report = checklist({ ...input, rules: [rule('SIZE', outcome)] }, {});
+    expect(report.verdict).toBe('لم يجتز الفحص');
+  }
+});
+
+it('omits external advisory items only on the matching guide and cannot override required rules', () => {
+  const input = {
+    ...ar,
+    rules: [
+      rule('PRINT.PAPER'),
+      rule('ABSTRACT.TRANSLATION'),
+      rule('BODY.FONT'),
+      { ...rule('PRINT.MEDIA'), blocking: true },
+    ],
+  };
+  const measurements = {
+    ...scan,
+    digital: { 'BODY.FONT': { state: 'pass' }, 'PRINT.MEDIA': { state: 'pass' } },
+  };
+  const report = checklist(input, measurements);
+  expect(report.items.map((v: { id: string }) => v.id)).not.toContain('PRINT.PAPER');
+  expect(report.items.map((v: { id: string }) => v.id)).not.toContain('ABSTRACT.TRANSLATION');
+  expect(report.items).toContainEqual(expect.objectContaining({ id: 'BODY.FONT', state: 'pass' }));
+  expect(report.items).toContainEqual(
+    expect.objectContaining({ id: 'PRINT.MEDIA', state: 'review' }),
+  );
+  expect(report.passed).toBe(false);
+  expect(checklist({ ...input, code: 'OTHER' }, measurements).items).toHaveLength(4);
+  const wrong = checklist(input, { ...measurements, layout: { lang: 'en' } });
+  expect(wrong.items).toContainEqual(expect.objectContaining({ id: 'BODY.FONT', state: 'review' }));
+});
+
+it('distinguishes a missing advisory tag from a successful reference check', () => {
+  const input = { ...ar, rules: [rule('CITATION.REGION.PDF')] };
+  expect(checklist(input, { ...scan, tagged: false }).items).toContainEqual(
+    expect.objectContaining({ id: 'CITATION.REGION.PDF', state: 'na' }),
+  );
+  expect(checklist(input, { ...scan, tagged: null }).passed).toBe(false);
+});
+
+it('can pass a measured guide and fails on a measured violation or missing data', () => {
+  const input = { ...ar, rules: [rule('BODY.FONT'), rule('PAGE.WIDTH', 'PASS')] };
+  for (const state of ['pass', 'fail', 'review']) {
+    const report = checklist(input, {
+      layout: { ...scan.layout, findings: [] },
+      digital: { 'BODY.FONT': { state } },
+    });
+    expect(report.passed).toBe(state === 'pass');
+  }
+});

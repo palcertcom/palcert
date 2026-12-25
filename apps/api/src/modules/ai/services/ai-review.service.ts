@@ -278,7 +278,7 @@ export class AIReviewService {
 
   /** A deployment with AI switched off says so plainly and stays usable (§105). */
   assertEnabled(): void {
-    if (!this.config.ai.enabled) {
+    if (this.config.isProduction || !this.config.ai.enabled) {
       throw new AppError(PalCertErrorCode.AI_DISABLED, {
         message: 'AI review is not available. Your PalCert technical report is unaffected.',
       });

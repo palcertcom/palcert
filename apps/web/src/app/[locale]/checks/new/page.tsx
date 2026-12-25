@@ -110,7 +110,12 @@ export default function NewCheckPage() {
           catalogueApi.organizations(),
         ]);
         // Only a version that finished processing can be checked (§25).
-        setDocuments(page.items.filter((item) => item.latestVersion?.status === 'READY'));
+        setDocuments(
+          page.items.filter(
+            (item) =>
+              item.latestVersion?.status === 'READY' && item.latestVersion.detectedFormat === 'PDF',
+          ),
+        );
         setOrganizations(orgs);
         setLoaded(true);
       } catch (caught) {
@@ -190,7 +195,7 @@ export default function NewCheckPage() {
    */
   async function confirm(priceQuoteId: string): Promise<void> {
     const versionId = selected?.latestVersion?.id;
-    if (!versionId || !standard || !selected || pending.current) return;
+    if (!versionId || !standard || !selected || !pdf || pending.current) return;
     const ctl = new AbortController();
     pending.current = ctl;
     const target = {

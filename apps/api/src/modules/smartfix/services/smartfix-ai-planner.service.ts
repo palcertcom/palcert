@@ -64,7 +64,11 @@ export class SmartFixAIPlannerService {
   ) {}
 
   assertEnabled(fullDocx = false): void {
-    if (!this.config.ai.enabled || (fullDocx && !this.config.fullDocxEnabled)) {
+    if (
+      this.config.isProduction ||
+      !this.config.ai.enabled ||
+      (fullDocx && !this.config.fullDocxEnabled)
+    ) {
       throw new AppError(PalCertErrorCode.AI_DISABLED, {
         message: 'AI formatting is not enabled.',
       });
@@ -126,7 +130,7 @@ export class SmartFixAIPlannerService {
     let stopReason: 'VERIFIED' | 'NO_PROGRESS' | 'ROUND_LIMIT' = 'ROUND_LIMIT';
     const seen = new Set<string>();
 
-    for (; rounds < SMARTFIX_AI_MAX_ROUNDS;) {
+    for (; rounds < SMARTFIX_AI_MAX_ROUNDS; ) {
       request.signal?.throwIfAborted();
       const context = this.context(current, request.rules);
       if (

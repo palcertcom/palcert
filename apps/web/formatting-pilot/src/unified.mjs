@@ -1,6 +1,7 @@
 import { getDocument, GlobalWorkerOptions } from './pdf.min.mjs';
 import { readPages, decide } from './analyze.mjs';
 import { pdfAudit } from './reference-reader.mjs';
+import { observePage, digitalChecks } from './digital.mjs';
 import { guideLanguage } from './checklist.mjs';
 export { checklist } from './checklist.mjs';
 export { tablePDF } from './table-pdf.mjs';
@@ -11,7 +12,8 @@ export async function measure(file, code, version, profile, signal, progress) {
   const lang = guideLanguage(code, version);
   const audit =
     profile && profile.style !== 'OTHER' ? pdfAudit(profile.style, profile.style) : null;
-  if (!lang && !audit) return {};
+  const math = /^IUG\.PDF\.(MASTER|PHD)\.MATH\.FRONT$/.test(code) && version === '1.7';
+  if (!lang && !audit && !math) return {};
   const canvas = globalThis.document.createElement('canvas');
   const task = getDocument({
     data: new Uint8Array(await file.arrayBuffer()),
@@ -34,13 +36,28 @@ export async function measure(file, code, version, profile, signal, progress) {
     signal.throwIfAborted();
     const pdf = await task.promise;
     const ar = (lang || profile?.language) === 'AR';
-    const pages = await readPages(pdf, ar, canvas, progress, signal, false, [], audit?.collect);
+    const pages = await readPages(
+      pdf,
+      ar,
+      canvas,
+      progress,
+      signal,
+      false,
+      [],
+      audit?.collect,
+      lang || math ? observePage : null,
+    );
     signal.throwIfAborted();
     const layout = lang ? decide(pages, ar) : null;
     const { start, end } = layout?.stats || {};
+    const references = audit?.finish();
+    const markInfo = await pdf.getMarkInfo().catch(() => undefined);
+    signal.throwIfAborted();
     return {
       layout,
-      references: audit?.finish(),
+      tagged: markInfo === undefined ? null : markInfo?.Marked === true,
+      references,
+      digital: lang || math ? digitalChecks(pages, layout?.stats, code, references) : undefined,
       abstracts: pages
         .filter((p) => p.page > 1 && p.page < start && p.abstractLanguage)
         .map((p) => ({

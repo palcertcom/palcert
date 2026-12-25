@@ -9,7 +9,7 @@ describe('document check creation after a concurrent idempotent request commits'
     idempotencyKey: 'retry-key',
   };
 
-  function setup() {
+  function setup(pdfOnly = false) {
     const winner = {
       id: 'winning-check',
       ownerUserId: 'customer',
@@ -77,12 +77,21 @@ describe('document check creation after a concurrent idempotent request commits'
       { audit } as never,
       { now: () => new Date('2026-10-28') } as never,
       { setContext: jest.fn() } as never,
+      { pdfOnly } as never,
     );
     return { service, tx, winner, reserve, audit, enqueueInTransaction, dispatchNow };
   }
 
   const request = { requestId: 'retry', ipAddress: null, userAgent: null };
 
+  it('blocks an existing Word version before reserving any credit in PDF-only mode', async () => {
+    const f = setup(true);
+    await expect(f.service.create('customer', input, request)).rejects.toMatchObject({
+      code: PalCertErrorCode.CHECK_DOCUMENT_FORMAT_UNSUPPORTED,
+    });
+    expect(f.reserve).not.toHaveBeenCalled();
+    expect(f.enqueueInTransaction).not.toHaveBeenCalled();
+  });
   it('returns the committed check without trying to bind a newly allocated purchase id', async () => {
     const fixture = setup();
     expect(await fixture.service.create('customer', input, request)).toEqual(fixture.winner);

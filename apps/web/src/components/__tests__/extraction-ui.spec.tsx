@@ -300,15 +300,12 @@ describe('the source documents panel', () => {
     expect(screen.queryByRole('button', { name: en.consentAgree })).not.toBeInTheDocument();
   });
 
-  it('says a template shows formatting rather than stating a requirement', async () => {
+  it('restricts new source uploads to PDF and preserves historic template guidance', async () => {
     renderSources();
     await screen.findByText('thesis-guidelines.pdf');
-
-    fireEvent.change(screen.getByLabelText(en.sourceKindLabel), {
-      target: { value: 'TEMPLATE_DOCX' },
-    });
-    // The §4 distinction, at the moment the reviewer classifies the upload.
-    expect(screen.getByText(en.sourceKindHints.TEMPLATE_DOCX!)).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: en.sourceKinds.TEMPLATE_DOCX! })).toBeNull();
+    expect(screen.getByText(en.sourceKindHints.GUIDELINE_PDF!)).toBeInTheDocument();
+    expect(en.sourceKindHints.TEMPLATE_DOCX).toBeTruthy();
   });
 
   it('will not offer to remove a source an accepted rule depends on', async () => {
