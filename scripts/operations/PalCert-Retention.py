@@ -114,13 +114,17 @@ def plan(history,run):
                 need(c['Image']==info['Id'] and c['State']['Health']['Status']=='healthy','runtime health or image mismatch')
     selected = {}
     for sha in list(history)[3:]:
-        for ref in history[sha].values():
+        for service,ref in history[sha].items():
             if ref in keep or ref not in inventory:
                 continue
             im = inspect(ref)
             if im['Id'] in used or (im['Config'].get('Labels') or {}).get('org.opencontainers.image.revision')!=sha:
                 continue
-            if set(im.get('RepoDigests') or [])!={ref} or im.get('RepoTags'):
+            # Some image stores expose the digest reference as a pseudo-tag.
+            # Allow only that identity or the repository's literal <none> tag.
+            tags = set(im.get('RepoTags') or [])
+            allowed = {ref, PREFIX+service+':<none>', '<none>:<none>'}
+            if set(im.get('RepoDigests') or [])!={ref} or not tags <= allowed:
                 continue
             selected[ref]=im['Id']
     return selected
@@ -136,7 +140,7 @@ def clean(apply):
         need(not (ROOT/'blocked.json').exists(),'deployment blocked')
         history = releases(ROOT)
         latest = next(iter(history))
-        marker = ROOT/'retention-verified.json'
+        marker = ROOT/'retention-verified-v2.json'
         if apply and marker.exists() and read(marker)==read(ROOT/'current.json'):
             return True
         before = shutil.disk_usage('/var/lib/docker').free

@@ -36,6 +36,13 @@ class Tests(unittest.TestCase):
     def test_extra_ref(self):
         list(self.images.values())[-1]['RepoTags']=['custom:prod']
         self.assertEqual(len(self.plan()),9)
+    def test_digest_pseudotag(self):
+        for ref,image in self.images.items():
+            image['RepoTags']=[ref]
+        self.assertEqual(len(self.plan()),10)
+        for ref,image in self.images.items():
+            image['RepoTags']=[ref.split('@')[0]+':<none>']
+        self.assertEqual(len(self.plan()),10)
     def test_no_other(self):
         self.images['outside']=None
         self.assertEqual(len(self.plan()),10)
