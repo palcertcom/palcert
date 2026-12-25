@@ -14,7 +14,7 @@ function runs(text: string): string[] {
   const levels = bidi.getEmbeddingLevels(text);
   const indices = bidi.getReorderedIndices(text, levels);
   const parts: string[] = [];
-  for (let i = 0; i < indices.length; ) {
+  for (let i = 0; i < indices.length;) {
     const start = indices[i]!;
     const rtl = (levels.levels[start]! & 1) === 1;
     let last = start;
