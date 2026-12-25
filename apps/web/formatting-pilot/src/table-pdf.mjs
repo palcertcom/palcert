@@ -4,7 +4,7 @@ import { imagePDF } from './pdf.mjs';
 // continues under a repeated column header, keeping its original row number.
 export async function tablePDF(model) {
   const { ar, items, columns } = model;
-  const canvas = document.createElement('canvas');
+  const canvas = globalThis.document.createElement('canvas');
   const W = (canvas.width = 1240),
     H = (canvas.height = 1754);
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -12,9 +12,11 @@ export async function tablePDF(model) {
     ctx.font = (bold ? '700 ' : '400 ') + size + 'px Cairo, sans-serif';
   };
   await Promise.all(
-    [400, 700].map((weight) => document.fonts.load(weight + ' 22px Cairo', 'مطابق Report')),
+    [400, 700].map((weight) =>
+      globalThis.document.fonts.load(weight + ' 22px Cairo', 'مطابق Report'),
+    ),
   );
-  await document.fonts.ready;
+  await globalThis.document.fonts.ready;
   const widths = [98, 300, 104, 142, 508],
     images = [];
   const ink = '#162f40',

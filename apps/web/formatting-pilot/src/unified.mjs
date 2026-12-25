@@ -12,7 +12,7 @@ export async function measure(file, code, version, profile, signal, progress) {
   const audit =
     profile && profile.style !== 'OTHER' ? pdfAudit(profile.style, profile.style) : null;
   if (!lang && !audit) return {};
-  const canvas = document.createElement('canvas');
+  const canvas = globalThis.document.createElement('canvas');
   const task = getDocument({
     data: new Uint8Array(await file.arrayBuffer()),
     verbosity: 0,

@@ -709,7 +709,7 @@ export function decide(pages, ar) {
   stats.numbered = reliable && declared?.intro && number(declared.letter) === 1;
   stats.centered =
     digits.length > 0 &&
-    main.filter((p) => !p.separator).every((p) => p.letter && p.offset != null);
+    main.filter((p) => !p.separator).every((p) => p.letter && Number.isFinite(p.offset));
   stats.start = start.page;
   stats.end = end;
   stats.tableSizes = capsFor('table ');
