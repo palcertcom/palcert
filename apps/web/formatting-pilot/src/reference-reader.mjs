@@ -1,3 +1,4 @@
+import { structuredText } from './pdf-structure.mjs';
 // Read only visible evidence. Never resolve package relationships or external URLs.
 import { auditReferences } from './reference-audit.mjs';
 
@@ -105,9 +106,27 @@ export function pdfReferenceCollector() {
     let current = '',
       left = Infinity,
       right = -Infinity,
+      cell = false,
+      paragraph,
+      height = 0,
       y = null;
     const flush = () => {
-      if (current.trim()) lines.push({ text: current.trim(), where: 'صفحة ' + i, left, right });
+      if (current.trim())
+        lines.push({
+          text: current.trim(),
+          where: 'صفحة ' + i,
+          left,
+          right,
+          page: i,
+          y,
+          height,
+          cell,
+          paragraph,
+        });
+      cell = false;
+      paragraph = undefined;
+      height = 0;
+      y = null;
       current = '';
       left = Infinity;
       right = -Infinity;
@@ -119,6 +138,11 @@ export function pdfReferenceCollector() {
       const baseline = item.transform[5];
       if (y !== null && Math.abs(y - baseline) > Math.max(3, item.height * 0.45)) flush();
       if (item.str.trim()) {
+        const tag = item.semantics;
+        if (paragraph && tag?.paragraph && tag.paragraph !== paragraph) flush();
+        cell ||= !!tag?.cell;
+        paragraph ??= tag?.paragraph;
+        height = Math.max(height, item.height);
         const x = item.transform[4];
         left = Math.min(left, x);
         right = Math.max(right, x + item.width);
@@ -151,7 +175,9 @@ export async function readPdf(bytes, signal) {
     for (let i = 1; i <= pdf.numPages; i++) {
       signal.throwIfAborted();
       const page = await pdf.getPage(i);
-      const { items } = await page.getTextContent();
+      const content = await page.getTextContent({ includeMarkedContent: true });
+      const tree = await page.getStructTree().catch(() => null);
+      const { raw: items } = structuredText(content.items, tree);
       reader.collect(items, i);
       page.cleanup();
     }

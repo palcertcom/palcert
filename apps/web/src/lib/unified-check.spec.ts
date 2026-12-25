@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest';
+import { structuredText, captionParts } from '../../formatting-pilot/src/pdf-structure.mjs';
+import { auditReferences } from '../../formatting-pilot/src/reference-audit.mjs';
 import { digitalChecks, observePage } from '../../formatting-pilot/src/digital.mjs';
 import { checklist } from '../../formatting-pilot/src/checklist.mjs';
 
@@ -230,4 +232,205 @@ it('evaluates the mathematics guide without guessing missing approval from an im
   expect(
     digitalChecks([cover, abstract, { page: 4, digital: { readable: false } }], {}, code, null),
   ).toMatchObject({ 'MATH.DECISION': { state: 'review' } });
+});
+
+it('reads nested table paragraphs and distinguishes each advisory tag from a generic tag tree', () => {
+  const tree = {
+    role: 'TH',
+    children: [{ role: 'P', children: [{ id: 'a' }] }, { role: 'Reference' }],
+  };
+  const items = [
+    { type: 'beginMarkedContentProps', id: 'a' },
+    { str: 'Reference' },
+    { type: 'endMarkedContent' },
+  ];
+  const parsed = structuredText(items, tree);
+  expect(parsed.raw).toMatchObject([{ semantics: { cell: true, paragraph: 1 } }]);
+  expect(parsed.structure).toMatchObject({ complete: true, entry: false, citation: true });
+  expect(structuredText(items, null).structure.complete).toBe(false);
+  expect(structuredText(items, { role: 'P' }).structure.complete).toBe(false);
+  const rules = [rule('CITATION.REGION.PDF'), rule('CITATION.TARGET.PDF')];
+  const measurements = { tagged: true, semanticTags: parsed.structure };
+  expect(checklist({ ...ar, rules }, measurements).items.slice(-2)).toMatchObject([
+    { state: 'na' },
+    { state: 'review' },
+  ]);
+  for (const required of [{ blocking: true }, { requiresReview: true }, { severity: 'MAJOR' }]) {
+    expect(
+      checklist(
+        { ...ar, rules: [{ ...rule('CITATION.REGION.PDF'), ...required }] },
+        measurements,
+      ).items.at(-1)?.state,
+    ).toBe('review');
+  }
+  expect(
+    checklist({ ...ar, rules: [rule('CITATION.REGION.PDF', 'FAIL')] }, measurements).totals.fail,
+  ).toBe(1);
+});
+
+it('identifies Arabic and English captions and list entries without counting references in prose', () => {
+  for (const text of [
+    'Figure 4.2 illustrates results',
+    'Table (2.4) summarizes data',
+    'الشكل (٢.٣) يوضح المثال',
+    'Table (2.1: Caption',
+  ])
+    expect(captionParts(text)).toBeNull();
+  expect(captionParts('Figure (3.4): Result')?.id).toBe('figure 3.4');
+  expect(captionParts('جدول (٢.١): نتائج')?.id).toBe('table 2.1');
+  expect(captionParts('Table 2.1 caption', true)?.id).toBe('table 2.1');
+  expect(captionParts('Figure 2.3 .... 10', false, true)?.id).toBe('figure 2.3');
+});
+
+const observed = (
+  rows: { s: string; size?: number; semantics?: object; x?: number; y?: number }[],
+) =>
+  observePage(
+    rows.map((r, i) => ({ x: 98, w: 400, y: 96 + i * 21, size: 12, fontName: 'f', ...r })),
+    { width: 595, height: 842 },
+    { page: 2 },
+    { commonObjs: { has: () => true, get: () => ({ name: 'TimesNewRoman-Bold', bold: true }) } },
+    [],
+  );
+const prose = 'A full line of ordinary body prose for the text measurement example.';
+const checkBody = (observations: ReturnType<typeof observed>[]) =>
+  digitalChecks(
+    observations.map((digital, i) => ({ page: i + 1, digital })),
+    { start: 1, end: observations.length + 1 },
+    'REF1.EN.APA7.PDF.IUG.PHD.ENG',
+    null,
+  );
+
+it('separates tables, notes, headings and lists without suppressing bad body sizes or indents', () => {
+  const d = observed([
+    { s: prose, size: 9, semantics: { cell: true } },
+    { s: 'Note: ' + prose, size: 10 },
+    { s: prose, size: 14, semantics: { heading: 'H1' } },
+    { s: prose, size: 10, semantics: { list: true } },
+    { s: prose, x: 116, size: 11, semantics: { paragraph: 5 } },
+    { s: prose, semantics: { paragraph: 5 } },
+    { s: prose, semantics: { paragraph: 5 } },
+  ]);
+  expect(d.prose).toHaveLength(3);
+  expect(d.cells).toEqual([9]);
+  expect(d.blocks).toMatchObject([{ indent: 18 }]);
+  expect(checkBody([d])).toMatchObject({
+    'BODY.SIZE': { state: 'fail' },
+    'BODY.INDENT': { state: 'fail' },
+  });
+  expect(checkBody([observed([{ s: prose, x: 126 }, { s: prose }])])).toMatchObject({
+    'BODY.INDENT': { state: 'pass' },
+  });
+});
+it('does not infer a new paragraph from a page break when the previous page ends in text', () => {
+  const next = observed([
+    { s: prose, semantics: { paragraph: 1 } },
+    { s: prose, semantics: { paragraph: 1 } },
+  ]);
+  expect(checkBody([observed([{ s: prose, y: 730 }]), next])).toMatchObject({
+    'BODY.INDENT': { state: 'review' },
+  });
+  expect(checkBody([observed([{ s: 'Chapter 2', size: 14 }]), next])).toMatchObject({
+    'BODY.INDENT': { state: 'fail' },
+  });
+});
+it('retains standalone chapter errors but ignores a matching repeated divider', () => {
+  const title = (s: string, size: number) => observed([{ s, size, x: 104 }]);
+  const chapters = (next: string) =>
+    digitalChecks(
+      [
+        { page: 1, separator: true, digital: title('Chapter 2', 36) },
+        { page: 2, digital: title(next, 14) },
+      ],
+      { start: 1, end: 3 },
+      'REF1.EN.APA7.PDF.IUG.PHD.ENG',
+      null,
+    );
+  expect(chapters('Chapter 2')).toMatchObject({ 'HEAD.CHAPTER': { state: 'pass' } });
+  expect(chapters('Chapter 3')).toMatchObject({ 'HEAD.CHAPTER': { state: 'fail' } });
+  expect(observed([{ s: 'Chapter 2 describes related studies.' }])).toMatchObject({
+    chapter: null,
+  });
+});
+it('keeps direct quotations separate from search terms and program literals', () => {
+  expect(observed([{ s: '“systematic search” AND “analysis”' }]).quotations).toBe(0);
+  expect(observed([{ s: 'H("key" || value)' }]).quotations).toBe(0);
+  expect(observed([{ s: 'Lee (2022) states “too short”.' }]).quotations).toBe(1);
+  expect(observed([{ s: '“short”', semantics: { quoted: true } }]).quotations).toBe(1);
+  expect(observed([{ s: '“a full direct quote here” (Lee, 2022, p. 42)' }]).locators).toBe(1);
+});
+
+const pdfAudit = (texts: string[]) =>
+  auditReferences(
+    {
+      format: 'PDF',
+      lines: texts.map((text, i) => ({
+        text,
+        where: 'صفحة 1',
+        page: 1,
+        y: 700 - 20 * i,
+        height: 12,
+        cell: text === 'Reference',
+      })),
+    },
+    'APA7',
+  );
+it('uses entry boundaries for spacing, ignores column labels and joins DOI suffixes only when wrapped', () => {
+  const data = (suffix: string) =>
+    pdfAudit([
+      'Reference',
+      '(Able, 2020; Baker, 2021)',
+      'References',
+      'Able, L. (2020). Paper. Journal. https://doi.org/10.1234/978-',
+      '123-1',
+      'Baker, R. (2021). Book. Press. https://doi.org/10.1234/978-',
+      suffix,
+    ]);
+  const distinct = data('123-2');
+  expect(distinct.entries).toBe(2);
+  expect(distinct.coverage).toMatchObject({ dois: 2, gaps: [{ gap: 20, size: 12 }] });
+  expect(distinct.review).not.toContainEqual(expect.objectContaining({ code: 'SECTIONS' }));
+  expect(JSON.stringify(distinct)).not.toMatch(/978-|DOI_REPEAT|Able|Baker/);
+  expect(JSON.stringify(data('123-1'))).toContain('DOI_REPEAT');
+});
+it('uses initials and coauthors for a unique match and leaves collisions unresolved', () => {
+  const run = (c: string) =>
+    pdfAudit([
+      c,
+      'References',
+      'Doe, H., Jones, R., & Gray, E. (2020). Title. Journal.',
+      'Doe, R., Green, P., & Lane, F. (2020). Title. Journal.',
+    ]);
+  expect(run('(Doe et al., 2020)')).toMatchObject({
+    checked: 1,
+    matches: 0,
+    ambiguities: [{ ids: [1, 2], pages: [1] }],
+  });
+  expect(run('(H. Doe et al., 2020; Doe, Green, et al., 2020)')).toMatchObject({
+    checked: 2,
+    matches: 2,
+    linked: 2,
+  });
+  expect(run('(Z. Doe et al., 2020)').matches).toBe(0);
+});
+it('matches wrapped and group authors but never interprets a fraction as a citation', () => {
+  const a = pdfAudit([
+    '(a test of 1/1000) (Lab Group (North), n.d.; Diaz-',
+    'Perez, 2019)',
+    'References',
+    'Diaz-Perez, H. (2019). Article. Journal.',
+    'Lab Group (North). (n.d.). Notes. Press.',
+  ]);
+  expect(a).toMatchObject({
+    checked: 2,
+    matches: 2,
+    linked: 2,
+    coverage: { names: 2, sortedPairs: 1 },
+  });
+});
+it('compares compound surnames letter by letter and detects real out-of-order entries', () => {
+  const lead = 'de Zee, Q. (2020). Book. Press.',
+    next = 'Deb, R. (2021). Paper. Journal.';
+  expect(JSON.stringify(pdfAudit(['References', lead, next]))).toContain('ORDER');
+  expect(JSON.stringify(pdfAudit(['References', next, lead]))).not.toContain('ORDER');
 });

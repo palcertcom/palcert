@@ -1,3 +1,4 @@
+import { captionParts } from './pdf-structure.mjs';
 // Page-local observations only. No PDF text, names, or image buffers reach
 // the saved report or the in-tab handoff. Units are PDF points.
 const near = (value, target, tolerance = 0.35) => Math.abs(value - target) <= tolerance;
@@ -49,6 +50,11 @@ function linesOf(items, page) {
     return {
       y,
       x,
+      ...main.semantics,
+      cell: parts.some((t) => t.semantics?.cell),
+      list: parts.some((t) => t.semantics?.list),
+      caption: parts.some((t) => t.semantics?.caption),
+      quoted: parts.some((t) => t.semantics?.quoted),
       right,
       center: (x + right) / 2,
       width: right - x,
@@ -74,12 +80,6 @@ export function observePage(items, view, summary, page, raw) {
   const { width, height } = view;
   const lines = linesOf(items, page).filter((r) => r.y < height - 55 || r.text !== summary.letter);
   const first = lines[0]?.text || '';
-  const top = normalize(
-    lines
-      .slice(0, 4)
-      .map((r) => r.text)
-      .join(' '),
-  );
   const str = lines.map((r) => r.text).join(' ');
   const result = {
     width,
@@ -105,6 +105,7 @@ export function observePage(items, view, summary, page, raw) {
       /^(?:إقرار|الإقرار|اقرار)/.test(first),
     epigraph: /^(?:epigraph|اقتباس|الاستهلال|﴿)/i.test(first),
     referenceTitle:
+      !lines[0]?.cell &&
       /^(?:references|bibliography|(?:قائمة )?(?:المراجع|المصادر)(?: والمراجع)?)\s*[:.]?$/iu.test(
         first,
       ),
@@ -168,22 +169,43 @@ export function observePage(items, view, summary, page, raw) {
   }
   if (!summary.index) {
     const chapter =
-      /^(?:chapter\s+(?:\d+|[ivx]+|one|two|three|four|five|six|seven|eight|nine|ten)\b|الفصل\s+\S+)/i;
-    result.chapter = chapter.test(top) && lines.length ? metric(lines[0]) : null;
+      /^(chapter\s+(?:\d+|[ivx]+|one|two|three|four|five|six|seven|eight|nine|ten)|الفصل\s+\S+)(?:\s*[:.–—-]\s*.*)?$/iu;
+    const firstLine = lines[0];
+    const isTitle =
+      !firstLine?.cell &&
+      (chapter.test(first) ||
+        (firstLine?.heading === 'H1' && /^(?:chapter |الفصل )/iu.test(first)));
+    result.chapter = isTitle ? metric(firstLine) : null;
+    result.chapterLabel = isTitle
+      ? chapter.exec(first)?.[1].toLowerCase().replace(/\s+/gu, ' ')
+      : null;
+    const seenParagraphs = new Set();
+    let noteParagraph = null,
+      lastTableRow = -Infinity;
     let tableTop = -1,
       block = null;
     for (const r of lines) {
       const s = r.text;
+      if (r.cell) {
+        result.cells.push(...r.cellSizes);
+        lastTableRow = r.y;
+        block = null;
+        continue;
+      }
+      const firstInParagraph = r.paragraph && !seenParagraphs.has(r.paragraph);
+      if (r.paragraph) seenParagraphs.add(r.paragraph);
+      const note =
+        (r.y - lastTableRow < 65 || (tableTop >= 0 && r.y - tableTop < 400)) &&
+        /^(?:notes?|source|ملاحظة|المصدر)\s*[:.]/iu.test(s);
+      if (note) noteParagraph = r.paragraph;
+      const isNote = note || (!!r.paragraph && noteParagraph === r.paragraph);
       const level = /^(\d{1,2}\.\d{1,2}(?:\.\d{1,2})?)\.?\s+[a-zء-ي]/iu.exec(s);
       if (level && !r.columns && s.length < 160)
         result.headings.push({ ...metric(r), level: level[1].split('.').length - 1 });
-      const caption =
-        /^(table|figure|جدول|شكل|الشكل|الجدول)\s*[:(]?\s*(\d{1,3})[.-](\d{1,3})\s*\)?\s*[:.،-]?\s*(.+)$/iu.exec(
-          s,
-        );
+      const caption = captionParts(s, r.caption);
       if (caption) {
-        const type = /table|جدول/i.test(caption[1]) ? 'table' : 'figure';
-        result.captions.push({ ...metric(r), type, chapter: +caption[2], serial: +caption[3] });
+        const { type, chapter, serial } = caption;
+        result.captions.push({ ...metric(r), type, chapter, serial });
         tableTop = type === 'table' ? r.y : -1;
       }
       if (tableTop >= 0 && r.y > tableTop && r.y - tableTop < 280 && r.columns)
@@ -234,6 +256,11 @@ export function observePage(items, view, summary, page, raw) {
         s.length >= 42 &&
         !r.columns &&
         !caption &&
+        !r.caption &&
+        !r.heading &&
+        !r.list &&
+        !isNote &&
+        !/^([•▪◦]|[0-9]{1,3}[.)])\s+/u.test(s) &&
         !level &&
         r.size > 7 &&
         r.size < 19
@@ -244,25 +271,43 @@ export function observePage(items, view, summary, page, raw) {
           lang &&
           block &&
           block.lang === lang &&
+          (!r.paragraph || (block.first && block.paragraph === r.paragraph)) &&
           r.y - block.y > r.size * 0.9 &&
           r.y - block.y < r.size * 2.5
         ) {
           result.blocks.push({
             lang,
+            tagged: !!r.paragraph,
+            atTop: block.atTop,
             delta: r.y - block.y,
             size: r.size,
             indent: lang === 'AR' ? r.right - block.right : block.x - r.x,
           });
         }
-        block = { ...metric(r), lang };
+        block = {
+          ...metric(r),
+          lang,
+          atTop: r === lines[0],
+          first: firstInParagraph,
+          paragraph: r.paragraph,
+        };
       } else block = null;
       if (r.y < height - 55 && s.length > 2 && r.size >= 8 && r.size < 17)
         result.refs.push({
           ...metric(r),
+          paragraph: r.paragraph,
           entry: /\((?:(?:1[89]|20)\d\d[a-z]?|n\.d\.)\)/i.test(s),
           numbered: /^\[?\d+[.\])]/.test(s),
         });
     }
+    const bottom = lines.filter((r) => r.y < height - 70).at(-1);
+    result.endsWithBody =
+      !!bottom &&
+      bottom.y >= height - 155 &&
+      !bottom.heading &&
+      !bottom.cell &&
+      !bottom.caption &&
+      !bottom.list;
     const vocalized = raw?.map((r) => r.str ?? '').join('') ?? str;
     for (const m of vocalized.matchAll(/﴿([^﴾]{1,1500})﴾/gu)) {
       result.verses++;
@@ -270,9 +315,34 @@ export function observePage(items, view, summary, page, raw) {
       if (!/[ء-ي]{2,}.{0,50}[0-9٠-٩]/u.test(after)) result.missingVerseSource++;
       if (!/[\u064b-\u0652]/u.test(m[1])) result.unvocalized++;
     }
-    for (const m of str.matchAll(/[“"]([^"”]{8,1500})[”"]([^“"]{0,110})/gu)) {
+    // Distinguish quoted search operands, labels and code literals from
+    // attributable passages. Explicit quote tags take precedence.
+    for (const m of str.matchAll(/[“"]([^"”]{1,1500})[”"]/gu)) {
+      const before = str.slice(Math.max(0, m.index - 100), m.index);
+      const after = str.slice(m.index + m[0].length, m.index + m[0].length + 110);
+      const marked = lines.some(
+        (r) => r.quoted && (r.text.includes(m[1]) || m[1].includes(r.text)),
+      );
+      const locator = /(?:\bpp?\.|\bpara\.|ص[. ]?)\s*\d+/i.test(after);
+      if (
+        !marked &&
+        !locator &&
+        (/(?:\b(?:AND|OR|NOT)|\b(?:label|phrase|term)|(?:Note|ملاحظة):)\s*$/u.test(before) ||
+          /^\s*(?:AND|OR|NOT)\b/u.test(after) ||
+          /(?:\|\||∥)/u.test(after.slice(0, 5)) ||
+          (m[1].trim().split(/\s+/u).length <= 3 &&
+            /[\p{L}\d]/u.test(before) &&
+            !/(?:\((?:[^()]{1,50}[(,، ]\s*)?(?:19|20)\d{2}[a-z]?\s*\)\s*[,،:]?\s*$)/iu.test(
+              before,
+            ) &&
+            !/^\s*[,،.]?\s*\([^)]{0,70}(?:19|20)\d{2}/u.test(after) &&
+            !/(?:said|wrote|states|writes|noted|reported|argues|قال|ذكر|كتب)\s*[:,]?\s*$/iu.test(
+              before,
+            )))
+      )
+        continue;
       result.quotations++;
-      if (/(?:pp?\.|para\.|ص[. ]?)\s*\d+/i.test(m[2])) result.locators++;
+      if (locator) result.locators++;
     }
   }
   return result;
@@ -415,9 +485,27 @@ export function digitalChecks(pages, stats = {}, code, refs) {
   inspect('BODY.FONT', prose, (r) => face(r, lang, 0, false));
   const blocks = collect('blocks').filter((r) => r.lang === lang);
   // A visible geometric indent is observable even when paragraph styles are lost.
-  const indents = blocks.filter((r) => r.indent > 8);
+  // A page-local paragraph tag may continue a paragraph across a page
+  // break. A flush first line alone cannot establish a new paragraph there.
+  const indents = blocks.filter((r) => {
+    if (!r.tagged) return r.indent > 8;
+    if (!r.atTop || !near(r.indent, 0, 1)) return true;
+    const previous = pages[r.page - 2];
+    // A page starting after a heading/blank or a short page is a new paragraph.
+    return !previous?.digital?.endsWithBody;
+  });
   inspect('BODY.INDENT', indents, (r) => near(r.indent, 72 / 2.54, 2));
-  const chapters = main.filter((p) => p.digital.chapter);
+  // Suppress only a repeated divider. A standalone bad heading still fails.
+  const chapters = main.filter(
+    (p) =>
+      p.digital.chapter &&
+      !(
+        p.separator &&
+        p.digital.chapterLabel &&
+        pages[p.page]?.digital?.chapterLabel === p.digital.chapterLabel &&
+        !pages[p.page].separator
+      ),
+  );
   inspect('HEAD.CHAPTER', chapters, (p) => {
     const r = p.digital.chapter;
     if (
@@ -485,6 +573,8 @@ export function digitalChecks(pages, stats = {}, code, refs) {
     put(
       'LISTS.MATCH',
       links.length === caps.length &&
+        new Set(links.map((r) => r.id)).size === links.length &&
+        new Set(caps.map((c) => c.type + '.' + c.chapter + '.' + c.serial)).size === caps.length &&
         caps.every((c) =>
           links.some(
             (r) =>
@@ -527,7 +617,9 @@ export function digitalChecks(pages, stats = {}, code, refs) {
       true,
     );
   }
-  if (referenceRows.length > 1) {
+  if (refs?.entries > 1 && Array.isArray(refs.coverage?.gaps)) {
+    inspect('REF.GAP', refs.coverage.gaps, (r) => r.gap >= r.size * 1.8);
+  } else if (referenceRows.length > 1) {
     const gaps = rl.flatMap((r, i) =>
       i > 0 && (other ? r.numbered : r.entry) && rl[i - 1].page === r.page
         ? [{ page: r.page, gap: r.y - rl[i - 1].y, size: r.size }]
@@ -638,7 +730,7 @@ export function digitalChecks(pages, stats = {}, code, refs) {
     'DATE',
     'APA_DATE',
   ]);
-  evidence('APA.YEAR', coverage.dated === refs.entries, ['DATE', 'APA_DATE', 'YEAR', 'AMBIGUOUS']);
+  evidence('APA.YEAR', coverage.dated === refs.entries, ['DATE', 'APA_DATE', 'YEAR']);
   evidence('APA.SOURCE', coverage.complete === refs.entries, [
     'TITLE',
     'ELEMENTS',
