@@ -498,17 +498,59 @@ export function checklist(account, scan, locale = 'ar') {
         '». ' +
         cite.guidance;
     }
+    if (cite?.state === 'review' && !cite.locked && a.ambiguities?.length) {
+      const hints = a.ambiguities.flatMap((g) => g.hints || []).slice(0, 10);
+      const count = a.ambiguities.reduce((n, g) => n + g.count, 0);
+      cite.note += ' ' + t('عدد الإحالات الملتبسة ', 'Ambiguous citations ') + count + '.';
+      if (hints.length) {
+        cite.note +=
+          t(
+            ' اقتراحات من تشابه العبارة مع العنوان، لا تدخل في المطابقة. الترتيب داخل الصفحة لنفس مجموعة المراجع. ',
+            ' Title phrase suggestions only, not counted as matches. Occurrences are per group on each page. ',
+          ) +
+          hints
+            .map(
+              (h) =>
+                t('ص ', 'p. ') +
+                h.page +
+                t('، الإحالة ', ' occurrence ') +
+                h.index +
+                t('، مرجع ', ' entry ') +
+                h.entry,
+            )
+            .join(' • ') +
+          '.';
+      }
+    }
     const pair = rows.get('APA.PAIR');
     if (pair?.state === 'review') {
-      const ids = a.unresolvedEntries?.slice(0, 30);
-      const missing = ids?.length
+      const related = new Set(a.relatedEntries || []);
+      const ids = a.unresolvedEntries?.filter((id) => !related.has(id)).slice(0, 30);
+      const unidentified = ids?.length
         ? t(
-            ' أرقام المداخل التي لم يُرصد لها استشهاد واضح بحسب ترتيب القائمة (حتى 30) «',
+            ' مداخل أخرى دون استشهاد مقروء، بحسب ترتيب القائمة (حتى 30) «',
             ' Entries without a clear citation in list order (up to 30) «',
           ) +
           ids.join(ar ? '، ' : ', ') +
           '».'
         : '';
+      const describe = (values, label) =>
+        values?.length
+          ? ' ' + label + ' «' + values.slice(0, 30).join(ar ? '، ' : ', ') + '».'
+          : '';
+      const missing =
+        describe(
+          a.ambiguousEntries,
+          t('مداخل لها إحالات ملتبسة فقط', 'Entries with ambiguous citations only'),
+        ) +
+        describe(
+          [...related],
+          t(
+            'ظهر اسم المؤلف الأول في إحالة أخرى. تحقّق من السنة والمشاركين قبل الربط',
+            'Same first author key elsewhere. Check year and coauthors before linking',
+          ),
+        ) +
+        unidentified;
       if (
         !pair.locked &&
         a.ambiguities?.length &&

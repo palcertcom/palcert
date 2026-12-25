@@ -1,5 +1,9 @@
 import { expect, it } from 'vitest';
-import { structuredText, captionParts } from '../../formatting-pilot/src/pdf-structure.mjs';
+import {
+  pdfReferenceCollector,
+  structuredText,
+  captionParts,
+} from '../../formatting-pilot/src/pdf-structure.mjs';
 import { auditReferences } from '../../formatting-pilot/src/reference-audit.mjs';
 import { digitalChecks, observePage } from '../../formatting-pilot/src/digital.mjs';
 import { checklist } from '../../formatting-pilot/src/checklist.mjs';
@@ -433,4 +437,157 @@ it('compares compound surnames letter by letter and detects real out-of-order en
     next = 'Deb, R. (2021). Paper. Journal.';
   expect(JSON.stringify(pdfAudit(['References', lead, next]))).toContain('ORDER');
   expect(JSON.stringify(pdfAudit(['References', next, lead]))).not.toContain('ORDER');
+});
+
+it('reconstructs a citation only inside its own PDF cell, including cells on the same baseline', () => {
+  const run = (cellId: number, page: number, y: number) => {
+    const reader = pdfReferenceCollector();
+    const token = (str: string, id: number, baseline: number) => ({
+      str,
+      transform: [1, 0, 0, 1, 45, baseline],
+      width: 85,
+      height: 10,
+      semantics: { paragraph: 3, cell: true, cellId: id },
+    });
+    const a = token('(Forest &', 1, 430),
+      b = token('Hill, 2022)', cellId, y);
+    if (page === 1) reader.collect([a, b], 1);
+    else {
+      reader.collect([a], 1);
+      reader.collect([b], page);
+    }
+    reader.collect(
+      ['References', 'Forest, H., & Hill, B. (2022). Islands. Press.'].map((str, i) => ({
+        ...token(str, 1, 600 - i * 14),
+        semantics: { paragraph: i + 1 },
+      })),
+      3,
+    );
+    return auditReferences(reader.data(), 'APA7');
+  };
+  expect(run(1, 1, 415)).toMatchObject({ checked: 1, matches: 1 });
+  expect(run(2, 1, 415).checked).toBe(0);
+  expect(run(2, 1, 430).checked).toBe(0);
+  expect(run(1, 2, 415).checked).toBe(0);
+});
+
+const alternatives = [
+  'Lane, A. B., Ellis, F., Turner, K., & Howe, W. (2021). Coastal migration. Review.',
+  'Lane, A. C., Ellis, F., Gray, J., & Howe, W. (2021). Soil nutrients. Review.',
+];
+it('uses multi-letter initials, additional coauthors and the original order of the list', () => {
+  for (const entries of [alternatives, [...alternatives].reverse()]) {
+    for (const text of [
+      '(A. B. Lane et al., 2021; A. C. Lane et al., 2021)',
+      'Lane, Ellis, Turner, et al. (2021) and Lane, Ellis, Gray, et al. (2021)',
+    ]) {
+      expect(pdfAudit([text, 'References', ...entries])).toMatchObject({
+        matches: 2,
+        checked: 2,
+        linked: 2,
+        ambiguities: [],
+      });
+    }
+    expect(pdfAudit(['(A. Lane et al., 2021)', 'References', ...entries]).matches).toBe(0);
+    expect(pdfAudit(['(A. Z. Lane et al., 2021)', 'References', ...entries]).matches).toBe(0);
+  }
+});
+it('shows per-occurrence hints but never counts title overlap as verified evidence', () => {
+  const a = pdfAudit([
+    'Coastal migration (Lane et al., 2021). Soil nutrients (Lane et al., 2021).',
+    'References',
+    ...alternatives,
+    'Tree, B. (2022). Rain. Press.',
+  ]);
+  expect(a).toMatchObject({
+    checked: 2,
+    matches: 0,
+    linked: 0,
+    unresolvedEntries: [3],
+    ambiguousEntries: [1, 2],
+    ambiguities: [
+      {
+        count: 2,
+        hints: [
+          { page: 1, index: 1, entry: 1 },
+          { page: 1, index: 2, entry: 2 },
+        ],
+      },
+    ],
+  });
+  expect(JSON.stringify(a)).not.toMatch(/Lane|Coastal|nutrients/iu);
+  const tie = pdfAudit([
+    'Coastal migration and soil nutrients (Lane et al., 2021)',
+    'References',
+    ...alternatives,
+  ]);
+  expect(tie.ambiguities).toMatchObject([{ hints: [] }]);
+});
+it('uses distinct year suffixes and keeps an incomplete year unresolved', () => {
+  const entries = ['Green, D. (2022a). Rain. Press.', 'Green, D. (2022b). Snow. Press.'];
+  expect(pdfAudit(['(Green, 2022a, b)', 'References', ...entries])).toMatchObject({
+    linked: 2,
+    checked: 2,
+    matches: 2,
+  });
+  expect(pdfAudit(['(Green, 2022)', 'References', ...entries])).toMatchObject({
+    linked: 0,
+    checked: 1,
+    matches: 0,
+    ambiguousEntries: [1, 2],
+  });
+  expect(pdfAudit(['(Green, 2022a)', 'References', ...entries])).toMatchObject({
+    linked: 1,
+    relatedEntries: [2],
+  });
+});
+it('uses only explicit unique organization abbreviations', () => {
+  const a = 'Ocean Data Office. (2018). Notes. Press.';
+  const b = 'Open Data Office. (2018). Article. Press.';
+  expect(pdfAudit(['(Ocean Data Office [ODO], 2018). (ODO, 2018)', 'References', a])).toMatchObject(
+    { matches: 2, linked: 1, checked: 2 },
+  );
+  expect(pdfAudit(['(ODO, 2018)', 'References', a]).matches).toBe(0);
+  expect(
+    pdfAudit([
+      '(Ocean Data Office [ODO], 2018). (ODO, 2018). (Open Data Office [ODO], 2018)',
+      'References',
+      a,
+      b,
+    ]),
+  ).toMatchObject({ matches: 2, checked: 3 });
+});
+it('disambiguates Arabic initials and treats unrelated names as unrelated', () => {
+  const source = [
+    'المراجع',
+    'سالم، م.، علي، ف.، و زيد، ك. (٢٠٢٠). الزراعة. مجلة.',
+    'سالم، ن.، علي، ف.، و زيد، ك. (٢٠٢٠). الإدارة. مجلة.',
+  ];
+  expect(pdfAudit(['(م. سالم وآخرون، ٢٠٢٠؛ ن. سالم وآخرون، ٢٠٢٠)', ...source])).toMatchObject({
+    checked: 2,
+    matches: 2,
+    linked: 2,
+  });
+  expect(pdfAudit(['(سالم وآخرون، ٢٠٢٠)', ...source]).matches).toBe(0);
+});
+it('keeps the page locator with its own tagged footnote in non-APA guides', () => {
+  const notes = (paragraph: number) =>
+    observed([
+      { s: '1. اسم المؤلف، عنوان الكتاب', size: 10, y: 690, semantics: { paragraph: 4 } },
+      { s: 'ص 23', size: 10, y: 704, semantics: { paragraph } },
+    ]);
+  expect(notes(4).notesWithoutLocator).toBe(0);
+  expect(notes(5).notesWithoutLocator).toBe(1);
+});
+it('preserves IEEE numbering without applying author-year rules', () => {
+  const a = auditReferences(
+    {
+      format: 'PDF',
+      lines: ['Read [1–2].', 'References', '[1] Example One, 2018.', '[2] Example Two, 2019.'].map(
+        (text) => ({ text, where: 'p. 1' }),
+      ),
+    },
+    'IEEE',
+  );
+  expect(a).toMatchObject({ checked: 2, linked: 2, matches: 2, ambiguities: [] });
 });

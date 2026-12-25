@@ -4,7 +4,8 @@ export function structuredText(items, tree) {
   const meanings = new Map();
   const structure = { complete: !!tree, entry: false, citation: false };
   let count = 0,
-    group = 0;
+    group = 0,
+    cellGroup = 0;
   function walk(t, context, depth) {
     if (!t || depth > 64 || ++count > 80000) throw Error('STRUCTURE_LIMIT');
     const role = t.role;
@@ -35,8 +36,10 @@ export function structuredText(items, tree) {
       info = { ...context };
       if (role === 'P') info.paragraph = ++group;
       else if (role === 'Quote' || role === 'BlockQuote') info.quoted = true;
-      else if (['TD', 'TH'].includes(role)) info.cell = true;
-      else if (['LBody', 'Lbl'].includes(role)) info.list = true;
+      else if (['TD', 'TH'].includes(role)) {
+        info.cell = true;
+        info.cellId = ++cellGroup;
+      } else if (['LBody', 'Lbl'].includes(role)) info.list = true;
       else if (role === 'Caption') info.caption = true;
       else if (/^H[1-6]?$/.test(role)) info.heading = role;
     }
@@ -96,4 +99,72 @@ export function captionParts(text, tagged = false, index = false) {
     return null;
   const type = /table|جدول/i.test(m[1]) ? 'table' : 'figure';
   return { type, chapter: +m[3], serial: +m[4], id: type + ' ' + +m[3] + '.' + +m[4] };
+}
+
+export function pdfReferenceCollector() {
+  const lines = [];
+  let unread = 0,
+    size = 0;
+  function collect(items, i) {
+    const start = lines.length;
+    let current = '',
+      left = Infinity,
+      right = -Infinity,
+      cell = false,
+      cellId,
+      paragraph,
+      height = 0,
+      y = null;
+    const flush = () => {
+      if (current.trim())
+        lines.push({
+          text: current.trim(),
+          where: 'صفحة ' + i,
+          left,
+          right,
+          page: i,
+          y,
+          height,
+          cell,
+          cellId,
+          paragraph,
+        });
+      cell = false;
+      cellId = undefined;
+      paragraph = undefined;
+      height = 0;
+      y = null;
+      current = '';
+      left = Infinity;
+      right = -Infinity;
+    };
+    for (const item of items) {
+      if (typeof item.str !== 'string') continue;
+      size += item.str.length;
+      if (size > 2500000 || lines.length > 40000) throw new Error('LIMIT');
+      const baseline = item.transform[5];
+      if (y !== null && Math.abs(y - baseline) > Math.max(3, item.height * 0.45)) flush();
+      if (item.str.trim()) {
+        const tag = item.semantics;
+        if (
+          current.trim() &&
+          (cellId !== tag?.cellId || (paragraph && tag?.paragraph && tag.paragraph !== paragraph))
+        )
+          flush();
+        cellId = tag?.cellId;
+        cell ||= !!tag?.cell;
+        paragraph ??= tag?.paragraph;
+        height = Math.max(height, item.height);
+        const x = item.transform[4];
+        left = Math.min(left, x);
+        right = Math.max(right, x + item.width);
+      }
+      y = baseline;
+      current += item.str;
+      if (item.hasEOL) flush();
+    }
+    flush();
+    if (lines.length === start) unread++;
+  }
+  return { collect, data: () => ({ lines, unread, notes: [], format: 'PDF' }) };
 }

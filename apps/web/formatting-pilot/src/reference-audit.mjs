@@ -117,8 +117,8 @@ function parseEntry(item, style) {
     style.startsWith('APA') && !!year && /^[\p{L}][\p{L}\p{M}\d &’'()-]{1,130}\.$/u.test(prefix);
   const author = groupAuthor ? key(prefix) : first(prefix.replace(/(\p{L})-\s+(?=\p{L})/gu, '$1-'));
   const initials = Array.from(
-    prefix.matchAll(/(?:^|[,،]\s*(?:&\s*)?)([\p{L}\p{M}’' -]+)[,،]\s*(\p{L})\./gu),
-    (m) => ({ name: key(m[1]), initial: key(m[2]) }),
+    prefix.matchAll(/(?:^|[,،]\s*(?:&\s*)?)([\p{L}\p{M}’' -]+)[,،]\s*((?:\p{L}\.[ -]*){1,6})/gu),
+    (m) => ({ name: key(m[1]), initial: initialsKey(m[2]) }),
   );
   const readableName = groupAuthor || surname.test(text);
   const sortKey =
@@ -134,6 +134,16 @@ function parseEntry(item, style) {
     number,
     author,
     initials,
+    groupAuthor,
+    titleWords: year
+      ? terms(
+          text
+            .slice(year.index + year[0].length)
+            .replace(/^[.۔\s]+/u, '')
+            .split(/[.!?؟۔](?:\s|$)|https?:/iu, 1)[0]
+            .slice(0, 320),
+        )
+      : [],
     readableName,
     sortKey,
     year: year?.[1].toLowerCase(),
@@ -152,13 +162,15 @@ function citationRows(rows) {
     const previous = out.at(-1);
     const same = previous && previous.page === row.page;
     const tagged = same && row.paragraph && previous.paragraph;
+    const inCell = !!(previous?.cell || row.cell);
+    const sameCell =
+      same && row.cell && previous.cell && row.cellId && row.cellId === previous.cellId;
     const open =
       previous &&
       (previous.text.match(/\(/gu)?.length ?? 0) > (previous.text.match(/\)/gu)?.length ?? 0);
     if (
       previous &&
-      !previous.cell &&
-      !row.cell &&
+      (!inCell || (sameCell && (tagged || open))) &&
       previous.text.length + row.text.length < 4096 &&
       (tagged
         ? row.paragraph === previous.paragraph
@@ -170,19 +182,68 @@ function citationRows(rows) {
   }
   return out;
 }
+function initialsKey(s) {
+  return key(s).replace(/[ -]/gu, '');
+}
+
+// A title phrase is only a suggestion. No similarity score can override
+// an ambiguous author/year key or create a citation in the bibliography.
+const skipTerms = new Set(
+  'and the that this from with using into these their under over were have than through بين على إلى الى هذه هذا التي عن من في'.split(
+    ' ',
+  ),
+);
+function terms(text) {
+  return key(text)
+    .split(/[ -]+/u)
+    .filter((t) => t.length >= 3 && !skipTerms.has(t));
+}
+function suggestEntry(context, candidates) {
+  if (!context || candidates.length < 2 || candidates.length > 10) return null;
+  const words = terms(context);
+  const pairs = new Set(words.slice(1).map((word, i) => words[i] + ' ' + word));
+  const possible = candidates.filter((e) =>
+    e.titleWords.some((w, i, all) => i > 0 && pairs.has(all[i - 1] + ' ' + w)),
+  );
+  return possible.length === 1 ? possible[0].n : null;
+}
+
 function authorHint(lead) {
-  const initial = /^(\p{L})\.\s+/u.exec(lead);
+  const initial = /^((?:\p{L}\.[ -]*){1,6})(?=\p{L})/u.exec(lead);
   const name = lead.slice(initial?.[0].length || 0).replace(/(\p{L})-\s+(?=\p{L})/gu, '$1-');
-  const co = /(?:\s+(?:&|and)\s+|,\s+)([\p{L}’' -]+?)(?:,\s*et al\.?)?[,]?$/iu.exec(name);
+  const base = name.replace(/[,،]?\s+(?:et al\.?|وآخرون|واخرون)[,،]?$/iu, '').replace(/[,،]$/u, '');
+  const coauthors = base
+    .split(/\s+(?:&|and|و)\s+|[,،]\s*/iu)
+    .slice(1, 8)
+    .map(key)
+    .filter(Boolean);
   return {
     author: first(name),
-    initial: initial && key(initial[1]),
-    co: co && key(co[1]),
+    initial: initial && initialsKey(initial[1]),
+    coauthors,
     multiple: /\bet al\b|وآخرون/iu.test(name),
   };
 }
 function citations(lines, style, byName, issue) {
   const list = [];
+  const aliases = new Map();
+  // Accept only explicitly introduced abbreviations, never inferred acronyms.
+  // Collect before resolving so conflicting definitions cannot be order dependent.
+  if (style.startsWith('APA'))
+    for (const { text } of lines) {
+      for (const m of text.matchAll(
+        /(?:^|[(;؛])\s*([^();؛[\]]{2,130})\s+\[([\p{L}\d.-]{2,20})\][,،]\s*(?=\d{4}|n\.d\.)/gu,
+      )) {
+        const name = key(m[1]),
+          short = key(m[2]);
+        if (!short || byName.has(short)) continue;
+        const known = byName.get(name)?.every((e) => e.groupAuthor);
+        aliases.set(
+          short,
+          known && (!aliases.has(short) || aliases.get(short) === name) ? name : null,
+        );
+      }
+    }
   function record(c) {
     if (list.length >= 6000) throw new Error('CITATION_LIMIT');
     list.push(c);
@@ -209,6 +270,10 @@ function citations(lines, style, byName, issue) {
       continue;
     }
     for (const m of text.matchAll(/\(((?:[^()]|\([^()]{1,60}\)){1,480})\)/gu)) {
+      const context = text
+        .slice(Math.max(0, m.index - 320), m.index)
+        .split(/(?:[!?؟۔]|\.(?=\s+\p{Lu}))\s+/u)
+        .at(-1);
       for (const segment of m[1].split(/[;؛]/u)) {
         if (style === 'MLA') {
           const found = /^(.{1,80}?)\s+(\d{1,5}(?:[-–]\d{1,5})?)$/u.exec(segment.trim());
@@ -230,6 +295,14 @@ function citations(lines, style, byName, issue) {
         let hint = style.startsWith('APA') ? authorHint(lead) : { author: first(lead) };
         let author = hint.author;
         const literal = key(lead);
+        const definition = /^(.+)\s+\[([\p{L}\d.-]{2,20})\][,،]$/u.exec(lead);
+        if (definition && byName.get(key(definition[1]))?.every((e) => e.groupAuthor)) {
+          author = key(definition[1]);
+          hint = { author };
+        } else if (aliases.get(literal)) {
+          author = aliases.get(literal);
+          hint = { author };
+        }
         if (byName.has(literal)) {
           author = literal;
           hint = { author };
@@ -243,7 +316,13 @@ function citations(lines, style, byName, issue) {
             const candidate = style.startsWith('APA')
               ? authorHint(phrase)
               : { author: key(phrase) };
-            if (byName.has(candidate.author) && !/[,;؛،]/u.test(phrase)) {
+            if (aliases.get(candidate.author)) candidate.author = aliases.get(candidate.author);
+            if (
+              byName.has(candidate.author) &&
+              !/[;؛]/u.test(phrase) &&
+              (!/[,،]/u.test(phrase) || candidate.multiple) &&
+              !/[,،]$/u.test(phrase)
+            ) {
               hint = candidate;
               author = candidate.author;
               break;
@@ -263,15 +342,20 @@ function citations(lines, style, byName, issue) {
                 : 'تحقق من حذف الفاصلة بين المؤلف والسنة في شيكاغو.',
             );
         }
-        record({ ...hint, where, author, year: found[1].toLowerCase() });
+        record({ ...hint, where, author, context, year: found[1].toLowerCase() });
         // Multiple works by the same author can share a citation group.
         const additional = segment
           .slice(found.index + found[0].length)
           .split(/[,،]/u)
           .slice(1);
         for (const part of additional) {
-          if (!/^(?:1[0-9]|20)\d{2}[a-z]?$/iu.test(part.trim())) break;
-          record({ ...hint, where, author, year: part.trim().toLowerCase() });
+          const token = part.trim().toLowerCase();
+          const extra =
+            /^\d{4}[a-z]$/iu.test(found[1]) && /^[a-z]$/u.test(token)
+              ? found[1].slice(0, 4) + token
+              : token;
+          if (!/^(?:1[0-9]|20)\d{2}[a-z]?$/iu.test(extra)) break;
+          record({ ...hint, where, author, context, year: extra });
         }
       }
     }
@@ -490,7 +574,8 @@ export function auditReferences({ lines, notes = [], unread = 0, format }, style
   const linked = new Map();
   let matches = 0;
   const ambiguous = new Set(),
-    conflicts = new Map();
+    conflicts = new Map(),
+    occurrence = new Map();
   const link = (entry, where) => {
     matches++;
     if (!linked.has(entry.n)) linked.set(entry.n, []);
@@ -538,15 +623,31 @@ export function auditReferences({ lines, notes = [], unread = 0, format }, style
     }
     const candidates = (ieee ? numbered.get(c.number) : named.get(c.author)) ?? [];
     let selected = c.year ? candidates.filter((e) => e.year === c.year) : candidates;
-    if (apa && selected.length && selected.every((e) => e.initials.length)) {
+    if (apa && !selected.length && /^\d{4}$/u.test(c.year)) {
+      const family = candidates.filter((e) => e.year?.length === 5 && e.year.startsWith(c.year));
+      if (family.length > 1) {
+        issue(
+          'YEAR',
+          c.where,
+          'لاحقة السنة مفقودة',
+          'طابق حرف السنة مع المدخل المقصود في القائمة.',
+        );
+        // Keep every possibility for this incomplete year; never infer the suffix.
+        selected = family;
+      }
+    }
+    const exactYear = !c.year || selected.every((e) => e.year === c.year);
+    const hasCoauthors = !!c.coauthors?.length;
+    const explicit = !!c.initial || hasCoauthors || c.multiple;
+    if (apa && exactYear && selected.length && selected.every((e) => e.initials.length)) {
       const narrowed = selected.filter(
         (e) =>
-          (!c.initial || e.initials[0].initial === c.initial) &&
-          (!c.co || e.initials[1]?.name === c.co) &&
+          (!c.initial || e.initials[0].initial.startsWith(c.initial)) &&
+          (!hasCoauthors || c.coauthors.every((name, i) => e.initials[i + 1]?.name === name)) &&
           (!c.multiple || e.initials.length >= 2) &&
-          (c.co || c.multiple || selected.length === 1 || e.initials.length === 1),
+          (hasCoauthors || c.multiple || selected.length === 1 || e.initials.length === 1),
       );
-      if (narrowed.length || c.initial || c.co || c.multiple) selected = narrowed;
+      if (narrowed.length || explicit) selected = narrowed;
     }
     if (!selected.length && candidates.some((e) => e.year === c.year)) {
       issue(
@@ -559,12 +660,20 @@ export function auditReferences({ lines, notes = [], unread = 0, format }, style
     else if (selected.length > 1) {
       for (const e of selected) ambiguous.add(e.n);
       const ids = selected.map((e) => e.n).slice(0, 10);
-      const k = ids.join(',');
-      if (!conflicts.has(k)) conflicts.set(k, { ids, pages: new Set(), count: 0 });
+      const k = selected.map((e) => e.n).join(',');
+      if (!conflicts.has(k)) conflicts.set(k, { ids, pages: new Set(), count: 0, hints: [] });
       const group = conflicts.get(k);
       group.count++;
       const position = /^صفحة (\d+)$/u.exec(c.where);
-      if (position) group.pages.add(+position[1]);
+      if (position) {
+        const page = +position[1];
+        group.pages.add(page);
+        const key = page + '|' + k;
+        const index = (occurrence.get(key) ?? 0) + 1;
+        occurrence.set(key, index);
+        const entry = suggestEntry(c.context, selected);
+        if (entry && group.hints.length < 30) group.hints.push({ page, index, entry });
+      }
       issue(
         'AMBIGUOUS',
         c.where,
@@ -604,7 +713,7 @@ export function auditReferences({ lines, notes = [], unread = 0, format }, style
     );
   for (const e of refs) {
     const links = linked.get(e.n) ?? [];
-    if (!links.length && !nb && mentions.length)
+    if (!links.length && !ambiguous.has(e.n) && !nb && mentions.length)
       issue(
         'UNLINKED',
         location(e),
@@ -620,9 +729,13 @@ export function auditReferences({ lines, notes = [], unread = 0, format }, style
           ' • ' +
           [...new Set(links)].slice(0, 4).join('، ') +
           (new Set(links).size > 4 ? ' وغيرها' : '')
-        : 'لم يثبت ارتباط بنص مقروء.',
+        : ambiguous.has(e.n)
+          ? 'الإحالة تحتمل أكثر من مدخل.'
+          : 'لم يثبت ارتباط بنص مقروء.',
     });
   }
+  const citedAuthors = new Set(mentions.map((c) => c.author).filter(Boolean));
+  const missing = refs.filter((e) => !linked.has(e.n) && !ambiguous.has(e.n));
   return {
     style,
     format,
@@ -658,11 +771,14 @@ export function auditReferences({ lines, notes = [], unread = 0, format }, style
         (e, i) => i && e.section === refs[i - 1].section && e.sortKey && refs[i - 1].sortKey,
       ).length,
     },
-    unresolvedEntries: refs.filter((e) => !linked.has(e.n) && !ambiguous.has(e.n)).map((e) => e.n),
+    ambiguousEntries: refs.filter((e) => !linked.has(e.n) && ambiguous.has(e.n)).map((e) => e.n),
+    unresolvedEntries: missing.map((e) => e.n),
+    relatedEntries: missing.filter((e) => citedAuthors.has(e.author)).map((e) => e.n),
     ambiguities: Array.from(conflicts.values(), (v) => ({
       ids: v.ids,
       pages: [...v.pages],
       count: v.count,
+      hints: v.hints,
     })),
     linked: linked.size,
     matches,

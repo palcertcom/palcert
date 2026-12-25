@@ -184,7 +184,7 @@ export function observePage(items, view, summary, page, raw) {
       lastTableRow = -Infinity;
     let tableTop = -1,
       block = null;
-    for (const r of lines) {
+    for (const [lineIndex, r] of lines.entries()) {
       const s = r.text;
       if (r.cell) {
         result.cells.push(...r.cellSizes);
@@ -218,13 +218,27 @@ export function observePage(items, view, summary, page, raw) {
       )
         result.equations.push({ size: r.size, wide: r.width >= width * 0.56 });
       if (/^(?:\d{1,3}[.)-]|\(\d{1,3}\))\s*\S+/.test(s) && r.y > height * 0.65 && r.size <= 12) {
-        const short = /المرجع السابق|المصدر السابق|نفسه|ibid/i.test(s);
+        // Tagged notes may wrap before the page locator. Do not borrow
+        // a locator from the next footnote, column, or body paragraph.
+        let noteText = s;
+        if (r.paragraph)
+          for (const next of lines.slice(lineIndex + 1, lineIndex + 9)) {
+            if (
+              next.cell ||
+              next.columns ||
+              next.paragraph !== r.paragraph ||
+              /^(?:\d{1,3}[.)-]|\(\d{1,3}\))\s*\S+/u.test(next.text)
+            )
+              break;
+            noteText += ' ' + next.text;
+          }
+        const short = /المرجع السابق|المصدر السابق|نفسه|ibid/i.test(noteText);
         if (short) {
           result.shortNotes++;
           if (!result.footnotes) result.shortNoteFirst = true;
         }
-        if (!/(?:ص|صفحة|pp?\.)\s*[:.]?\s*\d+/iu.test(s)) result.notesWithoutLocator++;
-        if (!short && !/[,،:]/.test(s)) result.citationsMissingSource++;
+        if (!/(?:ص|صفحة|pp?\.)\s*[:.]?\s*\d+/iu.test(noteText)) result.notesWithoutLocator++;
+        if (!short && !/[,،:]/.test(noteText)) result.citationsMissingSource++;
         result.footnotes++;
         result.noteNumbers.push(Number(s.match(/\d+/)[0]));
       }
