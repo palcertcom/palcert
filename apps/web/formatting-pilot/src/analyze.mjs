@@ -1,3 +1,4 @@
+import { structuredText, captionParts } from './pdf-structure.mjs';
 // All measurements stay in the browser. Only structural labels, counts and
 // coordinates pass from a page to the cross-page decision stage.
 const mm = 25.4 / 72;
@@ -11,6 +12,7 @@ const normalize = (s) =>
 const makeItem = (t, v) => ({
   s: normalize(t.str),
   fontName: t.fontName,
+  semantics: t.semantics,
   x: t.transform[4] - v.viewBox[0],
   y: v.viewBox[3] - t.transform[5],
   w: t.width,
@@ -66,34 +68,19 @@ function bounds(ctx, w, h, scale, footer) {
   };
 }
 
-function caption(s) {
-  const m = s.match(/^(Figure|Table)\s*[()]?\s*(\d{1,4}\.\d{1,4})\s*\)?\s*:/i);
-  return m ? m[1].toLowerCase() + ' ' + m[2] : null;
-}
 function englishRows(items) {
   return items
-    .filter((t) => /^(?:Figure|Table)(?:\s|$)/i.test(t.s))
+    .filter((t) => !t.semantics?.cell && /^(?:Figure|Table)(?:\s|\(|$)/i.test(t.s))
     .map((t) => {
-      const parts = items.filter((p) => p.size > 3 && Math.abs(p.y - t.y) < 2.5 && p.x >= t.x - 1);
-      const s = parts
+      const parts = items
+        .filter((p) => p.size > 3 && Math.abs(p.y - t.y) < 2.5 && p.x >= t.x - 1)
+        .sort((a, b) => a.x - b.x);
+      const prefix = parts
         .map((p) => p.s)
-        .join('')
-        .slice(0, 55);
-      const id =
-        caption(s) ||
-        (t.size < 10 &&
-        parts[1] &&
-        /^\d+$/.test(parts[1].s) &&
-        parts[2]?.s === '.' &&
-        /^\d+$/.test(parts[3]?.s)
-          ? caption(
-              parts
-                .slice(0, 4)
-                .map((p) => p.s)
-                .join('') + ':',
-            )
-          : null);
-      return id ? { id, size: t.size, y: t.y } : null;
+        .join(' ')
+        .slice(0, 150);
+      const match = captionParts(prefix, t.semantics?.caption);
+      return match ? { id: match.id, size: t.size, y: t.y } : null;
     })
     .filter(Boolean);
 }
@@ -137,11 +124,23 @@ function extractRows(items, links, ar) {
       .map((p) => p.s)
       .join('')
       .slice(0, 48);
-    const m = prefix.match(/^(Figure|Table)\s*\(?([0-9]{1,4}\.[0-9]{1,4})/i);
+    const m =
+      captionParts(prefix, false, true) ||
+      (ar
+        ? captionParts(
+            local
+              .slice()
+              .reverse()
+              .map((t) => t.s)
+              .join(''),
+            false,
+            true,
+          )
+        : null);
     rows.push({
       ...loc,
       printed: val,
-      id: m ? m[1].toLowerCase() + ' ' + m[2] : null,
+      id: m?.id ?? null,
     });
     pending = null;
   }
@@ -215,12 +214,14 @@ export function summarize(items, links, view, page, ar, measure) {
   const separator = body.length < 18 && body.some((t) => t.size >= 23);
   const appendix = /(?:appendi[xc]|[مﻣ]لاحق|مالحق)/i.test(heading);
   const refs =
-    /(?:references|bibliography|[مﻣ]راجع|مصادر)/i.test(heading) ||
-    /^(?:references|bibliography|المراجع|قائمة المراجع)$/i.test(body[0]?.s || '');
+    !index &&
+    !body[0]?.semantics?.cell &&
+    (/(?:references|bibliography|[مﻣ]راجع|مصادر)/i.test(heading) ||
+      /^(?:references|bibliography|المراجع|قائمة المراجع)$/i.test(body[0]?.s || ''));
   const { ink, center } = measure(f);
   const margins =
     ink && [ink[0], w - ink[2], ink[1], h - ink[3]].map((x) => Math.round(x * mm * 100) / 100);
-  if (body.filter((t) => /^(?:Figure|Table)(?:\s|$)/i.test(t.s)).length > 200)
+  if (body.filter((t) => /^(?:Figure|Table)(?:\s|\(|$)/i.test(t.s)).length > 200)
     throw new Error('LIMIT');
   const caps = index ? [] : englishRows(body);
   const arabicCaptions =
@@ -237,7 +238,17 @@ export function summarize(items, links, view, page, ar, measure) {
     ),
   );
   const body13 =
-    !ar && body.filter((t) => t.s.length >= 54 && t.size > 12.65 && t.size < 13.2).length >= 2;
+    !ar &&
+    body.filter(
+      (t) =>
+        !t.semantics?.heading &&
+        !t.semantics?.list &&
+        !t.semantics?.cell &&
+        !t.semantics?.caption &&
+        t.s.length >= 54 &&
+        t.size > 12.65 &&
+        t.size < 13.2,
+    ).length >= 2;
   const title =
     page === 1
       ? body.filter((t) => t.y > h * 0.22 && t.y < h * 0.48 && t.s.length >= 10 && t.size > 17)
@@ -284,6 +295,10 @@ export function summarize(items, links, view, page, ar, measure) {
         body
           .filter(
             (t) =>
+              !t.semantics?.heading &&
+              !t.semantics?.cell &&
+              !t.semantics?.list &&
+              !t.semantics?.caption &&
               t.s.length >= 54 &&
               (ar ? /[ء-ي]{3}/ : /[a-z]{3}/i).test(t.s) &&
               t.size > 8 &&
@@ -347,7 +362,10 @@ export async function readPages(
         v.height > 2000
       )
         throw new Error('GEOMETRY');
-      const raw = (await p.getTextContent()).items;
+      const semantic = !!(observe || collect);
+      const content = await p.getTextContent({ includeMarkedContent: semantic });
+      const tree = semantic && p.getStructTree ? await p.getStructTree().catch(() => null) : null;
+      const { raw, structure } = structuredText(content.items, tree);
       const items = raw.filter((t) => t.str?.trim()).map((t) => makeItem(t, v));
       count += items.length;
       budget += items.reduce((n, t) => n + t.s.length, 0);
@@ -453,6 +471,7 @@ export async function readPages(
           text: await digest(text),
         };
       }
+      if (observe) summary.structure = structure;
       if (observe) summary.digital = observe(items, v, summary, p, raw);
       pages.push(summary);
     } finally {
@@ -617,7 +636,10 @@ export function decide(pages, ar) {
   const digits = main.filter((p) => p.letter);
   const consistent = digits.filter((p) => number(p.letter) === p.page - start.page + 1).length;
   const reliable = digits.length > 0 && consistent >= 0.85 * digits.length;
-  const declared = main.find((t) => !t.separator && t.hasContent);
+  const declared =
+    start.intro && number(start.letter) === 1
+      ? start
+      : main.find((t) => !t.separator && t.hasContent);
   if (!reliable && declared?.intro)
     add(
       'introReview',
@@ -709,7 +731,11 @@ export function decide(pages, ar) {
   stats.bodyPages = core.length;
   stats.measured = within.length;
   stats.eligible = core.filter((p) => !p.separator).length;
-  stats.numbered = reliable && declared?.intro && number(declared.letter) === 1;
+  stats.numbered =
+    reliable &&
+    declared?.intro &&
+    number(declared.letter) === 1 &&
+    main.every((t) => (t.separator && !t.letter) || number(t.letter) === t.page - start.page + 1);
   stats.centered =
     digits.length > 0 &&
     main.filter((p) => !p.separator).every((p) => p.letter && Number.isFinite(p.offset));

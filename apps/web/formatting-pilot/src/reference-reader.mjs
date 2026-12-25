@@ -1,3 +1,4 @@
+import { pdfReferenceCollector, structuredText } from './pdf-structure.mjs';
 // Read only visible evidence. Never resolve package relationships or external URLs.
 import { auditReferences } from './reference-audit.mjs';
 
@@ -96,42 +97,7 @@ export async function readWord(bytes, signal) {
 }
 
 // Reuse the layout pass without storing source text in page summaries.
-export function pdfReferenceCollector() {
-  const lines = [];
-  let unread = 0,
-    size = 0;
-  function collect(items, i) {
-    const start = lines.length;
-    let current = '',
-      left = Infinity,
-      right = -Infinity,
-      y = null;
-    const flush = () => {
-      if (current.trim()) lines.push({ text: current.trim(), where: 'صفحة ' + i, left, right });
-      current = '';
-      left = Infinity;
-      right = -Infinity;
-    };
-    for (const item of items) {
-      if (typeof item.str !== 'string') continue;
-      size += item.str.length;
-      if (size > 2500000 || lines.length > 40000) throw new Error('LIMIT');
-      const baseline = item.transform[5];
-      if (y !== null && Math.abs(y - baseline) > Math.max(3, item.height * 0.45)) flush();
-      if (item.str.trim()) {
-        const x = item.transform[4];
-        left = Math.min(left, x);
-        right = Math.max(right, x + item.width);
-      }
-      y = baseline;
-      current += item.str;
-      if (item.hasEOL) flush();
-    }
-    flush();
-    if (lines.length === start) unread++;
-  }
-  return { collect, data: () => ({ lines, unread, notes: [], format: 'PDF' }) };
-}
+export { pdfReferenceCollector };
 export async function readPdf(bytes, signal) {
   const { getDocument, GlobalWorkerOptions } = await import('./pdf.min.mjs');
   GlobalWorkerOptions.workerSrc = new globalThis.URL('./pdf.worker.min.mjs', import.meta.url).href;
@@ -151,7 +117,9 @@ export async function readPdf(bytes, signal) {
     for (let i = 1; i <= pdf.numPages; i++) {
       signal.throwIfAborted();
       const page = await pdf.getPage(i);
-      const { items } = await page.getTextContent();
+      const content = await page.getTextContent({ includeMarkedContent: true });
+      const tree = await page.getStructTree().catch(() => null);
+      const { raw: items } = structuredText(content.items, tree);
       reader.collect(items, i);
       page.cleanup();
     }

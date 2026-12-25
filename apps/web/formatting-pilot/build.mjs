@@ -22,6 +22,7 @@ for (const file of [
   'reference-reader.mjs',
   'reference-audit.mjs',
   'analyze.mjs',
+  'pdf-structure.mjs',
   'report.mjs',
   'pdf.mjs',
   'placement.mjs',

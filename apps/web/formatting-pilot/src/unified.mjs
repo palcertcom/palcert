@@ -55,6 +55,13 @@ export async function measure(file, code, version, profile, signal, progress) {
     signal.throwIfAborted();
     return {
       layout,
+      semanticTags:
+        pages.length && pages.every((p) => p.blank || p.structure?.complete)
+          ? {
+              entry: pages.some((p) => p.structure?.entry),
+              citation: pages.some((p) => p.structure?.citation),
+            }
+          : null,
       tagged: markInfo === undefined ? null : markInfo?.Marked === true,
       references,
       digital: lang || math ? digitalChecks(pages, layout?.stats, code, references) : undefined,
