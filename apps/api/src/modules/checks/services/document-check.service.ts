@@ -151,6 +151,17 @@ export class DocumentCheckService {
         const version = await this.loadCheckableVersion(tx, input.documentVersionId);
         const quote = await this.loadSpendableQuote(tx, userId, input.priceQuoteId);
 
+        // A single PDF purchase covers the layout and reference work. Reject
+        // a stale or misconfigured price before any hold, without repricing it.
+        if (
+          version.detectedFormat === DocumentFormat.PDF &&
+          (quote.currency !== 'USD' || quote.amountMinor !== 500n)
+        ) {
+          throw new AppError(PalCertErrorCode.PRICE_NOT_AVAILABLE, {
+            message: 'The comprehensive PDF check requires a USD 5.00 quote.',
+          });
+        }
+
         // Reserving is where a shortfall is discovered, and it throws — which
         // rolls back the whole transaction, so an insufficient balance leaves no
         // check, no purchase, no hold and no job behind (§108).

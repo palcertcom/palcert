@@ -10,7 +10,7 @@ import { accountReport, downloadPdf, pdfSource, reportPdf, storePdf } from '@/li
 
 type Saved = { report: () => Promise<Blob>; dispose: () => void };
 
-function SaveCopy({
+export function SaveCopy({
   make,
   name,
   locale,

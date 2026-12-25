@@ -1,0 +1,104 @@
+.viewport {
+  overflow-x: auto;
+  margin-block: 1rem;
+}
+.table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 38rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.table td,
+.table th {
+  padding: 0.55rem;
+  border: 1px solid #cbd7db;
+  text-align: start;
+  white-space: normal;
+}
+.table thead th {
+  background: #162f40;
+  color: white;
+}
+.table tr > *:first-child,
+.table tr > *:nth-child(3),
+.table tr > *:nth-child(4) {
+  text-align: center;
+  white-space: nowrap;
+}
+.table tr > *:last-child {
+  width: 46%;
+}
+.table tbody tr:nth-child(even) {
+  background: rgba(127, 140, 150, 0.06);
+}
+.table td:nth-child(3) {
+  color: #146854;
+  font-weight: bold;
+}
+.table td:nth-child(4) {
+  color: #ae3124;
+  font-weight: bold;
+}
+@media print {
+  .viewport {
+    overflow: visible;
+  }
+  .table {
+    min-width: 0;
+    font-size: 9pt;
+  }
+  .table tr {
+    break-inside: avoid;
+  }
+  .table thead th {
+    background: white;
+    color: black;
+  }
+}
+/* The note stays with its own item in a narrow card, even beside a sidebar. */
+@media screen {
+  .viewport {
+    container-type: inline-size;
+  }
+  @container (max-width: 42rem) {
+    .table,
+    .table thead,
+    .table tbody {
+      display: block;
+      min-width: 0;
+    }
+    .table tr {
+      display: grid;
+      grid-template-columns: 17% minmax(0, 1fr) 17% 20%;
+    }
+    .table tr > *:nth-child(n) {
+      min-width: 0;
+      white-space: normal;
+      width: auto;
+      padding: 0.4rem 0.24rem;
+      align-content: center;
+      font-size: 0.88rem;
+    }
+    .table tbody tr {
+      margin-block-end: 0.65rem;
+    }
+    .table thead tr > *:last-child,
+    .table tbody tr[data-empty] td:last-child {
+      position: absolute;
+      clip-path: inset(50%);
+      height: 1px;
+      width: 1px;
+      overflow: hidden;
+      padding: 0;
+    }
+    .table tbody tr > td:last-child {
+      grid-column: 1/-1;
+      padding: 0.55rem 0.7rem;
+    }
+    .table tbody tr > td:last-child::before {
+      content: attr(data-label) '  ·  ';
+      font-weight: bold;
+    }
+  }
+}

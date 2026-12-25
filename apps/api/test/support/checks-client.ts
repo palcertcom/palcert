@@ -161,7 +161,26 @@ export async function startCheck(
   body: { documentVersionId: string; standardId: string; priceQuoteId?: string },
   headers: Record<string, string> = {},
 ): Promise<request.Response> {
-  const priceQuoteId = body.priceQuoteId ?? (await fundForCheck(context, owner.userId)).quoteId;
+  // Explicit quotes (including negative tests) are never replaced. Keep
+  // the general fixture price for Word and quote USD 5 for a ready PDF.
+  let priceQuoteId = body.priceQuoteId;
+  if (priceQuoteId === undefined) {
+    const version = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      body.documentVersionId,
+    )
+      ? await context.adminDb.documentVersion.findUnique({
+          where: { id: body.documentVersionId },
+          select: { detectedFormat: true },
+        })
+      : null;
+    priceQuoteId = (
+      await fundForCheck(
+        context,
+        owner.userId,
+        version?.detectedFormat === 'PDF' ? { price: 500n } : {},
+      )
+    ).quoteId;
+  }
   return owner.client.post(
     `${API}/checks`,
     { documentVersionId: body.documentVersionId, standardId: body.standardId, priceQuoteId },

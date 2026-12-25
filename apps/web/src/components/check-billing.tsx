@@ -64,11 +64,13 @@ function atLeast(money: MoneyResponse, other: MoneyResponse): boolean {
 export function CheckPurchasePanel({
   locale,
   onConfirm,
+  unifiedPdf = false,
   starting = false,
   api = DEFAULT_API,
 }: {
   readonly locale: Locale;
   readonly onConfirm: (priceQuoteId: string) => void;
+  readonly unifiedPdf?: boolean;
   readonly starting?: boolean;
   readonly api?: BillingApi;
 }) {
@@ -109,6 +111,22 @@ export function CheckPurchasePanel({
 
   if (quote === null || available === null) return null;
 
+  if (
+    unifiedPdf &&
+    (quote.productCode !== 'DOCUMENT_CHECK' ||
+      quote.amount.currency !== 'USD' ||
+      quote.amount.minorUnits !== '500')
+  )
+    return (
+      <section className="pc-card" role="alert">
+        {locale === 'ar'
+          ? 'سعر الفحص الشامل 5 دولارات. تعذر تأكيد السعر ولن يُخصم أي مبلغ.'
+          : 'The USD 5 price could not be confirmed. No charge was made.'}
+        <button type="button" onClick={() => void load()}>
+          {locale === 'ar' ? 'تحديث السعر' : 'Refresh price'}
+        </button>
+      </section>
+    );
   const affordable = atLeast(available, quote.amount);
   const price = formatMoney(quote.amount, locale);
 

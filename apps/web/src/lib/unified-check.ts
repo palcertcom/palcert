@@ -1,0 +1,110 @@
+import { referenceProfile } from '@palcert/contracts/standards/reference-profile';
+import { accountReport, pdfSource } from './check-layout';
+import type { CheckResponse } from './api-client';
+import type { Locale } from '@/i18n/locales';
+
+export type Checklist = {
+  title: string;
+  columns: string[];
+  summary: string;
+  scope: string;
+  source?: string;
+  items: {
+    serial: number;
+    id: string;
+    state: 'pass' | 'fail' | 'review' | 'na';
+    title: string;
+    note: string;
+  }[];
+};
+type Progress = (page: number, count: number) => void;
+type Engine = {
+  measure: (
+    file: File,
+    code: string,
+    version: string,
+    profile: ReturnType<typeof referenceProfile>,
+    signal: AbortSignal,
+    progress: Progress,
+  ) => Promise<unknown>;
+  checklist: (
+    report: Awaited<ReturnType<typeof accountReport>> & { code: string; version: string },
+    scan: unknown,
+    locale: Locale,
+  ) => Checklist;
+  tablePDF: (report: Checklist) => Promise<Blob>;
+};
+async function engine(): Promise<Engine> {
+  const path = '/check-layout/unified.mjs';
+  return import(/* webpackIgnore: true */ path);
+}
+
+type Target = {
+  documentId: string;
+  documentVersionId: string;
+  standardCode: string;
+  standardVersionId: string;
+  standardVersionLabel: string;
+};
+export async function preparePdf(
+  target: Target,
+  signal: AbortSignal,
+  progress: Progress,
+  local?: File,
+) {
+  const { documentId, documentVersionId, standardCode, standardVersionLabel } = target;
+  const [module, { file }] = await Promise.all([
+    engine(),
+    pdfSource(documentId, documentVersionId, signal, local),
+  ]);
+  return module.measure(
+    file,
+    standardCode,
+    standardVersionLabel,
+    referenceProfile(standardCode),
+    signal,
+    progress,
+  );
+}
+
+// Hand off aggregate observations only within this tab. Authorization and
+// immutable account results are still fetched on every view.
+const key = (id: string, t: Target) =>
+  [
+    id,
+    t.documentId,
+    t.documentVersionId,
+    t.standardVersionId,
+    t.standardCode,
+    t.standardVersionLabel,
+  ].join('/');
+let recent: { key: string; scan: unknown } | undefined;
+export function rememberPdf(id: string, target: Target, scan: unknown) {
+  const entry = { key: key(id, target), scan };
+  recent = entry;
+  setTimeout(() => {
+    if (recent === entry) recent = undefined;
+  }, 300000);
+}
+export async function unifiedReport(
+  check: CheckResponse,
+  locale: Locale,
+  signal: AbortSignal,
+  progress: Progress,
+  local?: File,
+) {
+  const account = await accountReport(check);
+  signal.throwIfAborted();
+  const scan =
+    recent?.key === key(check.id, check)
+      ? recent.scan
+      : await preparePdf(check, signal, progress, local);
+  signal.throwIfAborted();
+  const module = await engine();
+  const report = module.checklist(
+    { ...account, code: check.standardCode, version: check.standardVersionLabel },
+    scan,
+    locale,
+  );
+  return { report, make: () => module.tablePDF(report) };
+}

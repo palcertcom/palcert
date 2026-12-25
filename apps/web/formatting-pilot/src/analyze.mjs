@@ -154,7 +154,7 @@ export function summarize(items, links, view, page, ar, measure) {
     .filter(
       (t) =>
         t.y > h - 91 &&
-        Math.abs(t.x + t.w / 2 - w / 2) < 32 &&
+        Math.abs(t.x + t.w / 2 - w / 2) < 46 &&
         t.size <= 21 &&
         (label.test(t.s) || /^[0-9.]{1,5}$/.test(t.s)),
     )
@@ -165,9 +165,25 @@ export function summarize(items, links, view, page, ar, measure) {
     .map((t) => t.s)
     .join(' ')
     .slice(0, 140);
-  const intro = body
-    .slice(0, 14)
-    .some((t) => t.size >= (ar ? 14.7 : 12.6) && /(مقدم[ةه]|introduction)/i.test(t.s));
+  // Some PDF writers emit each Arabic glyph as a separate visual run.
+  // Reassemble only the first line for exact heading recognition. Keep
+  // individual glyphs out of word counts, including in the 200-word rule.
+  const line = body.slice(0, 120).filter((t) => Math.abs(t.y - body[0].y) < 2);
+  const topLine = (sign) =>
+    [...line]
+      .sort((a, b) => sign * (a.x - b.x))
+      .map((t) => t.s)
+      .join('')
+      .replace(/\s+/g, '')
+      .replace(/[:.]$/, '');
+  const firstEn = topLine(1),
+    firstAr = topLine(-1);
+  const intro =
+    (line[0]?.size >= (ar ? 14.7 : 12.6) &&
+      (/^(?:ال)?مقدمة$/.test(firstAr) || /^introduction$/i.test(firstEn))) ||
+    body
+      .slice(0, 14)
+      .some((t) => t.size >= (ar ? 14.7 : 12.6) && /(مقدم[ةه]|introduction)/i.test(t.s));
   const index =
     links.length > 0 &&
     (body.some((t) => /\.{3}|…/.test(t.s)) ||
@@ -176,6 +192,20 @@ export function summarize(items, links, view, page, ar, measure) {
   const { rows, unread, unreadRows } = index
     ? extractRows(body, links, ar)
     : { rows: [], unread: 0 };
+  // Match a standalone heading rather than a mention in prose or an index.
+  const abstractLanguage = index
+    ? null
+    : /^abstract$/i.test(firstEn)
+      ? 'EN'
+      : /^(?:ال)?ملخص(?:الرسالة|الدراسة)?$/.test(firstAr)
+        ? 'AR'
+        : null;
+  const words =
+    abstractLanguage === 'AR'
+      ? body
+          .filter((t) => Math.abs(t.y - body[0].y) >= 2)
+          .flatMap((t) => t.s.match(/[ء-ي]+/g) || [])
+      : [];
   const heading = body
     .filter((t) => t.size >= 17)
     .map((t) => t.s)
@@ -183,7 +213,9 @@ export function summarize(items, links, view, page, ar, measure) {
     .slice(0, 90);
   const separator = body.length < 18 && body.some((t) => t.size >= 23);
   const appendix = /(?:appendi[xc]|[مﻣ]لاحق|مالحق)/i.test(heading);
-  const refs = /(?:references|bibliography|[مﻣ]راجع|مصادر)/i.test(heading);
+  const refs =
+    /(?:references|bibliography|[مﻣ]راجع|مصادر)/i.test(heading) ||
+    /^(?:references|bibliography|المراجع|قائمة المراجع)$/i.test(body[0]?.s || '');
   const { ink, center } = measure(f);
   const margins =
     ink && [ink[0], w - ink[2], ink[1], h - ink[3]].map((x) => Math.round(x * mm * 100) / 100);
@@ -235,7 +267,30 @@ export function summarize(items, links, view, page, ar, measure) {
     latin,
     thin: body.length === 0 || !ink,
     a4: Math.abs(w * mm - 210) < 0.3 && Math.abs(h * mm - 297) < 0.3,
-    hasAbstract: /abstract/i.test(first),
+    hasAbstract: abstractLanguage === 'EN' || /abstract/i.test(first),
+    abstractLanguage,
+    abstractWords:
+      words.length && words.filter((w) => w.length === 1).length < words.length / 5
+        ? words.length
+        : 0,
+    sectionBoundary:
+      index ||
+      /^(?:dedication|acknowledge?ments?|tableofcontents)$/i.test(firstEn) ||
+      /^(?:الإهداء|شكروتقدير|الشكروالتقدير|فهرسالمحتويات)$/.test(firstAr),
+    // Keep aggregate measurements, never the student's prose.
+    proseSizes: [
+      ...new Set(
+        body
+          .filter(
+            (t) =>
+              t.s.length >= 54 &&
+              (ar ? /[ء-ي]{3}/ : /[a-z]{3}/i).test(t.s) &&
+              t.size > 8 &&
+              t.size < 17,
+          )
+          .map((t) => Math.round(t.size * 10) / 10),
+      ),
+    ],
     hasContent: body.length > 4,
   };
 }
@@ -598,11 +653,26 @@ export function decide(pages, ar) {
         'ابدأ مقطع المقدمة بالرقم 1 مع إخفاء الترقيم على الفاصل.',
       );
   }
+  const printedFront = pages.slice(1, start.page - 1).filter((p) => p.page !== 3);
+  if (!ar) {
+    const roman = (n) => ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'][n % 10];
+    const sequence = printedFront.map((p) => p.letter);
+    // Limit inference to an unbroken, upper-case printed run starting at I.
+    stats.frontComplete =
+      sequence.length >= 2 &&
+      sequence.length < 40 &&
+      sequence.every((x, i) => x === 'X'.repeat(Math.floor((i + 1) / 10)) + roman(i + 1));
+  }
   if (ar) {
     const front = pages.slice(1, start.page - 1).filter((t) => /^[أ-ي]$/.test(t.letter));
     // The unprinted sheet can be counted or skipped in preliminary numbering.
     const countsBlank =
       third?.blank && front[0]?.page === 2 && front[1]?.page === 4 && front[1].letter === 'ت';
+    stats.frontComplete =
+      front.length === printedFront.length &&
+      front.length > 2 &&
+      front.length <= 27 &&
+      front[0].letter === 'أ';
     if (front.length > 2 && front[0].letter === 'أ')
       add(
         'letters',
@@ -634,6 +704,21 @@ export function decide(pages, ar) {
   const sides = ['الأيسر', 'الأيمن', 'العلوي', 'السفلي'];
   const within = core.filter((t) => t.a4 && !t.thin && !t.separator && t.margins);
   stats.bodyPages = core.length;
+  stats.measured = within.length;
+  stats.eligible = core.filter((p) => !p.separator).length;
+  stats.numbered = reliable && declared?.intro && number(declared.letter) === 1;
+  stats.centered =
+    digits.length > 0 &&
+    main.filter((p) => !p.separator).every((p) => p.letter && Number.isFinite(p.offset));
+  stats.start = start.page;
+  stats.end = end;
+  stats.tableSizes = capsFor('table ');
+  stats.figureSizes = capsFor('figure ');
+  function capsFor(kind) {
+    return core
+      .filter((p) => p.caps.some((c) => c.id.startsWith(kind) && Math.abs(c.size - 12) > 0.15))
+      .map((p) => p.page);
+  }
   const refs = core.find((p) => p.refs)?.page ?? Infinity;
   const affected = new Set(),
     borderline = new Set();
