@@ -595,7 +595,8 @@ export class DocumentVersionService {
     const outcome = await this.tenant.withUser(userId, async (tx) => {
       await loadDocument(tx, documentId);
       const locked = await lockVersion(tx, versionId);
-      this.assertUploadFormat(locked.expectedFormat);
+      const current = await loadVersion(tx, documentId, versionId);
+      this.assertUploadFormat(current.expectedFormat);
       if (locked.status !== DocumentVersionStatus.FAILED || locked.quarantineDeletedAt !== null) {
         throw new AppError(PalCertErrorCode.DOCUMENT_VERSION_NOT_RETRYABLE, {
           message:
