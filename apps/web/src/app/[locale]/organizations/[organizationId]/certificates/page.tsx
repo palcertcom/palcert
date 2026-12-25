@@ -215,7 +215,7 @@ function Register({ locale, organizationId }: { locale: Locale; organizationId: 
       cell: (row) => (
         <div className="pc-row-actions">
           <Link href={`${base}/submissions/${row.submissionId}`}>{register.openSubmission}</Link>
-          {row.issuanceStatus === 'ISSUED' || row.issuanceStatus === 'REVOKED' ? (
+          {row.issuanceStatus === 'ISSUED' && row.revokedAt === null ? (
             <>
               <a
                 className="pc-btn pc-btn-secondary pc-btn-sm"
