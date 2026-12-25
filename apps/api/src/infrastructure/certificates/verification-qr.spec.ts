@@ -42,6 +42,17 @@ describe('The certificate verification QR', () => {
     expect(bytes.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   });
 
+  it('embeds the opaque QR without a second asynchronous PDF alpha mask', async () => {
+    const [first, second] = await Promise.all([
+      encodeVerificationQr(url),
+      encodeVerificationQr(url),
+    ]);
+    expect(first.equals(second)).toBe(true);
+    expect(first.toString('ascii', 12, 16)).toBe('IHDR');
+    expect(first[25]).toBe(2); // Truecolor RGB without alpha.
+    expect(first[28]).toBe(0); // Non-interlaced, so no asynchronous decode.
+  });
+
   it('takes a URL and nothing else', async () => {
     // The signature is the privacy guarantee: there is no second parameter to
     // smuggle a claim, a code or a tracking id into, and the deterministic

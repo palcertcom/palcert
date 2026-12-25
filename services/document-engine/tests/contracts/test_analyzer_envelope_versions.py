@@ -109,7 +109,7 @@ def test_the_pdf_analyzer_moved_to_the_v2_envelope_too() -> None:
     artifact = _pdf_artifact()
     assert artifact["analysisSchemaVersion"] == 2
     assert "citationAnalysis" in artifact
-    assert PDF_ANALYZER_VERSION == "11.0.0"
+    assert PDF_ANALYZER_VERSION == "12.0.0"
 
 
 def test_a_document_with_no_citations_still_states_its_exact_count() -> None:

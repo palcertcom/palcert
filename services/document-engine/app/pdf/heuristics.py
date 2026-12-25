@@ -246,21 +246,6 @@ def vancouver_label(text: str) -> int | None:
     return label if 0 < label <= MAX_LABEL else None
 
 
-def _starts_another_region(lines: list[LineRef], heading: LineRef, line: LineRef) -> bool:
-    """Is this line at or past the next reference heading after ``heading``?
-
-    One chapter's list must not absorb the next chapter's. The boundary is the
-    next heading in the vocabulary, which is document structure rather than a
-    page gap or a distance.
-    """
-    for candidate in lines:
-        if candidate.document_index <= heading.document_index:
-            continue
-        if is_reference_heading(candidate.text):
-            return line.document_index >= candidate.document_index
-    return False
-
-
 def entry_label(text: str) -> int | None:
     """The number a reference entry's own label names, or None.
 
@@ -643,12 +628,16 @@ def detect_reference_regions(lines: list[LineRef]) -> list[ReferenceRegion]:
     to that region's text, not to a new one.
     """
     regions: list[ReferenceRegion] = []
-    for heading in lines:
-        if not is_reference_heading(heading.text):
-            continue
+    # Locate boundaries once. Rescanning the whole document for the next
+    # heading for each candidate line made long Arabic theses time out.
+    starts = [i for i, line in enumerate(lines) if is_reference_heading(line.text)]
+    for start, stop in pairwise([*starts, len(lines)]):
+        heading = lines[start]
         if any(region.contains(heading.document_index) for region in regions):
             continue
-        region = _region_from(lines, heading, ordinal=len(regions) + 1)
+        region = _region_from(
+            lines, heading, body=lines[start + 1 : stop], ordinal=len(regions) + 1
+        )
         if region is not None:
             regions.append(region)
         if len(regions) >= MAX_REFERENCE_REGIONS:
@@ -675,7 +664,9 @@ def region_for_citation(
     return following[0] if following else None
 
 
-def _region_from(lines: list[LineRef], heading: LineRef, *, ordinal: int) -> ReferenceRegion | None:
+def _region_from(
+    lines: list[LineRef], heading: LineRef, *, body: list[LineRef], ordinal: int
+) -> ReferenceRegion | None:
     """Test one candidate heading against the lines that follow it.
 
     Three entry families are recognized and the bracketed-numeric one is tried
@@ -686,13 +677,6 @@ def _region_from(lines: list[LineRef], heading: LineRef, *, ordinal: int) -> Ref
     Only the lines up to the *next* reference heading are considered, so one
     chapter's list cannot absorb the next chapter's.
     """
-    body = [
-        line
-        for line in lines
-        if line.document_index > heading.document_index
-        and not _starts_another_region(lines, heading, line)
-    ]
-
     labelled = [(line, label) for line in body if (label := entry_label(line.text)) is not None]
     if len(labelled) >= MIN_ENTRIES:
         family = RegionFamily.NUMBERED

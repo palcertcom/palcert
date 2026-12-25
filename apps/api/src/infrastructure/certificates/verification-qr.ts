@@ -28,5 +28,10 @@ const QR_OPTIONS = {
 } as const;
 
 export function encodeVerificationQr(verificationUrl: string): Promise<Buffer> {
-  return QRCode.toBuffer(verificationUrl, { ...QR_OPTIONS });
+  // The QR is fully opaque. PNG color type 2 stores RGB directly, so PDFKit
+  // can embed it synchronously. Two alpha masks (seal and QR) would otherwise
+  // race to allocate PDF objects, changing the bytes between identical renders.
+  // qrcode assigns width and height to this object. Give each call its own.
+  const rendererOpts = { colorType: 2, deflateLevel: 9, deflateStrategy: 3 };
+  return QRCode.toBuffer(verificationUrl, { ...QR_OPTIONS, rendererOpts });
 }

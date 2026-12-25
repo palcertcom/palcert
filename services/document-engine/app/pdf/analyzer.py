@@ -87,7 +87,8 @@ ANALYZER_NAME = "palcert-pdf"
 #: Every move is the same rule. Reuse of a stored analysis is decided by
 #: analyzer name and version, and an artifact from an earlier one is perfectly
 #: valid — so nothing about reading it says it is stale except this number.
-ANALYZER_VERSION = "11.0.0"
+#: 12.0.0 groups dense per-page typography without losing span locations.
+ANALYZER_VERSION = "12.0.0"
 #: The PdfStructuralModel's own version. It did not change: the model carries
 #: the same pages, spans, lines and blocks it always did.
 ANALYSIS_SCHEMA_VERSION = 1
@@ -322,7 +323,15 @@ def analyze(
         heuristics=discover(model, claimed_spans=claimed_span_ids(bound)),
     )
 
-    fact_set = build_fact_set(model, document_id=document_id, citation_analysis=citation_analysis)
+    style_members: dict[str, list[str]] = {}
+    fact_set = build_fact_set(
+        model,
+        document_id=document_id,
+        citation_analysis=citation_analysis,
+        style_members=style_members,
+    )
+    if style_members:
+        structural["pdfStyleMembers"] = style_members
     # The same gate the DOCX analyzer has always had. Without it the PDF fact
     # set was never checked against the contract the rule engine reads it
     # through, which is how two mis-keyed value shapes survived from Phase 13.
