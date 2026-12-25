@@ -161,6 +161,12 @@ export default function CheckPage() {
 
       <FormError message={error} />
 
+      {done && check.status === 'COMPLETED' && check.determination !== null && (
+        <div className="no-print">
+          <SubmitSection checkId={checkId} locale={locale} />
+        </div>
+      )}
+
       <div className="pc-check-summary">
         <section className="pc-card report-identity" aria-label={messages.reportTitle}>
           <dl>
@@ -244,11 +250,6 @@ export default function CheckPage() {
 
       {done && check.determination !== null && (
         <>
-          {check.status === 'COMPLETED' && (
-            <div className="no-print">
-              <SubmitSection checkId={checkId} locale={locale} />
-            </div>
-          )}
           {check.documentFormat === 'PDF' ? (
             <UnifiedPdfReport key={check.id} check={check} locale={locale} />
           ) : (

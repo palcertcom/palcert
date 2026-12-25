@@ -130,7 +130,7 @@ export class SmartFixAIPlannerService {
     let stopReason: 'VERIFIED' | 'NO_PROGRESS' | 'ROUND_LIMIT' = 'ROUND_LIMIT';
     const seen = new Set<string>();
 
-    for (; rounds < SMARTFIX_AI_MAX_ROUNDS; ) {
+    for (; rounds < SMARTFIX_AI_MAX_ROUNDS;) {
       request.signal?.throwIfAborted();
       const context = this.context(current, request.rules);
       if (

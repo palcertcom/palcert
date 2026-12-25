@@ -127,10 +127,15 @@ export function observePage(items, view, summary, page, raw) {
     referenceKeys: [],
   };
   if (summary.page === 1) {
+    // A bold author name can lie inside the title band. End that band at
+    // the byline instead of counting a correctly sized name as a bad title.
+    const byline = lines.find((r) =>
+      /^(?:by|prepared by|submitted by|الباحث|إعداد|اعداد)(?:$|[. :])/i.test(r.text),
+    );
     const title = lines.filter(
       (r) =>
         r.y > height * 0.15 &&
-        r.y < height * 0.62 &&
+        r.y < Math.min(height * 0.62, byline?.y ?? Infinity) &&
         r.size >= 15 &&
         r.text.length >= 6 &&
         !/university|faculty|graduate|الجامعة|الدراسات|كلية|supervis|إشراف|إعداد/i.test(r.text),
@@ -282,7 +287,10 @@ export function digitalChecks(pages, stats = {}, code, refs) {
   const first = pages[0]?.digital;
   const list = pages.filter((p) => p.digital);
   const pgs = (ps) => ps.map((p) => p.page);
-  const readable = pages.length > 0 && pages.every((p) => p.blank || p.digital?.readable);
+  const readable =
+    (code.startsWith('IUG.PDF.') || !!(stats?.start && stats?.end)) &&
+    pages.length > 0 &&
+    pages.every((p) => p.blank || p.digital?.readable);
   const put = (id, ok, ps = [], value = '') => {
     out[id] = { state: ok === null ? 'review' : ok ? 'pass' : 'fail', pages: ps, value };
   };
@@ -343,9 +351,11 @@ export function digitalChecks(pages, stats = {}, code, refs) {
   }
   const abstracts = front.filter((p) => p.digital.abstract);
   const toc = front.find((p) => p.index)?.page;
-  if (abstracts.length === 2 && abstracts[0].digital.abstract !== abstracts[1].digital.abstract) {
-    const low = abstracts[0].page,
-      high = abstracts[1].page;
+  if (stats?.start && front.length) {
+    const ordered =
+      abstracts.length === 2 && abstracts[0].digital.abstract !== abstracts[1].digital.abstract;
+    const low = abstracts[0]?.page,
+      high = abstracts[1]?.page;
     for (const [key, kind] of [
       ['DECLARATION', 'declaration'],
       ['DECISION', 'approval'],
@@ -357,6 +367,10 @@ export function digitalChecks(pages, stats = {}, code, refs) {
       const hits = front.filter((p) => p.digital[kind]);
       if (!hits.length) {
         skip(id);
+        continue;
+      }
+      if (!ordered) {
+        put(id, null, pgs(hits));
         continue;
       }
       const pos = hits[0].page;
@@ -375,7 +389,11 @@ export function digitalChecks(pages, stats = {}, code, refs) {
       ['', 'X', 'XX', 'XXX'][Math.floor(n / 10)] +
       ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'][n % 10];
     const run = front.filter((p) => p.page >= abstracts[0].page);
-    if (run.length < 40 && run.every((p) => p.letter && /^[IVXL]+$/.test(p.letter)))
+    if (
+      run.length > 0 &&
+      run.length < 40 &&
+      run.every((p) => p.letter && /^[IVXL]+$/.test(p.letter))
+    )
       put(
         'NUMBER.FRONT',
         run.every((p, i) => p.letter === roman(i + 1)),
@@ -461,7 +479,8 @@ export function digitalChecks(pages, stats = {}, code, refs) {
   );
   const indices = front.filter((p) => p.index);
   const links = indices.flatMap((p) => p.rows || []).filter((r) => r.id);
-  if (!caps.length && !links.length) skip('LISTS.MATCH');
+  if (!start || !end) put('LISTS.MATCH', null);
+  else if (!caps.length && !links.length) skip('LISTS.MATCH');
   else if (links.length && caps.length)
     put(
       'LISTS.MATCH',

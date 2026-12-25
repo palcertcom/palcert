@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { digitalChecks, observePage } from '../../formatting-pilot/src/digital.mjs';
 import { checklist } from '../../formatting-pilot/src/checklist.mjs';
 
 const rule = (ruleCode: string, outcome = 'INDETERMINATE') => ({
@@ -181,4 +182,52 @@ it('can pass a measured guide and fails on a measured violation or missing data'
     });
     expect(report.passed).toBe(state === 'pass');
   }
+});
+
+it('reads the cover title independently from its author and exposes no name in the measurements', () => {
+  const font = {
+    commonObjs: { has: () => true, get: () => ({ name: 'ABCDEF+TimesNewRomanPS-BoldMT' }) },
+  };
+  const rows = [
+    'Islamic University of Gaza',
+    'Faculty of Engineering',
+    'Graduate Studies',
+    'Synthetic Dissertation',
+    'By',
+    'Example Researcher',
+    'Supervised by',
+    'Doctor of Philosophy',
+  ];
+  const items = rows.map((s, i) => ({
+    s,
+    x: 90,
+    w: 280,
+    y: 60 + i * 45,
+    size: i === 3 ? 20 : 16,
+    fontName: 'f',
+  }));
+  const digital = observePage(items, { width: 595, height: 842 }, { page: 1 }, font, []);
+  const checks = digitalChecks([{ page: 1, digital }], {}, 'REF1.EN.APA7.PDF.IUG.PHD.ENG', null);
+  expect(checks).toMatchObject({
+    'COVER.TITLE.EN': { state: 'pass' },
+    'COVER.AUTHOR': { state: 'pass' },
+    'COVER.DEGREE': { state: 'pass' },
+    'BODY.FONT': { state: 'review' },
+  });
+  expect(JSON.stringify(checks)).not.toContain('Example Researcher');
+});
+
+it('evaluates the mathematics guide without guessing missing approval from an image', () => {
+  const cover = { page: 1, digital: { readable: true, cover: { university: true, phd: true } } };
+  const abstract = { page: 2, digital: { readable: true, abstract: 'AR' } };
+  const code = 'IUG.PDF.PHD.MATH.FRONT';
+  const result = digitalChecks([cover, abstract], {}, code, null);
+  expect(result).toMatchObject({
+    'MATH.COVER': { state: 'pass' },
+    'MATH.ABSTRACT': { state: 'pass' },
+    'MATH.DECISION': { state: 'na' },
+  });
+  expect(
+    digitalChecks([cover, abstract, { page: 4, digital: { readable: false } }], {}, code, null),
+  ).toMatchObject({ 'MATH.DECISION': { state: 'review' } });
 });

@@ -275,12 +275,7 @@ export function getDocumentsMessages(locale: Locale): DocumentsMessages {
 
 /** Which of the four user-facing stages a canonical status belongs to (§78). */
 export type UploadStage =
-  | 'UPLOADING'
-  | 'SECURITY_CHECK'
-  | 'PROCESSING'
-  | 'READY'
-  | 'REJECTED'
-  | 'FAILED';
+  'UPLOADING' | 'SECURITY_CHECK' | 'PROCESSING' | 'READY' | 'REJECTED' | 'FAILED';
 
 export function stageForStatus(status: string): UploadStage {
   switch (status) {
