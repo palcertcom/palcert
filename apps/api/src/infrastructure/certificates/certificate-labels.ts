@@ -18,16 +18,15 @@ import type { CertificateLabels } from './certificate-renderer.port';
  * erase in translation the distinction the whole architecture exists to keep.
  */
 export const CERTIFICATE_LABELS: CertificateLabels = {
-  title: 'PalCert Technical Compliance Certificate',
-  titleAr: 'شهادة الامتثال التقني من بالسيرت',
+  title: 'Technical Compliance Certificate',
+  titleAr: 'شهادة الامتثال التقني',
 
   statement:
-    'PalCert confirms that the referenced official submission achieved the PalCert technical ' +
-    'compliance determination “Compliant” and that the receiving organization recorded the ' +
-    'institution decision “Approved.”',
+    'PalCert confirms that the official submission meets the technical standard listed below ' +
+    '(“Compliant”). The receiving institution recorded its decision as “Approved”.',
   statementAr:
-    'يؤكد بالسيرت أن التقديم الرسمي المشار إليه حقق نتيجة الامتثال التقني: مطابق، ' +
-    'وأن الجهة المستلمة سجّلت قرار المؤسسة: مقبول.',
+    'تشهد بالسيرت بأنّ المستند المقدّم رسميًا استوفى متطلبات الامتثال التقني وفق المعيار المبيّن أدناه، ' +
+    'وأنّ قرار المؤسسة المستلمة هو القبول.',
 
   disclaimer:
     'PalCert technical compliance is a measurement against a published standard. It is not an ' +
@@ -52,6 +51,23 @@ export const CERTIFICATE_LABELS: CertificateLabels = {
     standardHash: 'Standard content hash',
     evidenceHash: 'Submission evidence hash',
     claimHash: 'Certificate claim hash',
-    verify: 'Verify this certificate at',
+    verify: 'Verify this certificate',
+  },
+  fieldsAr: {
+    technicalResult: 'نتيجة الامتثال التقني',
+    institutionDecision: 'قرار المؤسسة',
+    organization: 'المؤسسة المستلمة',
+    documentType: 'نوع المستند',
+    documentFormat: 'صيغة الملف',
+    standard: 'المعيار',
+    standardVersion: 'رمز المعيار وإصداره',
+    issued: 'تاريخ الإصدار',
+    validity: 'سارية حتى',
+    documentHash: 'بصمة المستند (SHA-256)',
+    reportHash: 'بصمة التقرير',
+    standardHash: 'بصمة محتوى المعيار',
+    evidenceHash: 'بصمة أدلة التقديم',
+    claimHash: 'بصمة إقرار الشهادة',
+    verify: 'رابط التحقق من الشهادة',
   },
 };

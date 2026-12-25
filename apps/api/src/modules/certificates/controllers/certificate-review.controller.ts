@@ -1,5 +1,15 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
-import { ApiCookieAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { ApiCookieAuth, ApiOperation, ApiProduces, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   Permission,
   type CertificateEventView,
@@ -13,6 +23,8 @@ import {
   RequireOrganizationPermissions,
   Tenant,
 } from '../../organizations/decorators/tenant.decorators';
+import type { RequestPrincipal } from '../../auth/authenticated-request';
+import { CurrentUser } from '../../auth/decorators/auth.decorators';
 import type { TenantContext } from '../../organizations/tenant-context';
 import {
   OrganizationCertificateListQueryDto,
@@ -91,6 +103,24 @@ export class CertificateReviewController {
       certificateId: params.certificateId,
       userId: tenant.userId,
       organizationId: tenant.organizationId,
+    });
+  }
+
+  @Get(':certificateId/formal')
+  @RequireOrganizationPermissions(Permission.CERTIFICATE_READ)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiProduces('application/pdf')
+  @ApiOperation({ summary: 'Download a one-page certificate in your preferred language' })
+  formal(
+    @Tenant() tenant: TenantContext,
+    @Param() params: OrganizationCertificateParamDto,
+    @CurrentUser() principal: RequestPrincipal,
+  ) {
+    return this.certificates.formal({
+      certificateId: params.certificateId,
+      userId: principal.userId,
+      organizationId: tenant.organizationId,
+      preferredLocale: principal.preferredLocale,
     });
   }
 

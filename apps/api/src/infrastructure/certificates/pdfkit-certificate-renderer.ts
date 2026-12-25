@@ -1,394 +1,246 @@
 import { Injectable } from '@nestjs/common';
-import { computeCertificateClaimHash, type CertificateClaim } from '@palcert/contracts';
+import { computeCertificateClaimHash } from '@palcert/contracts';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import PDFDocument from 'pdfkit';
-import {
-  CertificateRendererPort,
-  type CertificateLabels,
-  type RenderedCertificate,
-} from './certificate-renderer.port';
+import { CertificateRendererPort, type RenderedCertificate } from './certificate-renderer.port';
+import { SEAL } from './certificate-seal';
+import { textBox } from './formal-text';
 import { encodeVerificationQr } from './verification-qr';
 
-/**
- * The PalCert certificate, rendered (§37, §46, §48).
- *
- * Three things about this file are deliberate and worth stating, because each
- * is the sort of thing a later change could quietly undo.
- *
- * **Arabic is written as Arabic**, and getting there took two corrections that
- * are worth recording because both produced output that looked fine at a
- * glance.
- *
- * fontkit shapes an Arabic run correctly, joining forms and ordering glyphs
- * right-to-left. But pdfkit splits text on spaces to wrap it, and lays each
- * resulting word out left-to-right — so a three-word phrase came out with its
- * words in reverse order while every individual word looked perfect. Rendering
- * the same phrase through Chromium and comparing the two images side by side
- * is what settled it; reading the glyphs unaided is not reliable for anyone
- * who does not read Arabic fluently, and a single phrase inspected on its own
- * had already fooled this renderer's first draft.
- *
- * The fix is to stop pdfkit splitting the run at all: words are joined with
- * non-breaking spaces and drawn with `lineBreak: false`, so fontkit sees one
- * run and orders the whole line. Wrapping is therefore done here, by measuring.
- *
- * What is *not* done is reversing the string first. That was the other wrong
- * turn: pre-reordering with a bidi pass and then letting fontkit reorder again
- * double-reverses, and produces beautifully-shaped nonsense. The text goes in
- * in logical order, exactly as it is stored.
- *
- * **The output is byte-identical between runs.** Every source of variation is
- * removed: the PDF's creation and modification dates are pinned to the epoch
- * rather than the wall clock, the producer and creator strings are fixed, and
- * the QR is generated deterministically from the URL. A certificate's artifact
- * hash is shown to verifiers, so "the same claim renders to the same bytes"
- * has to be a fact rather than an aspiration.
- *
- * **Nothing is fetched.** Both fonts are read from local packages at startup.
- * A renderer that reached the network for a font would make certificate
- * issuance depend on somebody else's uptime, and would leak that PalCert was
- * issuing one.
- */
-
-/** Bumped when the layout changes. Not the application version (§178). */
-const CERTIFICATE_TEMPLATE_VERSION = '1.0.0';
-
-/**
- * Identifies the rendering stack closely enough for determinism to mean
- * something (§177, and correction §6).
- *
- * Every dependency whose bytes reach the artifact is pinned exactly in
- * `package.json`, and named here. Changing any of them without bumping this
- * is what would make "same renderer version, same bytes" untrue.
- */
-const RENDERER_NAME = 'palcert-pdfkit';
-const RENDERER_VERSION = 'pdfkit@0.20.2+qrcode@1.5.4+noto@5.3.0';
-
-/** Pinned so the PDF carries no wall clock. */
-const FIXED_DATE = new Date(0);
-
-const require_ = createRequire(__filename);
-
-/**
- * Fonts, read once from local packages.
- *
- * Noto Sans and Noto Sans Arabic, both SIL Open Font License 1.1: freely
- * redistributable including inside a PDF, with no obligation reaching the
- * document that embeds them. Their licences ship in the packages, and the
- * packaging of the Arabic build is additionally MIT.
- */
-function loadFont(specifier: string): Buffer {
-  return readFileSync(require_.resolve(specifier));
-}
-
-const LATIN_FONT = loadFont('@fontsource/noto-sans/files/noto-sans-latin-400-normal.woff');
-const LATIN_BOLD = loadFont('@fontsource/noto-sans/files/noto-sans-latin-700-normal.woff');
-// The *full* Noto Sans Arabic, not a subset.
-//
-// Fontsource splits its faces by Unicode range, so its `arabic` file contains
-// the Arabic block and nothing else — no colon, no full stop, no digits. A
-// line of Arabic prose drawn with it renders its punctuation as empty boxes,
-// which is exactly the sort of defect that survives review by anyone who does
-// not read the script. This build carries Arabic and Latin together, so one
-// font can set a whole Arabic sentence.
-const ARABIC_FONT = loadFont(
-  '@expo-google-fonts/noto-sans-arabic/400Regular/NotoSansArabic_400Regular.ttf',
-);
-const ARABIC_BOLD = loadFont(
-  '@expo-google-fonts/noto-sans-arabic/700Bold/NotoSansArabic_700Bold.ttf',
-);
-
-/**
- * The separator that keeps an Arabic line in one piece.
- *
- * A normal space invites pdfkit to split the line into independently
- * positioned words; a non-breaking space does not, so the shaper sees the
- * whole line and orders it.
- */
-const NBSP = '\u00a0';
-
-const PAGE_MARGIN = 54;
-const INK = '#111827';
-const MUTED = '#4b5563';
-const RULE = '#d1d5db';
+const local = createRequire(__filename);
+const font = (path: string) => readFileSync(local.resolve(path));
+const fonts = {
+  cairo: font('@expo-google-fonts/cairo/400Regular/Cairo_400Regular.ttf'),
+  bold: font('@expo-google-fonts/cairo/700Bold/Cairo_700Bold.ttf'),
+  heavy: font('@expo-google-fonts/cairo/800ExtraBold/Cairo_800ExtraBold.ttf'),
+  latin: font('@fontsource/noto-sans/files/noto-sans-latin-400-normal.woff'),
+  strong: font('@fontsource/noto-sans/files/noto-sans-latin-700-normal.woff'),
+};
+const navy = '#0b293f',
+  ink = '#162c3d',
+  gold = '#90631e',
+  muted = '#465b68',
+  rule = '#ccd4d8';
+const epoch = new Date(0);
+type Input = Parameters<CertificateRendererPort['render']>[0];
 
 @Injectable()
 export class PdfKitCertificateRenderer extends CertificateRendererPort {
   get rendererName(): string {
-    return RENDERER_NAME;
+    return 'palcert-pdfkit';
   }
-
   get rendererVersion(): string {
-    return RENDERER_VERSION;
+    return 'pdfkit@0.20.2+qrcode@1.5.4+noto@5.3.0+cairo@0.4.2+bidi@1.0.3';
   }
-
   get templateVersion(): string {
-    return CERTIFICATE_TEMPLATE_VERSION;
+    return '2.0.0';
   }
 
-  async render(params: {
-    readonly claim: CertificateClaim;
-    readonly verificationUrl: string;
-    readonly labels: CertificateLabels;
-  }): Promise<RenderedCertificate> {
-    const { claim, labels } = params;
-
-    // One argument, and it is the URL the server built. The encoder owns the
-    // deterministic options, so nothing here can add a second thing to the QR.
-    const qr = await encodeVerificationQr(params.verificationUrl);
-
+  async render(params: Input): Promise<RenderedCertificate> {
+    const { claim, labels, verificationUrl, locale = 'en', revoked = false } = params;
+    const ar = locale === 'ar';
+    const title = ar ? labels.titleAr : labels.title;
+    const fields = ar ? labels.fieldsAr : labels.fields;
+    const qr = await encodeVerificationQr(verificationUrl);
     const doc = new PDFDocument({
       size: 'A4',
-      margin: PAGE_MARGIN,
-      // §49: safe certificate fields only. No email, no user id, no comment,
-      // no document title — a PDF's metadata travels with it.
+      margin: 0,
+      lang: locale,
       info: {
-        Title: `PalCert Technical Compliance Certificate ${claim.certificateNumber}`,
+        Title: title + ' ' + claim.certificateNumber,
         Author: 'PalCert',
-        Subject: 'PalCert technical compliance certificate',
+        Subject: title,
         Keywords: claim.certificateNumber,
         Producer: 'PalCert',
         Creator: 'PalCert',
-        CreationDate: FIXED_DATE,
-        ModDate: FIXED_DATE,
+        CreationDate: epoch,
+        ModDate: epoch,
       },
     });
-
     const chunks: Buffer[] = [];
     doc.on('data', (chunk: Buffer) => chunks.push(chunk));
-    const finished = new Promise<void>((resolve) => doc.on('end', () => resolve()));
+    const done = new Promise<void>((resolve, reject) => {
+      doc.on('end', resolve);
+      doc.on('error', reject);
+    });
+    for (const [name, bytes] of Object.entries(fonts)) doc.registerFont(name, bytes);
+    // The first page already exists. Treat automatic pagination as a rendering failure.
+    doc.on('pageAdded', () => {
+      throw new Error('Unexpected certificate page');
+    });
+    const margin = 41,
+      width = doc.page.width - 2 * margin;
+    const start = ar ? 'right' : 'left',
+      end = ar ? 'left' : 'right';
+    const pos = (offset: number, w: number) => margin + (ar ? width - offset - w : offset);
+    const regular = ar ? 'cairo' : 'latin',
+      strong = ar ? 'heavy' : 'strong';
+    const box = (
+      text: string,
+      offset: number,
+      y: number,
+      w: number,
+      h: number,
+      pt: number,
+      face = regular,
+      color = ink,
+      align: 'left' | 'right' | 'center' = start,
+      single = false,
+    ) => textBox(doc, text, pos(offset, w), y, w, h, pt, face, color, align, single);
+    const line = (y: number, color = rule, weight = 0.55) =>
+      doc.rect(margin, y, width, weight).fill(color);
 
-    doc.registerFont('latin', LATIN_FONT);
-    doc.registerFont('latin-bold', LATIN_BOLD);
-    doc.registerFont('arabic', ARABIC_FONT);
-    doc.registerFont('arabic-bold', ARABIC_BOLD);
-
-    const right = doc.page.width - PAGE_MARGIN;
-    const width = right - PAGE_MARGIN;
-
-    // --- Heading, in both languages ----------------------------------------
-    doc.font('latin-bold').fontSize(20).fillColor(INK);
-    doc.text(labels.title, PAGE_MARGIN, PAGE_MARGIN, { width, align: 'left' });
-
-    doc.font('arabic-bold').fontSize(18);
-    this.arabicBlock(doc, labels.titleAr, PAGE_MARGIN, doc.y + 4, width, 22);
-
-    doc
-      .moveTo(PAGE_MARGIN, doc.y + 12)
-      .lineTo(right, doc.y + 12)
-      .strokeColor(RULE)
-      .stroke();
-    doc.moveDown(1.2);
-
-    // --- The certificate number --------------------------------------------
-    doc.font('latin-bold').fontSize(14).fillColor(INK);
-    doc.text(claim.certificateNumber, PAGE_MARGIN, doc.y, { width, align: 'left' });
-    doc.moveDown(0.8);
-
-    // --- What PalCert actually asserts (§38) --------------------------------
-    doc.font('latin').fontSize(10).fillColor(MUTED);
-    doc.text(labels.statement, PAGE_MARGIN, doc.y, { width, align: 'left' });
-    doc.moveDown(0.4);
-    doc.font('arabic').fontSize(10);
-    this.arabicBlock(doc, labels.statementAr, PAGE_MARGIN, doc.y, width, 14);
-    doc.moveDown(1);
-
-    // --- The two results, side by side and never merged ---------------------
-    const fieldsTop = doc.y;
-    this.field(doc, labels.fields.technicalResult, 'Compliant', PAGE_MARGIN, fieldsTop, width / 2);
-    this.field(
-      doc,
-      labels.fields.institutionDecision,
-      'Approved',
-      PAGE_MARGIN + width / 2,
-      fieldsTop,
-      width / 2,
+    doc.image(SEAL, pos(-4, 63), 31, { width: 63, height: 63 });
+    box('PalCert', 66, 34, 134, 36, 25, 'heavy', navy);
+    box(
+      ar ? 'التحقق والاعتماد' : 'Verification & Certification',
+      66,
+      70,
+      158,
+      19,
+      ar ? 11 : 9,
+      'bold',
+      gold,
     );
-    doc.y = fieldsTop + 40;
+    box(
+      ar ? 'رقم الشهادة' : 'Certificate number',
+      232,
+      43,
+      width - 232,
+      17,
+      10.5,
+      regular,
+      muted,
+      end,
+    );
+    box(claim.certificateNumber, 221, 60, width - 221, 20, 11, 'Courier-Bold', ink, end, true);
+    line(104, navy, 1.5);
+    doc.rect(pos(0, 101), 104, 101, 1.5).fill('#b18131');
+    box(title, 0, 115, width, 46, ar ? 28 : 25, ar ? 'heavy' : 'Times-Bold', navy, 'center', true);
+    box(
+      ar ? labels.statementAr : labels.statement,
+      10,
+      164,
+      width - 20,
+      60,
+      ar ? 13 : 11.3,
+      regular,
+      ink,
+      'center',
+    );
 
-    // --- Everything the certificate is about --------------------------------
-    const rows: [string, string][] = [
-      [labels.fields.organization, claim.organizationName],
-      [labels.fields.documentType, claim.documentTypeName],
-      [labels.fields.documentFormat, claim.documentFormat],
-      [labels.fields.standard, claim.standardName],
-      // Separate row: the code and version are always Latin, and a line has
-      // one font. Mixing scripts in a single run renders the other script as
-      // empty boxes, which is how a certificate ends up with tofu on it.
-      [labels.fields.standardVersion, `${claim.standardCode} · ${claim.standardVersionLabel}`],
-      [labels.fields.issued, claim.issuedAt.slice(0, 10)],
-      [labels.fields.validity, claim.validUntil === null ? '—' : claim.validUntil.slice(0, 10)],
-    ];
+    doc.rect(margin, 232, width, 60).fill('#f2f5f6');
+    doc.rect(doc.page.width / 2, 245, 0.5, 34).fill('#bbc8ce');
+    const result = (label: string, value: string, offset: number) => {
+      box(label, offset + 6, 234, 136, 55, ar ? 12 : 10.2, regular, muted, end, true);
+      box(value, offset + 154, 234, 97, 55, ar ? 18 : 14, strong, navy, start, true);
+    };
+    result(fields.technicalResult, ar ? 'مطابق' : 'Compliant', 0);
+    result(fields.institutionDecision, ar ? 'مقبول' : 'Approved', width / 2);
+    const section = (label: string, y: number) => {
+      box(label, 0, y, width, 25, ar ? 14 : 11, strong, gold);
+      line(y + 26, '#b18131');
+    };
+    section(ar ? 'بيانات التقديم الرسمي' : 'OFFICIAL SUBMISSION DETAILS', 308);
+    const row = (
+      label: string,
+      value: string,
+      y: number,
+      h: number,
+      bold = false,
+      other?: [string, string],
+    ) => {
+      box(label, 0, y, 111, h, ar ? 11.3 : 10, regular, muted);
+      // A captured name may be Arabic, English or mixed regardless of the reader's locale.
+      box(
+        value,
+        123,
+        y + 2,
+        other ? 167 : width - 123,
+        h - 4,
+        ar ? 12 : 11,
+        bold ? 'bold' : 'cairo',
+        bold ? navy : ink,
+      );
+      if (other) {
+        box(other[0], 300, y, 92, h, ar ? 11.3 : 10, regular, muted);
+        box(other[1], 400, y, width - 400, h, 11, 'cairo');
+      }
+      line(y + h);
+    };
+    row(fields.organization, claim.organizationName, 334, 33, true);
+    row(fields.documentType, claim.documentTypeName, 367, 33, false, [
+      fields.documentFormat,
+      claim.documentFormat,
+    ]);
+    row(fields.standard, claim.standardName, 400, 37);
+    row(fields.standardVersion, claim.standardCode + ' · ' + claim.standardVersionLabel, 437, 28);
+    row(fields.issued, claim.issuedAt.slice(0, 10), 465, 26, false, [
+      fields.validity,
+      claim.validUntil?.slice(0, 10) ?? '—',
+    ]);
 
-    for (const [label, value] of rows) {
-      this.row(doc, label, value, PAGE_MARGIN, width);
-    }
+    section(ar ? 'البصمات الرقمية' : 'DIGITAL FINGERPRINTS', 498);
+    const hashes = [
+      [fields.documentHash, claim.documentSha256],
+      [fields.reportHash, claim.reportHash],
+      [fields.standardHash, claim.standardContentHash],
+      [fields.evidenceHash, claim.submissionEvidenceHash],
+      [fields.claimHash, computeCertificateClaimHash(claim)],
+    ] as const;
+    hashes.forEach(([label, hash], i) => {
+      const y = 527 + i * 22;
+      box(label, 0, y, 129, 22, ar ? 10 : 9, regular, muted, start, true);
+      box(hash, 133, y, width - 133, 22, 8.85, 'Courier', ink, end, true);
+      if (i < 4) line(y + 22);
+    });
 
-    doc.moveDown(0.6);
-    doc.moveTo(PAGE_MARGIN, doc.y).lineTo(right, doc.y).strokeColor(RULE).stroke();
-    doc.moveDown(0.8);
-
-    // --- Digests a verifier can check themselves (§103–§107) ----------------
-    const digests: [string, string][] = [
-      [labels.fields.documentHash, claim.documentSha256],
-      [labels.fields.reportHash, claim.reportHash],
-      [labels.fields.standardHash, claim.standardContentHash],
-      [labels.fields.evidenceHash, claim.submissionEvidenceHash],
-      // The claim hash comes from the contracts' own function, so the digest
-      // printed here cannot drift from the one that was stored. The PDF's own
-      // hash is deliberately absent: a document cannot contain its own digest
-      // (§36), and public verification exposes it separately.
-      [labels.fields.claimHash, computeCertificateClaimHash(claim)],
-    ];
-    for (const [label, value] of digests) {
-      this.digest(doc, label, value, PAGE_MARGIN, width);
-    }
-
-    // --- Verification -------------------------------------------------------
-    const qrSize = 108;
-    const qrX = right - qrSize;
-    const qrY = doc.page.height - PAGE_MARGIN - qrSize - 46;
-    doc.image(qr, qrX, qrY, { width: qrSize, height: qrSize });
-
-    doc.font('latin').fontSize(8).fillColor(MUTED);
-    doc.text(labels.fields.verify, PAGE_MARGIN, qrY + 8, { width: width - qrSize - 16 });
-    doc.font('latin').fontSize(8).fillColor(INK);
-    doc.text(params.verificationUrl, PAGE_MARGIN, doc.y + 2, { width: width - qrSize - 16 });
-
-    // --- The disclaimer that keeps PalCert honest (§39) ---------------------
-    const footY = doc.page.height - PAGE_MARGIN - 34;
-    doc.font('latin').fontSize(7.5).fillColor(MUTED);
-    doc.text(labels.disclaimer, PAGE_MARGIN, footY, { width, align: 'left' });
-    doc.font('arabic').fontSize(7.5);
-    this.arabicBlock(doc, labels.disclaimerAr, PAGE_MARGIN, doc.y + 2, width, 10);
-
+    line(652, navy);
+    doc.image(qr, pos(0, 79), 659, { width: 79, height: 79 });
+    box(fields.verify, 97, 675, width - 97, 24, 14, strong, navy);
+    box(verificationUrl, 97, 699, width - 97, 26, 9.6, 'latin', '#10486a', start);
+    if (revoked)
+      box(ar ? 'شهادة ملغاة' : 'REVOKED', 97, 674, width - 97, 25, 13, strong, '#a21c25', end);
+    doc.link(pos(97, width - 97), 699, width - 97, 26, verificationUrl);
+    box(
+      ar ? labels.disclaimerAr : labels.disclaimer,
+      0,
+      742,
+      width,
+      52,
+      ar ? 10 : 9,
+      regular,
+      muted,
+    );
+    line(797);
+    box(
+      revoked
+        ? ar
+          ? 'شهادة ملغاة'
+          : 'REVOKED'
+        : ar
+          ? 'بالسيرت · التحقق والاعتماد'
+          : 'PalCert · Verification & Certification',
+      0,
+      800,
+      355,
+      22,
+      10,
+      revoked ? strong : regular,
+      revoked ? '#a21c25' : gold,
+    );
+    box(ar ? 'صفحة 1 من 1' : 'Page 1 of 1', width - 120, 800, 120, 22, 10, regular, muted, end);
     doc.end();
-    await finished;
-
+    await done;
     const bytes = Buffer.concat(chunks);
     return {
       bytes,
       sha256: createHash('sha256').update(bytes).digest('hex'),
-      rendererName: RENDERER_NAME,
-      rendererVersion: RENDERER_VERSION,
-      templateVersion: CERTIFICATE_TEMPLATE_VERSION,
+      rendererName: this.rendererName,
+      rendererVersion: this.rendererVersion + '+' + locale + (revoked ? '+revoked' : ''),
+      templateVersion: this.templateVersion,
     };
   }
-
-  /**
-   * Draw an Arabic block: wrapped by measurement, each line one shaped run.
-   *
-   * Right-aligned, because that is where an Arabic reader's eye starts.
-   */
-  private arabicBlock(
-    doc: PDFKit.PDFDocument,
-    text: string,
-    x: number,
-    y: number,
-    width: number,
-    lineHeight: number,
-  ): void {
-    let cursor = y;
-    for (const line of wrapArabic(doc, text, width)) {
-      doc.text(line, x, cursor, { width, align: 'right', lineBreak: false });
-      cursor += lineHeight;
-    }
-    doc.y = cursor;
-  }
-
-  /** One of the two headline results. */
-  private field(
-    doc: PDFKit.PDFDocument,
-    label: string,
-    value: string,
-    x: number,
-    y: number,
-    width: number,
-  ): void {
-    doc.font('latin').fontSize(8).fillColor(MUTED);
-    doc.text(label, x, y, { width });
-    doc.font('latin-bold').fontSize(13).fillColor(INK);
-    doc.text(value, x, y + 12, { width });
-  }
-
-  /** A labelled value. Arabic values shape themselves; nothing is reordered. */
-  private row(
-    doc: PDFKit.PDFDocument,
-    label: string,
-    value: string,
-    x: number,
-    width: number,
-  ): void {
-    const labelWidth = 150;
-    const y = doc.y;
-    doc.font('latin').fontSize(9).fillColor(MUTED);
-    doc.text(label, x, y, { width: labelWidth });
-    if (hasArabic(value)) {
-      // One run, right-aligned, wrapped by measurement. Never split by pdfkit.
-      doc.font('arabic').fontSize(10).fillColor(INK);
-      this.arabicBlock(doc, value, x + labelWidth, y, width - labelWidth, 14);
-    } else {
-      doc.font('latin').fontSize(10).fillColor(INK);
-      doc.text(value, x + labelWidth, y, { width: width - labelWidth });
-    }
-    doc.y = Math.max(doc.y, y) + 4;
-  }
-
-  /** A digest, printed in full so it can be compared by eye or copied (§103). */
-  private digest(
-    doc: PDFKit.PDFDocument,
-    label: string,
-    value: string,
-    x: number,
-    width: number,
-  ): void {
-    const labelWidth = 150;
-    const y = doc.y;
-    doc.font('latin').fontSize(8).fillColor(MUTED);
-    doc.text(label, x, y, { width: labelWidth });
-    doc.font('latin').fontSize(7).fillColor(INK);
-    doc.text(value, x + labelWidth, y, { width: width - labelWidth });
-    doc.y = Math.max(doc.y, y) + 3;
-  }
-}
-
-/**
- * Wrap Arabic by measuring, because pdfkit's own wrapping cannot be used.
- *
- * Returns lines in logical order, each already joined into a single run.
- */
-function wrapArabic(doc: PDFKit.PDFDocument, text: string, maxWidth: number): string[] {
-  const words = text.split(/\s+/).filter((word) => word !== '');
-  const lines: string[] = [];
-  let current: string[] = [];
-
-  for (const word of words) {
-    const candidate = [...current, word];
-    if (
-      current.length > 0 &&
-      doc.widthOfString(candidate.join(NBSP), { lineBreak: false }) > maxWidth
-    ) {
-      lines.push(current.join(NBSP));
-      current = [word];
-    } else {
-      current = candidate;
-    }
-  }
-  if (current.length > 0) lines.push(current.join(NBSP));
-  return lines;
-}
-
-/**
- * Any Arabic-script character means the line needs the Arabic face.
- *
- * Built from an escaped string rather than a regex literal: the ranges end at
- * U+FEFF, and written literally a formatter turns that into a byte-order mark
- * sitting in the source, which lint rightly rejects as irregular whitespace.
- */
-const ARABIC_RANGES = new RegExp('[\\u0600-\\u06ff\\u0750-\\u077f\\ufb50-\\ufdff\\ufe70-\\ufeff]');
-
-function hasArabic(value: string): boolean {
-  return ARABIC_RANGES.test(value);
 }

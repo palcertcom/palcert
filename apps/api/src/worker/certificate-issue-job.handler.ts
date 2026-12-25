@@ -80,7 +80,10 @@ export class CertificateIssueJobHandler {
     const certificateId = job.resourceId;
 
     const certificate = await this.tenant.withUser(owner, (tx) =>
-      tx.complianceCertificate.findUnique({ where: { id: certificateId } }),
+      tx.complianceCertificate.findUnique({
+        where: { id: certificateId },
+        include: { owner: { select: { preferredLocale: true } } },
+      }),
     );
 
     if (certificate === null) return;
@@ -89,7 +92,11 @@ export class CertificateIssueJobHandler {
     if (certificate.issuanceStatus !== CertificateIssuanceStatus.PENDING) return;
 
     try {
-      await this.issue(owner, certificate);
+      await this.issue(
+        owner,
+        certificate,
+        certificate.owner.preferredLocale === 'ar' ? 'ar' : 'en',
+      );
     } catch (error) {
       if (error instanceof IssuanceFailure) {
         // §85: evidence that does not hold up is fail-closed for good.
@@ -114,7 +121,11 @@ export class CertificateIssueJobHandler {
     }
   }
 
-  private async issue(owner: string, certificate: ComplianceCertificate): Promise<void> {
+  private async issue(
+    owner: string,
+    certificate: ComplianceCertificate,
+    locale: 'ar' | 'en',
+  ): Promise<void> {
     const evidence = await this.tenant.withUser(owner, async (tx) => {
       const revision = await tx.submissionRevision.findUnique({
         where: { id: certificate.submissionRevisionId },
@@ -278,7 +289,7 @@ export class CertificateIssueJobHandler {
     // --- 7. Render and store, then read back and verify (§93) ---------------
     const verificationUrl = this.verificationUrl(certificateNumber);
     const rendered = await this.renderer
-      .render({ claim, verificationUrl, labels: CERTIFICATE_LABELS })
+      .render({ claim, verificationUrl, labels: CERTIFICATE_LABELS, locale })
       .catch((error: unknown) => {
         throw new IssuanceFailure(
           CertificateFailureCode.RENDERER_FAILED,

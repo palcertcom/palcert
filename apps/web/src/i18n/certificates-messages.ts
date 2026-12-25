@@ -65,6 +65,7 @@ export interface CertificatesMessages {
   readonly hashesHint: string;
 
   readonly download: string;
+  readonly original: string;
   readonly copyLink: string;
   readonly qrAlt: string;
 
@@ -169,6 +170,7 @@ const en: CertificatesMessages = {
     'If you hold the document or the certificate PDF, you can hash it yourself and compare.',
 
   download: 'Download certificate',
+  original: 'Original PDF as issued',
   copyLink: 'Copy verification link',
   qrAlt: 'QR code linking to this certificate’s verification page',
 
@@ -306,6 +308,7 @@ const ar: CertificatesMessages = {
   hashesHint: 'إن كان لديك المستند أو ملف الشهادة، يمكنك حساب بصمته بنفسك ومقارنتها.',
 
   download: 'تنزيل الشهادة',
+  original: 'ملف PDF الأصلي عند الإصدار',
   copyLink: 'نسخ رابط التحقق',
   qrAlt: 'رمز استجابة سريعة يحيل إلى صفحة التحقق من هذه الشهادة',
 
