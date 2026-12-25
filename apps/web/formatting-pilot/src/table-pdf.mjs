@@ -81,7 +81,16 @@ export async function tablePDF(model) {
     if (images.length >= 200) throw Error('REPORT_LIMIT');
     rect(44, H - 107, W - 88, 2, gold);
     text(model.scope, 44, H - 67, W - 88, 19);
-    text(model.id + '   •   ' + (images.length + 1), 44, H - 27, W - 88, 18, ink, false, true);
+    text(
+      [model.source, model.id, images.length + 1].filter(Boolean).join('   •   '),
+      44,
+      H - 27,
+      W - 88,
+      18,
+      ink,
+      false,
+      true,
+    );
     const jpg = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
     if (!jpg) throw Error('JPEG');
     images.push({ data: new Uint8Array(await jpg.arrayBuffer()), width: W, height: H });

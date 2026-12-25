@@ -78,3 +78,49 @@ it('only supplies legacy English dissertation items to the matching frozen versi
   expect(checklist({ ...data, version: '2.0' }, {}).items).toHaveLength(1);
   expect(() => checklist({ ...data, rules: [...data.rules, ...data.rules] }, {})).toThrow('RULES');
 });
+
+it('keeps the remedy for an off-center footer after the numbering pass', () => {
+  const r = checklist(
+    { ...ar, rules: [rule('NUMBER.PLACE')] },
+    {
+      layout: {
+        lang: 'ar',
+        stats: { centered: true },
+        findings: [{ code: 'footer', pages: [7], title: 'ترقيم خارج الوسط' }],
+      },
+    },
+  );
+  expect(r.items).toContainEqual(
+    expect.objectContaining({
+      id: 'NUMBER.PLACE',
+      state: 'fail',
+      note: expect.stringMatching(/7.*وسّط/),
+    }),
+  );
+});
+it('measures ordered abstracts and never counts split Arabic glyphs as words', () => {
+  const data = {
+    code: 'REF1.EN.APA7.PDF.IUG.PHD.ENG',
+    version: '1.6',
+    rules: [rule('PAGE.WIDTH', 'PASS')],
+  };
+  for (const [words, expected] of [
+    [0, 'review'],
+    [199, 'review'],
+    [200, 'pass'],
+  ] as const) {
+    const r = checklist(data, {
+      abstracts: [
+        { page: 4, language: 'EN', contained: true },
+        { page: 5, language: 'AR', contained: true, words },
+      ],
+      layout: { lang: 'en', stats: { thirdPage: 'blank' } },
+    });
+    expect(r.items).toContainEqual(
+      expect.objectContaining({ id: 'ABSTRACT.AR.MIN', state: expected }),
+    );
+    expect(r.items).toContainEqual(
+      expect.objectContaining({ id: 'ABSTRACT.ORDER', state: 'pass' }),
+    );
+  }
+});

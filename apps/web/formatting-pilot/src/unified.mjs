@@ -43,7 +43,14 @@ export async function measure(file, code, version, profile, signal, progress) {
       references: audit?.finish(),
       abstracts: pages
         .filter((p) => p.page > 1 && p.page < start && p.abstractLanguage)
-        .map((p) => ({ language: p.abstractLanguage, page: p.page })),
+        .map((p) => ({
+          language: p.abstractLanguage,
+          page: p.page,
+          words: p.abstractWords,
+          contained:
+            !!(pages[p.page]?.abstractLanguage || pages[p.page]?.sectionBoundary) &&
+            (p.abstractLanguage === 'AR' ? p.arabic : p.latin) > 100,
+        })),
       sizeWarnings: pages
         .filter(
           (p) =>

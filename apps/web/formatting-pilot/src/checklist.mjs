@@ -40,7 +40,14 @@ export function checklist(account, scan, locale = 'ar') {
   if (!rules.length || new Set(rules.map((r) => r.ruleCode)).size !== rules.length)
     throw Error('RULES');
   const add = (id, title, state, note = '', locked = false) =>
-    rows.set(id, { id, title: clean(title), state, note: clean(note), locked });
+    rows.set(id, {
+      id,
+      title: clean(title),
+      state,
+      note: clean(note),
+      guidance: clean(note),
+      locked,
+    });
   const manual = (id, title, note) => add(id, title, 'review', note);
   for (const r of rules) {
     const id = r.ruleCode;
@@ -52,6 +59,11 @@ export function checklist(account, scan, locale = 'ar') {
       r.guidanceAr ||
       r.guidanceEn ||
       t('راجع متطلبات البند في دليل الجهة.', 'Check this item against the published requirements.');
+    if (language && id === 'NUMBER.PLACE')
+      fix = t(
+        'وسّط رقم الصفحة في التذييل ضمن عرض المتن، وتحقق من هوامش التجليد.',
+        'Center the footer number within the text block and check the binding edge.',
+      );
     if (language && id === 'CITATION.TARGET.PDF')
       fix = t(
         'تحقق من أن كل رابط استشهاد يقود إلى المرجع الصحيح.',
@@ -101,7 +113,7 @@ export function checklist(account, scan, locale = 'ar') {
     const r = rows.get(id);
     if (!r || r.locked) return;
     r.state = state;
-    r.note = pageNote(ps) + [note, state === 'pass' ? '' : r.note].filter(Boolean).join(' ');
+    r.note = pageNote(ps) + [note, state === 'pass' ? '' : r.guidance].filter(Boolean).join(' ');
   }
   if (language) {
     const arabic = language === 'AR';
@@ -126,7 +138,7 @@ export function checklist(account, scan, locale = 'ar') {
       if (!matches) return;
       const bad = find('inset' + i);
       const scope =
-        t('قيس من المتن ', 'Measured body pages ') +
+        t('صفحات المتن المقاسة ', 'Measured body pages ') +
         (stats.measured || 0) +
         ' / ' +
         (stats.eligible || 0) +
@@ -165,6 +177,7 @@ export function checklist(account, scan, locale = 'ar') {
         unread: 'TOC.MATCH',
         missingIndex: 'TOC.MATCH',
       };
+      if (stats.frontComplete) set('NUMBER.FRONT', 'pass');
       if (stats.numbered) set('NUMBER.BODY', 'pass');
       if (stats.centered) set('NUMBER.PLACE', 'pass');
       if (stats.links && stats.matched === stats.links && !stats.unverified)
@@ -182,10 +195,30 @@ export function checklist(account, scan, locale = 'ar') {
           abs[0].language === language ? 'pass' : 'fail',
           abs.map((x) => x.page),
         );
+      if (abs.length === 2 && abs[0].language !== abs[1].language && abs.every((x) => x.contained))
+        set(
+          'ABSTRACT.LENGTH',
+          'pass',
+          abs.map((x) => x.page),
+        );
+      const translation = abs.find((x) => x.language === 'AR');
+      if (!arabic && translation?.words > 0) {
+        const evidence =
+          t('عدد الكلمات العربية المقروءة ', 'Readable Arabic word count ') +
+          translation.words +
+          '.';
+        set(
+          'ABSTRACT.AR.MIN',
+          translation.words >= 200 && translation.contained ? 'pass' : 'review',
+          [translation.page],
+          evidence,
+        );
+      }
       for (const x of issues) {
         const id = map[x.code];
         if (!id || rows.get(id)?.state === 'fail') continue;
-        set(id, layout.findings.includes(x) ? 'fail' : 'review', x.pages, ar ? x.title : '');
+        if (x.code === 'abstractAr' && translation?.words) continue;
+        set(id, layout.findings.includes(x) ? 'fail' : 'review', x.pages, ar ? x.title + '.' : '');
       }
       if (stats.tableSizes?.length) set('TABLE.CAPTION', 'fail', stats.tableSizes);
       if (stats.figureSizes?.length) set('FIG.CAPTION', 'fail', stats.figureSizes);
@@ -198,7 +231,32 @@ export function checklist(account, scan, locale = 'ar') {
         );
       for (const key of ['language', 'body', 'scan', 'image', 'appendix', 'prelimMargins']) {
         const x = find(key);
-        if (x) manual('LAYOUT.' + key, x.title, pageNote(x.pages) + x.fix);
+        if (!x) continue;
+        const english = {
+          language: [
+            'Language and text coverage',
+            'Check the selected language and export a PDF with extractable text.',
+          ],
+          body: [
+            'Body coverage',
+            'Verify the start of the introduction and the printed page numbers.',
+          ],
+          scan: [
+            'Image-only or sparse pages',
+            'Inspect these pages and export readable text where appropriate.',
+          ],
+          image: ['Visual review', 'Check the content on these pages visually.'],
+          appendix: ['Appendix margins', 'Inspect the binding edge and appendix exceptions.'],
+          prelimMargins: [
+            'Preliminary margins',
+            'Check the binding and outside margins on preliminary pages.',
+          ],
+        }[key];
+        manual(
+          'LAYOUT.' + key,
+          ar ? x.title : english[0],
+          pageNote(x.pages) + (ar ? x.fix : english[1]),
+        );
       }
     } else
       manual(
@@ -230,8 +288,15 @@ export function checklist(account, scan, locale = 'ar') {
       if (!rows.has(id)) manual(id, x.title, note);
       else if (rows.get(id).state === 'review') rows.get(id).note += ' ' + note;
     }
-    if (a.unavailable || !list.length)
-      manual('AUDIT.SCOPE', t('نطاق تدقيق المراجع', 'Reference coverage'), a.summary);
+    const coverage = ar
+      ? a.summary
+      : a.unavailable
+        ? 'References could not be read. Inspect the list manually.'
+        : 'References read ' + a.entries + ' • tentative links ' + a.linked + '.';
+    const pair = rows.get('APA.PAIR');
+    if (pair?.state === 'review') pair.note += ' ' + coverage;
+    else if (a.unavailable || !list.length)
+      manual('AUDIT.SCOPE', t('نطاق تدقيق المراجع', 'Reference coverage'), coverage);
   }
   const preferred = ['PAGE.WIDTH', 'PAGE.HEIGHT', ...sides.map((x) => 'PDF.INSET.' + x)];
   const order = (id) => {
@@ -258,6 +323,12 @@ export function checklist(account, scan, locale = 'ar') {
     standard: account.standard,
     date: account.date,
     id: account.id,
+    source: language
+      ? t(
+          'مواصفات كتابة الرسائل الجامعية باللغة ' + (language === 'AR' ? 'العربية' : 'الإنجليزية'),
+          'IUG thesis guide · ' + (language === 'AR' ? 'Arabic' : 'English'),
+        )
+      : account.footer,
     title: t('تقرير الفحص الشامل', 'Comprehensive check report'),
     columns: ar
       ? ['مسلسل', 'البند', 'مطابق', 'غير مطابق', 'ملاحظة']

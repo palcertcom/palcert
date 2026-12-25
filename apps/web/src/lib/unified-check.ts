@@ -8,6 +8,7 @@ export type Checklist = {
   columns: string[];
   summary: string;
   scope: string;
+  source?: string;
   items: {
     serial: number;
     id: string;
@@ -45,11 +46,16 @@ type Target = {
   standardVersionId: string;
   standardVersionLabel: string;
 };
-export async function preparePdf(target: Target, signal: AbortSignal, progress: Progress) {
+export async function preparePdf(
+  target: Target,
+  signal: AbortSignal,
+  progress: Progress,
+  local?: File,
+) {
   const { documentId, documentVersionId, standardCode, standardVersionLabel } = target;
   const [module, { file }] = await Promise.all([
     engine(),
-    pdfSource(documentId, documentVersionId, signal),
+    pdfSource(documentId, documentVersionId, signal, local),
   ]);
   return module.measure(
     file,
@@ -85,11 +91,14 @@ export async function unifiedReport(
   locale: Locale,
   signal: AbortSignal,
   progress: Progress,
+  local?: File,
 ) {
   const account = await accountReport(check);
   signal.throwIfAborted();
   const scan =
-    recent?.key === key(check.id, check) ? recent.scan : await preparePdf(check, signal, progress);
+    recent?.key === key(check.id, check)
+      ? recent.scan
+      : await preparePdf(check, signal, progress, local);
   signal.throwIfAborted();
   const module = await engine();
   const report = module.checklist(

@@ -10,6 +10,7 @@ import styles from './unified-pdf-report.module.css';
 export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; locale: Locale }) {
   const ar = locale === 'ar';
   const [data, setData] = useState<Awaited<ReturnType<typeof unifiedReport>>>();
+  const [local, setLocal] = useState<File>();
   const [attempt, retry] = useState(0);
   const [failed, setFailed] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -20,9 +21,15 @@ export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; loca
     setFailed(false);
     setProgress(0);
     setData(undefined);
-    void unifiedReport(check, locale, ctl.signal, (p, n) => {
-      if (!ctl.signal.aborted) setProgress(p / n);
-    })
+    void unifiedReport(
+      check,
+      locale,
+      ctl.signal,
+      (p, n) => {
+        if (!ctl.signal.aborted) setProgress(p / n);
+      },
+      local,
+    )
       .then((value) => {
         if (!ctl.signal.aborted) setData(value);
       })
@@ -30,7 +37,7 @@ export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; loca
         if (!ctl.signal.aborted) setFailed(true);
       });
     return () => ctl.abort();
-  }, [attempt, check, locale]);
+  }, [attempt, check, locale, local]);
   if (failed)
     return (
       <section className="pc-card" role="alert">
@@ -39,9 +46,28 @@ export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; loca
             ? 'تعذّر عرض التقرير كاملًا. تأكد من توفر نسخة PDF الأصلية ثم أعد تحميل التقرير دون شراء فحص جديد.'
             : 'Could not load the full report. Check that the original version is available and retry without a new purchase.'}
         </p>
-        <button type="button" onClick={() => retry((n) => n + 1)}>
+        <button
+          type="button"
+          onClick={() => {
+            setLocal(undefined);
+            retry((n) => n + 1);
+          }}
+        >
           {ar ? 'إعادة تحميل التقرير دون رسوم' : 'Reload report at no charge'}
         </button>
+        <label>
+          {ar
+            ? 'أو اختر الملف الأصلي من جهازك. نتحقق من تطابقه محليًا دون رفعه.'
+            : 'Or select the exact original PDF for local verification without uploading.'}
+          <input
+            type="file"
+            accept="application/pdf,.pdf"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) setLocal(f);
+            }}
+          />
+        </label>
       </section>
     );
   if (!data)
@@ -67,6 +93,7 @@ export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; loca
   return (
     <section className="pc-card" aria-label={report.title}>
       <h2>{report.title}</h2>
+      {report.source && <p>{report.source}</p>}
       <p>
         <strong>{report.summary}</strong>
       </p>
