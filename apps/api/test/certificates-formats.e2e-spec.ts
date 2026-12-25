@@ -16,7 +16,7 @@ import {
 import { createDocument, uploadAndProcess } from './support/documents-client';
 import { minimalDocx, minimalPdf } from './support/fixtures';
 import { createTenant, createUser, type TenantFixture } from './support/organization-client';
-import { grantCredit } from './support/paid-check-client';
+import { fundForCheck, grantCredit, purchaseOf } from './support/paid-check-client';
 import {
   ensureSmartFixPrice,
   planSmartFix,
@@ -150,12 +150,28 @@ describe('Certificates — formats and purposes (e2e)', () => {
       name: 'thesis.pdf',
       bytes: minimalPdf('A thesis rendered to PDF'),
     });
+    const wrongPrice = await fundForCheck(context, author.userId, { price: 300n });
+    const refused = await startCheck(context, author, {
+      documentVersionId: versionId,
+      standardId: pdfStandard.standardId,
+      priceQuoteId: wrongPrice.quoteId,
+    });
+    expect([refused.status, refused.body.error.code]).toEqual([409, 'PRICE_NOT_AVAILABLE']);
+    expect(
+      await context.adminDb.servicePurchase.count({ where: { priceQuoteId: wrongPrice.quoteId } }),
+    ).toBe(0);
+
     const created = await startCheck(context, author, {
       documentVersionId: versionId,
       standardId: pdfStandard.standardId,
     });
     expect([201, 202]).toContain(created.status);
     expect((await waitForCheck(context, created.body.id as string)).status).toBe('COMPLETED');
+
+    expect(await purchaseOf(context, created.body.id as string)).toMatchObject({
+      currency: 'USD',
+      amountMinor: 500n,
+    });
 
     const { revisionId } = await submitAndPrepare(
       context,
