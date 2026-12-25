@@ -28,10 +28,12 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
+from app.engine.evaluation.limits import EvaluationLimits
 from app.pdf.citation_facts import citation_coverage, citation_facts
+from app.pdf.errors import PdfAnalysisError, PdfFailure
 from app.pdf.fonts import derived_bold, derived_italic
 from app.pdf.layout import baseline_distances
-from app.pdf.model import PageModel, PdfStructuralModel, TextLayer
+from app.pdf.model import FontIdentity, PageModel, PdfStructuralModel, TextLayer
 from app.pdf.numbers import plain
 from app.pdf.support import Format, Support, support_for
 
@@ -221,7 +223,9 @@ def _page_facts(page: PageModel) -> list[dict[str, Any]]:
     return facts
 
 
-def _element_facts(page: PageModel) -> list[dict[str, Any]]:
+def _element_facts(
+    page: PageModel, members: dict[str, list[str]] | None = None
+) -> list[dict[str, Any]]:
     """Typography facts from spans, and layout facts from blocks.
 
     Spans carry the font and size the document declared, so they are the
@@ -243,6 +247,10 @@ def _element_facts(page: PageModel) -> list[dict[str, Any]]:
                     for span_id in line.span_ids:
                         role_of_span[span_id] = block.structure_role
 
+    # Equal styles on *one page* with the same tagged role have identical
+    # facts except for nodeId. Store every extra location once, outside the
+    # evaluation payload, so the worker can restore exact per-rule counts.
+    styles: dict[tuple[str, FontIdentity, Decimal | None], str] = {}
     for span in page.spans:
         if span.font is None:
             continue
@@ -250,6 +258,12 @@ def _element_facts(page: PageModel) -> list[dict[str, Any]]:
         # element type that would be a claim - HEADING - is never assigned
         # without a tag to justify it.
         element = role_of_span.get(span.node_id, "PARAGRAPH")
+        if members is not None:
+            key = (element, span.font, span.font_size)
+            first = styles.setdefault(key, span.node_id)
+            if first != span.node_id:
+                members.setdefault(first, []).append(span.node_id)
+                continue
         location = _location(span.node_id, page.page_number)
 
         def add(
@@ -375,6 +389,7 @@ def build_fact_set(
     *,
     document_id: str,
     citation_analysis: dict[str, Any] | None = None,
+    style_members: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     """The complete DocumentFactSet for one PDF.
 
@@ -386,10 +401,18 @@ def build_fact_set(
     facts: list[dict[str, Any]] = []
     facts.extend(_document_facts(model))
     facts.extend(_metadata_facts(model))
+    limit = EvaluationLimits().max_facts
+    citations = citation_facts(citation_analysis)
+    # Seven typography properties at most per span, plus nine page
+    # properties and a spacing observation. Ordinary artifacts stay expanded.
+    bound = len(facts) + len(citations) + sum(10 + 7 * len(p.spans) for p in model.pages)
+    members = style_members if bound > limit else None
     for page in model.pages:
         facts.extend(_page_facts(page))
-        facts.extend(_element_facts(page))
-    facts.extend(citation_facts(citation_analysis))
+        facts.extend(_element_facts(page, members))
+        if len(facts) + len(citations) > limit:
+            raise PdfAnalysisError(PdfFailure.LIMIT_EXCEEDED, "too many distinct PDF facts")
+    facts.extend(citations)
 
     return {
         "factSchemaVersion": FACT_SCHEMA_VERSION,

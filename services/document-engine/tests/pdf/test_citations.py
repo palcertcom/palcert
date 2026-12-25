@@ -381,10 +381,10 @@ def test_the_pdf_analyzer_version_moved_with_the_envelope() -> None:
     artifact, so nothing about reading one says it is stale — only this number
     does.
     """
-    assert ANALYZER_VERSION == "11.0.0"
+    assert ANALYZER_VERSION == "12.0.0"
     assert ENVELOPE_SCHEMA_VERSION == 2
     artifact = analyzed(simple_text_pdf())
-    assert artifact["analyzer"]["version"] == "11.0.0"
+    assert artifact["analyzer"]["version"] == "12.0.0"
     assert artifact["analysisSchemaVersion"] == 2
     # The structural model did not change, and does not claim to have.
     assert artifact["structuralModel"]["analysisSchemaVersion"] == 1

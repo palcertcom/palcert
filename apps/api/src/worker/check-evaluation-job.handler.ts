@@ -42,6 +42,7 @@ import {
   type SnapshotRule,
 } from '../modules/checks/services/check-report-builder.service';
 import { requireJobOwner } from './job-owner';
+import { evaluationFacts, type EvaluationScope, type PdfStyleIndex } from './pdf-evaluation-facts';
 
 /**
  * Running one check evaluation (§30–§40, §59–§64).
@@ -267,9 +268,15 @@ export class CheckEvaluationJobHandler {
     // The engine receives rule definitions exactly as published, with the
     // snapshot's schema version attached: the canonical form carries it once
     // at the top, the engine wants it per rule.
+    let factSet: unknown;
+    try {
+      factSet = evaluationFacts(typed.factSet, typed.structuralModel, canonical.rules);
+    } catch (error) {
+      throw new CheckFailure(CheckFailureCode.ANALYSIS_ARTIFACT_INVALID, describe(error));
+    }
     const evaluation = await this.engine.evaluateRules({
       documentId: check.documentVersionId,
-      factSet: typed.factSet,
+      factSet,
       rules: canonical.rules.map((rule) => ({
         ...rule,
         ruleSchemaVersion: canonical.ruleSchemaVersion,
@@ -633,11 +640,13 @@ interface AnalysisArtifactShape {
   readonly analysisSchemaVersion: number;
   readonly factSchemaVersion: number;
   readonly factSet: unknown;
+  readonly structuralModel?: PdfStyleIndex;
 }
 
 interface CanonicalSnapshotShape {
   readonly ruleSchemaVersion: number;
   readonly rules: readonly {
+    readonly scope: EvaluationScope;
     readonly ruleCode: string;
     readonly category?: string;
     readonly severity: 'INFO' | 'MINOR' | 'MAJOR' | 'CRITICAL';
