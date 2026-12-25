@@ -730,21 +730,7 @@ export function digitalChecks(pages, stats = {}, code, refs) {
       counts,
     );
   };
-  evidence(
-    'APA.PAIR',
-    refs.checked > 0 && refs.matches === refs.checked && refs.linked === refs.entries,
-    ['UNMATCHED', 'UNLINKED', 'AMBIGUOUS', 'YEAR', 'NO_CITATIONS', 'UNREAD', 'SECTIONS'],
-  );
-  evidence('APA.CITE', refs.checked > 0 && refs.checked === refs.matches, [
-    'UNMATCHED',
-    'AMBIGUOUS',
-    'YEAR',
-    'NO_CITATIONS',
-    'AUTHOR',
-    'DATE',
-    'APA_DATE',
-  ]);
-  evidence('APA.YEAR', coverage.dated === refs.entries, ['DATE', 'APA_DATE', 'YEAR']);
+  evidence('APA.YEAR', coverage.dated === refs.entries, ['DATE', 'APA_DATE']);
   evidence('APA.SOURCE', coverage.complete === refs.entries, [
     'TITLE',
     'ELEMENTS',

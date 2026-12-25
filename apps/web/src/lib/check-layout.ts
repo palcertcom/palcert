@@ -242,12 +242,12 @@ export interface ReferenceAudit {
   style: string;
   format: string;
   entries: number;
-  linked: number;
-  matches: number;
-  checked: number;
+  linked?: number;
+  matches?: number;
+  checked?: number;
   findings: ReferenceRow[];
   review: ReferenceRow[];
-  details: ReferenceRow[];
+  details?: ReferenceRow[];
 }
 export async function checkReferences(
   check: CheckResponse,
@@ -317,16 +317,23 @@ export function auditSection(check: CheckResponse, audit: ReferenceAudit) {
       ' • ملاحظات ' +
       audit.review.length +
       ' • لا يغيّر هذا الفحص نتيجة المؤسسة.',
-    metrics: [
-      [String(audit.entries), 'مداخل مقروءة'],
-      [String(audit.linked), 'مداخل لها روابط محتملة'],
-      [audit.matches + ' / ' + audit.checked, 'روابط محتملة من المقروء'],
-    ],
+    metrics:
+      audit.linked !== undefined && !profile.style.startsWith('APA')
+        ? [
+            [String(audit.entries), 'مداخل مقروءة'],
+            [String(audit.linked), 'مداخل لها روابط محتملة'],
+            [audit.matches + ' / ' + audit.checked, 'روابط محتملة من المقروء'],
+          ]
+        : [
+            [String(audit.entries), 'مداخل مقروءة'],
+            [String(audit.findings.length), 'مخالفات'],
+            [String(audit.review.length), 'ملاحظات'],
+          ],
     findings: audit.findings,
     review: audit.review,
-    details: audit.details,
+    details: profile.style.startsWith('APA') ? [] : (audit.details ?? []),
     stats: { corrections: [] },
-    note: 'الفحص محلي وجزئي. لا يثبت صحة المصادر أو الامتثال الكامل للدليل. لا تحذف مرجعًا لعدم ربطه.',
+    note: 'الفحص محلي وجزئي. لا يثبت صحة المصادر أو الامتثال الكامل للدليل.',
     footer: 'PalCert • فحص المراجع التكميلي',
   };
 }

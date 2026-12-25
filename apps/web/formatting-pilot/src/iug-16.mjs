@@ -303,13 +303,6 @@ export const legacyGuide = [
     'Verify one line between consecutive entries under IUG guidance. Distinguish this from internal line spacing.',
   ],
   [
-    'APA.CITE',
-    'المؤلف والتاريخ',
-    'Author and date',
-    'طابق اسم العائلة والسنة في الإحالة السردية أو بين قوسين. راجع حالات المؤلف المؤسسي والعنوان عند غياب المؤلف وإشارة غياب التاريخ.',
-    'Check family name and year in narrative and parenthetical citations. Handle group authors, title substitutes and undated works.',
-  ],
-  [
     'APA.NAMES',
     'عدد المؤلفين',
     'Author count',
@@ -336,13 +329,6 @@ export const legacyGuide = [
     'Translations and secondary works',
     'انسب العمل المترجم إلى مؤلفه وراجع تاريخي الأصل والترجمة. وثّق في القائمة المصدر الثانوي المقروء عند النقل بواسطته.',
     'Use the original author for translations and check both dates. List the consulted secondary source for indirect citations.',
-  ],
-  [
-    'APA.PAIR',
-    'تقابل الاستشهادات والمراجع',
-    'Citation matching',
-    'طابق المؤلف والسنة بين الإحالات والقائمة في الاتجاهين. ميّز المكرر والملتبس واستثن الاتصالات الشخصية غير القابلة للاسترجاع.',
-    'Cross-check author and year in both directions. Review duplicate and ambiguous candidates. Exclude private communications.',
   ],
   [
     'APA.ORDER',

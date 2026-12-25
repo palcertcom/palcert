@@ -45,21 +45,28 @@ export async function renderReport(r, name, date, figures = [], account = null) 
     const section = {
       audit: true,
       verdict: a.findings?.length ? 'fail' : 'review',
-      subtitle: 'المراجع والاستشهادات • ' + a.profile,
+      subtitle:
+        (a.linked === undefined ? 'قائمة المراجع • ' : 'المراجع والاستشهادات • ') + a.profile,
       headline: a.unavailable ? 'لم يكتمل تدقيق المراجع' : 'نتيجة تدقيق المراجع الجزئي',
       summary: a.summary,
       metrics: a.unavailable
         ? []
-        : [
-            [String(a.entries), 'مراجع مقروءة'],
-            [String(a.linked), 'مراجع مرتبطة مبدئيًا'],
-            [a.matches + ' / ' + a.checked, 'روابط محتملة من المقروء'],
-          ],
+        : a.linked !== undefined
+          ? [
+              [String(a.entries), 'مراجع مقروءة'],
+              [String(a.linked), 'مراجع مرتبطة مبدئيًا'],
+              [a.matches + ' / ' + a.checked, 'روابط محتملة من المقروء'],
+            ]
+          : [
+              [String(a.entries), 'مراجع مقروءة'],
+              [String(a.findings.length), 'مخالفات'],
+              [String(a.review.length), 'ملاحظات'],
+            ],
       findings: a.findings ?? [],
       review: a.review ?? [],
       details: a.details ?? [],
       stats: { corrections: [] },
-      note: 'لا يثبت الربط صحة المصادر أو المطابقة الكاملة. لا تحذف مرجعًا لعدم ربطه.',
+      note: 'يقتصر التدقيق على العناصر المقروءة ولا يثبت صحة المصادر أو المطابقة الكاملة.',
       footer: 'PalCert • تدقيق المراجع',
     };
     pages.push(...(await renderPages(section, name, date, [], pages.length)));

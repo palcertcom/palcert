@@ -34,6 +34,7 @@ export function ReferenceReview({
     !check.documentFormat
   )
     return null;
+  const bibliographyOnly = profile.style.startsWith('APA');
   const stageLabel = stage === 'before' ? ' قبل التصحيح' : stage === 'after' ? ' بعد التصحيح' : '';
   const name = profileLabel(check.standardCode, locale);
   const busy = state === 'reading' || state === 'exporting';
@@ -75,12 +76,21 @@ export function ReferenceReview({
       </h3>
       <p className="pc-hint">
         {ar
-          ? 'يفحص المتصفح الاستشهادات وقائمة المراجع في النسخة المحددة دون إرسالها إلى خدمة خارجية. النتائج إرشادية ولا تغيّر قرار المؤسسة أو الملف أو الرصيد.'
+          ? (bibliographyOnly
+              ? 'يفحص المتصفح تنسيق قائمة المراجع'
+              : 'يفحص المتصفح الاستشهادات وقائمة المراجع') +
+            ' في النسخة المحددة دون إرسالها إلى خدمة خارجية. النتائج إرشادية ولا تغيّر قرار المؤسسة أو الملف أو الرصيد.'
           : 'Checks the selected version in this browser. Results are in Arabic and do not affect your document, balance or institutional result.'}
       </p>
       {!audit && !busy && (
         <button type="button" onClick={() => void execute(false)}>
-          {ar ? 'تدقيق الاستشهادات والمراجع' : 'Review citations and references'}
+          {bibliographyOnly
+            ? ar
+              ? 'تدقيق قائمة المراجع'
+              : 'Review bibliography'
+            : ar
+              ? 'تدقيق الاستشهادات والمراجع'
+              : 'Review citations and references'}
         </button>
       )}
       {busy && (
@@ -116,8 +126,14 @@ export function ReferenceReview({
       {audit && (
         <div dir="rtl" lang="ar">
           <p role="status">
-            المراجع المقروءة {audit.entries} • المراجع المرتبطة مبدئيًا {audit.linked} • الاستشهادات
-            أو الحواشي المقروءة {audit.checked} • الروابط المحتملة {audit.matches}
+            المراجع المقروءة {audit.entries}
+            {!bibliographyOnly && (
+              <>
+                {' '}
+                • المراجع المرتبطة مبدئيًا {audit.linked} • الاستشهادات أو الحواشي المقروءة{' '}
+                {audit.checked} • الروابط المحتملة {audit.matches}
+              </>
+            )}
           </p>
           <p>
             المخالفات {audit.findings.length} • ملاحظات التحقق {audit.review.length}
@@ -130,7 +146,7 @@ export function ReferenceReview({
             [
               ['التكرارات', audit.findings],
               ['ملاحظات تحتاج إلى تحقق', audit.review],
-              ['تفاصيل الربط بالمراجع', audit.details],
+              ['تفاصيل الربط بالمراجع', bibliographyOnly ? [] : (audit.details ?? [])],
             ] as const
           ).map(
             ([title, rows]) =>
