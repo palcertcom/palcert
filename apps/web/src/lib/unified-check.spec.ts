@@ -1,0 +1,80 @@
+import { expect, it } from 'vitest';
+import { checklist } from '../../formatting-pilot/src/checklist.mjs';
+
+const rule = (ruleCode: string, outcome = 'INDETERMINATE') => ({
+  ruleCode,
+  outcome,
+  evaluationMode: ruleCode.startsWith('PDF.INSET.') ? 'DETERMINISTIC' : 'MANUAL',
+  severity: 'INFO',
+  titleAr: ruleCode,
+  guidanceAr: 'راجع البند.',
+});
+const ar = {
+  code: 'REF1.AR.APA7.PDF.IUG.MASTER.CUR',
+  version: '1.7',
+  rules: [
+    rule('FRONT.RESERVED'),
+    rule('BODY.FONT'),
+    rule('PAGE.MARGINS'),
+    rule('PDF.INSET.LEFT', 'FAIL'),
+    { ...rule('PAGE.WIDTH', 'PASS'), blocking: true },
+  ],
+};
+const scan = {
+  layout: {
+    lang: 'ar',
+    stats: { thirdPage: 'blank', measured: 10, eligible: 10 },
+    findings: [{ code: 'inset1', pages: [2, 4] }],
+    review: [],
+  },
+};
+it('uses mirrored body measurements once and never treats an unmeasured font as success', () => {
+  const result = checklist(ar, scan);
+  expect(result.columns).toEqual(['مسلسل', 'البند', 'مطابق', 'غير مطابق', 'ملاحظة']);
+  expect(result.totals).toEqual({ pass: 5, fail: 1, review: 1, na: 0 });
+  expect(result.items).toContainEqual(
+    expect.objectContaining({
+      id: 'PDF.INSET.RIGHT',
+      state: 'fail',
+      note: expect.stringContaining('35'),
+    }),
+  );
+  expect(result.items).toContainEqual(
+    expect.objectContaining({ id: 'BODY.FONT', state: 'review' }),
+  );
+});
+it('preserves mandatory failures, including custom rules with identical codes', () => {
+  const r = checklist(
+    { ...ar, rules: [{ ...rule('PDF.INSET.LEFT', 'FAIL'), blocking: true }] },
+    scan,
+  );
+  expect(r.items).toContainEqual(expect.objectContaining({ id: 'PDF.INSET.LEFT', state: 'fail' }));
+  const external = checklist({ ...ar, code: 'REF1.AR.APA7.PDF.OTHER.MASTER.CUR' }, scan);
+  expect(external.items).toHaveLength(ar.rules.length);
+  expect(external.items).toContainEqual(
+    expect.objectContaining({ id: 'PDF.INSET.LEFT', state: 'fail' }),
+  );
+});
+it('does not infer margin compliance from missing evidence', () => {
+  const r = checklist(ar, {
+    layout: { lang: 'ar', stats: { thirdPage: 'unknown' }, review: [], findings: [] },
+  });
+  expect(r.totals.pass).toBe(1);
+  expect(r.totals.review).toBe(6);
+});
+it('only supplies legacy English dissertation items to the matching frozen version', () => {
+  const data = {
+    code: 'REF1.EN.APA7.PDF.IUG.PHD.ENG',
+    version: '1.6',
+    rules: [rule('PAGE.WIDTH', 'PASS')],
+  };
+  const r = checklist(data, {
+    layout: { lang: 'en', stats: { thirdPage: 'marked' }, review: [], findings: [] },
+  });
+  expect(r.items).toContainEqual(expect.objectContaining({ id: 'FRONT.RESERVED', state: 'fail' }));
+  expect(r.items).toContainEqual(
+    expect.objectContaining({ id: 'ABSTRACT.AR.MIN', state: 'review' }),
+  );
+  expect(checklist({ ...data, version: '2.0' }, {}).items).toHaveLength(1);
+  expect(() => checklist({ ...data, rules: [...data.rules, ...data.rules] }, {})).toThrow('RULES');
+});

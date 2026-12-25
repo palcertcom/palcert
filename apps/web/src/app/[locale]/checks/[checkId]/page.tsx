@@ -5,11 +5,11 @@ import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FormError } from '@/components/auth-form';
 import { AIReviewSection } from '@/components/ai-review';
-import { PdfLayout, ReportDownload } from '@/components/check-layout';
+import { ReportDownload } from '@/components/check-layout';
 import { CheckFindings } from '@/components/check-findings';
 import { CancelCheckButton, CheckBillingSummary } from '@/components/check-billing';
 import { DeterminationBadge } from '@/components/determination-badge';
-import { PdfDocumentNotes } from '@/components/format-compatibility';
+import { UnifiedPdfReport } from '@/components/unified-pdf-report';
 import { SmartFixSection } from '@/components/smartfix';
 import { SubmitSection } from '@/components/submission';
 import { PageHeader } from '@/components/ui/page-header';
@@ -246,92 +246,72 @@ export default function CheckPage() {
 
       {done && check.determination !== null && (
         <>
-          <div className="pc-result-band">
-            <DeterminationBadge determination={check.determination} locale={locale} hint />
+          {check.documentFormat === 'PDF' ? (
+            <UnifiedPdfReport key={check.id} check={check} locale={locale} />
+          ) : (
+            <>
+              <div className="pc-result-band">
+                <DeterminationBadge determination={check.determination} locale={locale} hint />
 
-            <section className="pc-card score" aria-labelledby="score-heading">
-              <h2 id="score-heading">{messages.score}</h2>
-              {check.score === null || check.score.value === null ? (
-                <>
-                  {/* Null is not zero, and must never render as 0% (§14). */}
-                  <p className="score-value">{messages.scoreUnavailable}</p>
-                  <p className="pc-hint">{messages.scoreUnavailableHint}</p>
-                </>
-              ) : (
-                <>
-                  <p className="score-value">{check.score.display}%</p>
-                  {!check.score.complete && check.score.coverage !== null && (
-                    <p className="pc-hint">
-                      {messages.scorePartial(Math.round(Number(check.score.coverage) * 100))}
-                    </p>
+                <section className="pc-card score" aria-labelledby="score-heading">
+                  <h2 id="score-heading">{messages.score}</h2>
+                  {check.score === null || check.score.value === null ? (
+                    <>
+                      {/* Null is not zero, and must never render as 0% (§14). */}
+                      <p className="score-value">{messages.scoreUnavailable}</p>
+                      <p className="pc-hint">{messages.scoreUnavailableHint}</p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="score-value">{check.score.display}%</p>
+                      {!check.score.complete && check.score.coverage !== null && (
+                        <p className="pc-hint">
+                          {messages.scorePartial(Math.round(Number(check.score.coverage) * 100))}
+                        </p>
+                      )}
+                    </>
                   )}
-                </>
+                  <p className="pc-hint">{messages.scoreScopeNote}</p>
+                </section>
+              </div>
+
+              {check.counts !== null && (
+                <section className="counts">
+                  <dl className="pc-stat-list">
+                    <div>
+                      <dt>{messages.counts.total}</dt>
+                      <dd>{check.counts.totalRules}</dd>
+                    </div>
+                    <div data-tone="success">
+                      <dt>{messages.counts.passed}</dt>
+                      <dd>{check.counts.passedRules}</dd>
+                    </div>
+                    <div data-tone="danger">
+                      <dt>{messages.counts.failed}</dt>
+                      <dd>{check.counts.failedRules}</dd>
+                    </div>
+                    <div>
+                      <dt>{messages.counts.notApplicable}</dt>
+                      <dd>{check.counts.notApplicableRules}</dd>
+                    </div>
+                    <div data-tone="warning">
+                      <dt>{messages.counts.review}</dt>
+                      <dd>{check.counts.reviewRequiredRules}</dd>
+                    </div>
+                    <div>
+                      <dt>{messages.counts.undecided}</dt>
+                      <dd>{check.counts.indeterminateRules}</dd>
+                    </div>
+                  </dl>
+                </section>
               )}
-              <p className="pc-hint">{messages.scoreScopeNote}</p>
-            </section>
-          </div>
 
-          {check.counts !== null && (
-            <section className="counts">
-              <dl className="pc-stat-list">
-                <div>
-                  <dt>{messages.counts.total}</dt>
-                  <dd>{check.counts.totalRules}</dd>
-                </div>
-                <div data-tone="success">
-                  <dt>{messages.counts.passed}</dt>
-                  <dd>{check.counts.passedRules}</dd>
-                </div>
-                <div data-tone="danger">
-                  <dt>{messages.counts.failed}</dt>
-                  <dd>{check.counts.failedRules}</dd>
-                </div>
-                <div>
-                  <dt>{messages.counts.notApplicable}</dt>
-                  <dd>{check.counts.notApplicableRules}</dd>
-                </div>
-                <div data-tone="warning">
-                  <dt>{messages.counts.review}</dt>
-                  <dd>{check.counts.reviewRequiredRules}</dd>
-                </div>
-                <div>
-                  <dt>{messages.counts.undecided}</dt>
-                  <dd>{check.counts.indeterminateRules}</dd>
-                </div>
-              </dl>
-            </section>
+              {report?.checkId === checkId && (
+                <ReportDownload key={'report-' + check.id} check={check} locale={locale} />
+              )}
+              <CheckFindings key={'findings-' + check.id} checkId={checkId} locale={locale} />
+            </>
           )}
-
-          {/*
-            Before the findings, not after: a reader whose pages had no text
-            needs to know that before they read a list of requirements PalCert
-            could not check, and the same panel is where they learn PalCert
-            limits PDF edits to local page translations.
-          */}
-          {check.documentFormat === 'PDF' && check.pdfDocument !== null && (
-            <PdfDocumentNotes
-              locale={locale}
-              textLayer={check.pdfDocument.textLayer}
-              tagged={check.pdfDocument.tagged}
-              scannedPages={check.pdfDocument.imageOnlyPages}
-              totalPages={check.pdfDocument.pageCount}
-            />
-          )}
-
-          {report?.checkId === checkId && (
-            <ReportDownload key={'report-' + check.id} check={check} locale={locale} />
-          )}
-          {check.documentFormat === 'PDF' && (
-            <PdfLayout
-              key={check.id}
-              documentId={check.documentId}
-              versionId={check.documentVersionId}
-              name={check.documentName}
-              check={check}
-              locale={locale}
-            />
-          )}
-          <CheckFindings key={'findings-' + check.id} checkId={checkId} locale={locale} />
 
           {/*
             After the deterministic findings, never mixed into them. The
@@ -345,7 +325,7 @@ export default function CheckPage() {
             something a person decides on once they have read what is wrong,
             not a button that pre-empts reading it (§112).
           */}
-          {/* Server SmartFix remains DOCX only. PDF alignment is local. */}
+          {/* Server SmartFix remains DOCX only. */}
           {check.documentFormat !== 'PDF' && <SmartFixSection checkId={checkId} locale={locale} />}
 
           {/*
@@ -359,6 +339,13 @@ export default function CheckPage() {
           {report !== null && (
             <section className="pc-card integrity" aria-labelledby="integrity-heading">
               <h2 id="integrity-heading">{messages.integrity}</h2>
+              {check.documentFormat === 'PDF' && (
+                <p className="pc-hint">
+                  {locale === 'ar'
+                    ? 'تخص البصمة والتقديم نتيجة قواعد المعيار المحفوظة. تبقى قياسات المتصفح الإضافية في تقريرك الشخصي.'
+                    : 'Verification and submission cover the stored standard results. Additional browser measurements stay in your personal report.'}
+                </p>
+              )}
               <dl>
                 <dt>{messages.reportHash}</dt>
                 <dd>

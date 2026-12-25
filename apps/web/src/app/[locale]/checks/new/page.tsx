@@ -3,7 +3,7 @@
 import { profileLabel, referenceProfile } from '@palcert/contracts/standards/reference-profile';
 import Link from 'next/link';
 import { PdfCatalogueFields } from '@/components/reference-profile';
-import { PdfLayout } from '@/components/check-layout';
+import { preparePdf, rememberPdf } from '@/lib/unified-check';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FormError } from '@/components/auth-form';
@@ -70,7 +70,11 @@ export default function NewCheckPage() {
     stepHeading.current?.focus();
   }, [step]);
 
+  const pending = useRef<AbortController | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
   function goTo(next: number): void {
+    if (pending.current) return;
     movedStep.current = true;
     setError(null);
     setStep(Math.max(0, Math.min(STEP_COUNT - 1, next)));
@@ -186,15 +190,44 @@ export default function NewCheckPage() {
    */
   async function confirm(priceQuoteId: string): Promise<void> {
     const versionId = selected?.latestVersion?.id;
-    if (versionId === undefined || !standard) return;
-
+    if (!versionId || !standard || !selected || pending.current) return;
+    const ctl = new AbortController();
+    pending.current = ctl;
+    const target = {
+      documentId: selected.id,
+      documentVersionId: versionId,
+      standardVersionId: standard.standardVersionId,
+      standardCode: standard.code,
+      standardVersionLabel: standard.versionLabel,
+    };
     setStarting(true);
     setError(null);
+    let requested = false;
     try {
+      // Verify and measure before requesting the single billable job.
+      if (pdf) setProgress(0);
+      const scan = pdf
+        ? await preparePdf(target, ctl.signal, (p, n) => {
+            if (!ctl.signal.aborted) setProgress(p / n);
+          })
+        : null;
+      ctl.signal.throwIfAborted();
+      requested = true;
       const check = await checksApi.create(versionId, standardId, priceQuoteId, idempotencyKey);
-      router.push(`/${locale}/checks/${check.id}`);
+      if (ctl.signal.aborted) return;
+      if (pdf) rememberPdf(check.id, target, scan);
+      router.push('/' + locale + '/checks/' + check.id);
     } catch (caught) {
-      setError(describeBilling(caught));
+      if (ctl.signal.aborted) return;
+      pending.current = null;
+      setProgress(null);
+      setError(
+        requested
+          ? describeBilling(caught)
+          : locale === 'ar'
+            ? 'تعذرت قراءة ملف PDF. لم يُرسل طلب شراء. تحقق من النسخة وحاول مجددًا.'
+            : 'Unable to read the PDF. No purchase was requested. Check the file and retry.',
+      );
       setStarting(false);
     }
   }
@@ -375,15 +408,12 @@ export default function NewCheckPage() {
           </div>
         )}
 
-        {step === 2 && standard && selected?.latestVersion?.detectedFormat === 'PDF' && (
-          <PdfLayout
-            key={selected.latestVersion.id + '/' + standard.id}
-            selectedCode={standard.code}
-            documentId={selected.id}
-            versionId={selected.latestVersion.id}
-            name={selected.displayName}
-            locale={locale}
-          />
+        {step >= 2 && standard && pdf && (
+          <p className="pc-hint">
+            {locale === 'ar'
+              ? 'فحص واحد مقابل 5 دولارات. يشمل قواعد المعيار وقياسات التنسيق وتدقيق المراجع المتاح حسب النمط. تُقرأ النسخة في متصفحك. إعادة فتح التقرير وتنزيله دون رسوم إضافية.'
+              : 'One USD 5 check covers standard rules, layout and supported reference checks. Your browser reads this version. Reopening and downloading the report are free.'}
+          </p>
         )}
         {step >= 2 && standard && referenceProfile(standard.code) && (
           <p className="pc-hint">
@@ -457,11 +487,20 @@ export default function NewCheckPage() {
           step, after the document and the standard are chosen, because until
           then there is nothing to price (§53). */}
       {step === STEP_COUNT - 1 && standard && selected?.latestVersion?.id !== undefined && (
-        <CheckPurchasePanel
-          locale={locale}
-          starting={starting}
-          onConfirm={(priceQuoteId) => void confirm(priceQuoteId)}
-        />
+        <>
+          {progress !== null && (
+            <p role="status">
+              {locale === 'ar' ? 'جارٍ الفحص الشامل…' : 'Checking your PDF…'}{' '}
+              <progress max={1} value={progress} />
+            </p>
+          )}
+          <CheckPurchasePanel
+            unifiedPdf={pdf}
+            locale={locale}
+            starting={starting}
+            onConfirm={(priceQuoteId) => void confirm(priceQuoteId)}
+          />
+        </>
       )}
     </main>
   );

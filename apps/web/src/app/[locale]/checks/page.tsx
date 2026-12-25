@@ -70,11 +70,6 @@ export default function ChecksPage() {
         title={messages.myChecks}
         actions={
           <>
-            {process.env.NEXT_PUBLIC_FORMATTING_PILOT === 'true' && (
-              <a className="pc-btn pc-btn-secondary" href="/formatting-pilot/index.html">
-                {locale === 'ar' ? 'فحص تنسيق الرسائل التجريبي' : 'Thesis formatting pilot'}
-              </a>
-            )}
             <Link className="pc-btn" href={`/${locale}/checks/new`}>
               <Icon name="plus" size={18} />
               {messages.newCheck}
@@ -138,7 +133,7 @@ export default function ChecksPage() {
               key: 'result',
               header: messages.resultLabel,
               cell: (check) =>
-                check.determination === null ? (
+                check.determination === null || check.documentFormat === 'PDF' ? (
                   <StatusBadge
                     status={check.status}
                     label={checkStageLabel(check.status, messages)}

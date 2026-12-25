@@ -15,20 +15,29 @@ vi.mock('next/navigation', () => ({
 // The purchase panel has its own suite (check-billing.spec); here it only has
 // to appear at the right moment.
 vi.mock('@/components/check-billing', () => ({
-  CheckPurchasePanel: () => <div data-testid="purchase-panel" />,
+  CheckPurchasePanel: ({ onConfirm }: { onConfirm: (quote: string) => void }) => (
+    <button data-testid="purchase-panel" onClick={() => onConfirm('quote')}>
+      Purchase
+    </button>
+  ),
 }));
 
 const api = vi.hoisted(() => ({
+  prepare: vi.fn(),
+  create: vi.fn(),
+  remember: vi.fn(),
   documents: vi.fn(),
   organizations: vi.fn(),
   documentTypes: vi.fn(),
   standards: vi.fn(),
 }));
 
+vi.mock('@/lib/unified-check', () => ({ preparePdf: api.prepare, rememberPdf: api.remember }));
 vi.mock('@/lib/api-client', async () => {
   const actual = await vi.importActual<ApiClientModule>('@/lib/api-client');
   return {
     ...actual,
+    checksApi: { ...actual.checksApi, create: api.create },
     documentsApi: { ...actual.documentsApi, list: api.documents },
     catalogueApi: {
       organizations: api.organizations,
@@ -203,7 +212,7 @@ describe('New check, step by step', () => {
   });
 });
 
-it('filters PDF standards, clears old choices and binds the layout review to the selected profile', async () => {
+it('filters PDF standards, clears old choices and uses only the selected profile for the comprehensive check', async () => {
   api.documents.mockResolvedValue({
     items: [
       {
@@ -241,17 +250,38 @@ it('filters PDF standards, clears old choices and binds the layout review to the
   choose('Citation style', 'APA7');
   expect(screen.getAllByRole('option', { name: /Format 1.6/ })).toHaveLength(1);
   choose(en.chooseStandard, '0');
-  expect(screen.getByLabelText('Thesis language')).toHaveValue('en');
-  expect(screen.getByLabelText('Thesis language')).toBeDisabled();
+  expect(screen.queryByLabelText('Thesis language')).toBeNull();
+  expect(screen.getByText(/One USD 5 check/)).toBeVisible();
   choose('PDF language', 'AR');
   expect(next()).toBeDisabled();
   expect(screen.queryByLabelText('Thesis language')).toBeNull();
   choose('Citation style', 'IEEE');
   choose(en.chooseStandard, '2');
-  expect(screen.getByLabelText('Thesis language')).toHaveValue('ar');
+  expect(screen.getByLabelText('PDF language')).toHaveValue('AR');
   choose('Citation style', 'APA7');
   expect(next()).toBeDisabled();
   choose('PDF language', 'general');
   choose(en.chooseStandard, '4');
   expect(next()).toBeEnabled();
+
+  choose('PDF language', 'EN');
+  choose('Citation style', 'APA7');
+  choose(en.chooseStandard, '0');
+  fireEvent.click(next());
+  api.prepare.mockRejectedValueOnce(new Error('PDF')).mockResolvedValueOnce({ ready: true });
+  api.create.mockResolvedValue({ id: 'one' });
+  const pay = screen.getByTestId('purchase-panel');
+  fireEvent.click(pay);
+  await screen.findByText(/No purchase was requested/);
+  expect(api.create).not.toHaveBeenCalled();
+  fireEvent.click(pay);
+  fireEvent.click(pay);
+  await waitFor(() => expect(api.remember).toHaveBeenCalledTimes(1));
+  expect(api.create).toHaveBeenCalledTimes(1);
+  expect(api.create).toHaveBeenCalledWith('v', '0', 'quote', expect.any(String));
+  expect(api.prepare).toHaveBeenCalledWith(
+    expect.objectContaining({ standardCode: 'REF1.EN.APA7.PDF.CE' }),
+    expect.anything(),
+    expect.any(Function),
+  );
 });

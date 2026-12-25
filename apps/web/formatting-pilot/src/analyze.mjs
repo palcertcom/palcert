@@ -154,7 +154,7 @@ export function summarize(items, links, view, page, ar, measure) {
     .filter(
       (t) =>
         t.y > h - 91 &&
-        Math.abs(t.x + t.w / 2 - w / 2) < 32 &&
+        Math.abs(t.x + t.w / 2 - w / 2) < 46 &&
         t.size <= 21 &&
         (label.test(t.s) || /^[0-9.]{1,5}$/.test(t.s)),
     )
@@ -236,6 +236,25 @@ export function summarize(items, links, view, page, ar, measure) {
     thin: body.length === 0 || !ink,
     a4: Math.abs(w * mm - 210) < 0.3 && Math.abs(h * mm - 297) < 0.3,
     hasAbstract: /abstract/i.test(first),
+    abstractLanguage: /^abstract\b/i.test(first)
+      ? 'EN'
+      : /^(?:ال)?ملخص(?:\s|$)/.test(first)
+        ? 'AR'
+        : null,
+    // Keep aggregate measurements, never the student's prose.
+    proseSizes: [
+      ...new Set(
+        body
+          .filter(
+            (t) =>
+              t.s.length >= 54 &&
+              (ar ? /[ء-ي]{3}/ : /[a-z]{3}/i).test(t.s) &&
+              t.size > 8 &&
+              t.size < 17,
+          )
+          .map((t) => Math.round(t.size * 10) / 10),
+      ),
+    ],
     hasContent: body.length > 4,
   };
 }
@@ -634,6 +653,21 @@ export function decide(pages, ar) {
   const sides = ['الأيسر', 'الأيمن', 'العلوي', 'السفلي'];
   const within = core.filter((t) => t.a4 && !t.thin && !t.separator && t.margins);
   stats.bodyPages = core.length;
+  stats.measured = within.length;
+  stats.eligible = core.filter((p) => !p.separator).length;
+  stats.numbered = reliable && declared?.intro && number(declared.letter) === 1;
+  stats.centered =
+    digits.length > 0 &&
+    main.filter((p) => !p.separator).every((p) => p.letter && p.offset != null);
+  stats.start = start.page;
+  stats.end = end;
+  stats.tableSizes = capsFor('table ');
+  stats.figureSizes = capsFor('figure ');
+  function capsFor(kind) {
+    return core
+      .filter((p) => p.caps.some((c) => c.id.startsWith(kind) && Math.abs(c.size - 12) > 0.15))
+      .map((p) => p.page);
+  }
   const refs = core.find((p) => p.refs)?.page ?? Infinity;
   const affected = new Set(),
     borderline = new Set();

@@ -380,3 +380,32 @@ describe('cancelling a check', () => {
     );
   });
 });
+
+it.each([
+  ['USD', '300'],
+  ['USD', '501'],
+  ['EUR', '500'],
+])('refuses a mismatched PDF quote %s %s', async (currency, minorUnits) => {
+  const onConfirm = vi.fn();
+  render(
+    <CheckPurchasePanel
+      unifiedPdf
+      locale="en"
+      onConfirm={onConfirm}
+      api={api('1000', { quote: vi.fn(async () => quote({ amount: { currency, minorUnits } })) })}
+    />,
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent('USD 5');
+  expect(screen.queryByRole('button', { name: en.confirmAndStart })).toBeNull();
+  expect(onConfirm).not.toHaveBeenCalled();
+});
+it('confirms one USD 5 document service for the entire PDF report', async () => {
+  const onConfirm = vi.fn();
+  const client = api('1000', {
+    quote: vi.fn(async () => quote({ amount: { currency: 'USD', minorUnits: '500' } })),
+  });
+  render(<CheckPurchasePanel unifiedPdf locale="en" onConfirm={onConfirm} api={client} />);
+  fireEvent.click(await screen.findByRole('button', { name: en.confirmAndStart }));
+  expect(client.quote).toHaveBeenCalledExactlyOnceWith('DOCUMENT_CHECK');
+  expect(onConfirm).toHaveBeenCalledExactlyOnceWith('quote-1');
+});
