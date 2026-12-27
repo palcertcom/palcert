@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { submittedReport, type Audience, type Revision } from '@/lib/submitted-report';
 import type { Locale } from '@/i18n/locales';
+import { ReportPaper } from './report-print';
 import { ReportTable } from './report-table';
 
 type Props = { revision: Revision; locale: Locale; audience: Audience };
@@ -38,20 +39,26 @@ function Preview({ revision, locale, audience }: Props) {
   }, [revision, organizationId, locale]);
   if (failed)
     return (
-      <p role="alert">
-        {ar
-          ? 'تعذّر فتح النسخة المقدّمة والتحقّق منها. أغلق المعاينة وأعد المحاولة.'
-          : 'Could not open and verify the submission. Close the preview and try again.'}
-      </p>
+      <>
+        <ReportPaper locale={locale} />
+        <p role="alert">
+          {ar
+            ? 'تعذّر فتح النسخة المقدّمة والتحقّق منها. أغلق المعاينة وأعد المحاولة.'
+            : 'Could not open and verify the submission. Close the preview and try again.'}
+        </p>
+      </>
     );
   if (!data)
     return (
-      <p role="status">
-        {ar
-          ? 'جارٍ التحقق من النسخة وتجهيز التقرير…'
-          : 'Verifying the submitted copy and preparing the report…'}{' '}
-        <progress max={1} value={progress} />
-      </p>
+      <>
+        <ReportPaper locale={locale} />
+        <p role="status">
+          {ar
+            ? 'جارٍ التحقق من النسخة وتجهيز التقرير…'
+            : 'Verifying the submitted copy and preparing the report…'}{' '}
+          <progress max={1} value={progress} />
+        </p>
+      </>
     );
   return (
     <ReportTable data={data} name={'PalCert-' + revision.id + '-' + locale} locale={locale}>

@@ -151,7 +151,7 @@ export default function CheckPage() {
         title={done ? messages.reportTitle : messages.processing}
         description={done ? messages.reportSubtitle : messages.processingHint}
         actions={
-          done ? (
+          done && check.documentFormat !== 'PDF' ? (
             <button type="button" className="secondary no-print" onClick={() => window.print()}>
               {messages.print}
             </button>
