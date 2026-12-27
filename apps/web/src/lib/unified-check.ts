@@ -1,3 +1,4 @@
+import { classifyReport } from './report-classification';
 import { referenceProfile } from '@palcert/contracts/standards/reference-profile';
 import { accountReport, pdfSource } from './check-layout';
 import type { CheckResponse, CheckRuleResultResponse } from './api-client';
@@ -129,9 +130,12 @@ export async function unifiedReport(
       : await preparePdf(check, signal, progress, local);
   signal.throwIfAborted();
   const module = await engine();
-  const report = module.checklist(
-    { ...account, code: check.standardCode, version: check.standardVersionLabel, mathStage },
-    scan,
+  const report = classifyReport(
+    module.checklist(
+      { ...account, code: check.standardCode, version: check.standardVersionLabel, mathStage },
+      scan,
+      locale,
+    ),
     locale,
   );
   return { report, make: () => module.tablePDF(report) };

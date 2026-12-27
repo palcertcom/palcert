@@ -1,3 +1,4 @@
+import { classifyReport } from './report-classification';
 import type { CheckReport } from '@palcert/contracts';
 import { referenceProfile } from '@palcert/contracts/standards/reference-profile';
 import { getChecksMessages } from '@/i18n/checks-messages';
@@ -163,7 +164,7 @@ export async function submittedReport(
   );
   signal.throwIfAborted();
   const report = {
-    ...module.checklist(account, scan, locale),
+    ...classifyReport(module.checklist(account, scan, locale), locale),
     reportDigest: r.reportHash,
   };
   return { report, make: () => module.tablePDF(report) };
