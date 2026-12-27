@@ -559,6 +559,13 @@ it('requires declaration at both stages and only defers an absent pre-defence ap
         'en',
       );
     expect(check([declaration, approval]).passed).toBe(true);
+    // The broad introductory text heuristic can match prose inside a recognised abstract.
+    const english = { page: 6, intro: true, digital: { readable: true, abstract: 'EN' } };
+    for (const abstracts of [[{ ...abstract, intro: true }], [english, abstract]]) {
+      expect(
+        digitalChecks([cover, declaration, approval, ...abstracts], {}, code, null),
+      ).toMatchObject({ 'MATH.ABSTRACT': { state: 'pass' } });
+    }
     expect(check([declaration]).passed).toBe(false);
     expect(check([declaration], 'unknown').passed).toBe(false);
     expect(check([declaration], 'pre-defence').passed).toBe(true);

@@ -430,7 +430,15 @@ export function digitalChecks(pages, stats = {}, code, refs) {
     const boundary =
       pages.find(
         (p) =>
-          p.page > 1 && (p.index || p.intro || p.digital?.chapter || p.digital?.referenceTitle),
+          p.page > 1 &&
+          (p.index ||
+            // A matched front-matter heading outranks a mention of “introduction” in prose.
+            (p.intro &&
+              !p.digital?.abstract &&
+              !p.digital?.mathDeclaration &&
+              !p.digital?.mathApproval) ||
+            p.digital?.chapter ||
+            p.digital?.referenceTitle),
       )?.page ?? (pages.at(-1)?.page ?? 0) + 1;
     const sheets = pages.filter(
       (p) => p.page > 1 && p.page < boundary && p.page <= 12 && !p.blank && !p.emptySheet,
