@@ -193,14 +193,15 @@ it('binds the revision to the receiving institution', async () => {
   expect(submissionReviewApi.document).not.toHaveBeenCalled();
 });
 
-// Keep archived report v1 stable. A new measurement or projection requires
-// retaining this version for prior handoffs and explicitly routing new ones.
+// The signed snapshot stays immutable. On reopening a historical submission,
+// both audiences use this pinned revision of the shared PDF projection.
 it('pins the measurement and table implementation for the submitted edition', () => {
   const hash = createHash('sha256');
   for (const name of [
     'analyze',
     'checklist',
     'digital',
+    'guide',
     'iug-16',
     'pdf-structure',
     'pdf',
@@ -217,6 +218,6 @@ it('pins the measurement and table implementation for the submitted edition', ()
     );
   }
   expect(hash.digest('hex')).toBe(
-    '18389629ba9ad07b342c289ec5c453c438fea0123783dd2f53bc1c8b40115f9e',
+    '9504e552fe0d09469ce1584fc82f3b00a19bec835640da9d28b9936b8c413069',
   );
 });

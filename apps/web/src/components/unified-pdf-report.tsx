@@ -13,7 +13,12 @@ export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; loca
   const math =
     check.standardVersionLabel === '1.7' &&
     /^IUG\.PDF\.(MASTER|PHD)\.MATH\.FRONT$/.test(check.standardCode);
-  const [stage, setStage] = useState<'final' | 'pre-defence'>('final');
+  const thesis =
+    check.standardVersionLabel === '1.7' &&
+    /^REF1\.(?:AR|EN)\.(?:APA7|OTHER|CHICAGO18NB)\.PDF\.IUG\.(?:MASTER|PHD)\.[A-Z0-9.]+$/.test(
+      check.standardCode,
+    );
+  const [stage, setStage] = useState<'final' | 'pre-defence'>(math ? 'final' : 'pre-defence');
   const [local, setLocal] = useState<File>();
   const [attempt, retry] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -101,11 +106,15 @@ export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; loca
         />
       }
     >
-      {math && (
+      {(math || thesis) && (
         <label>
-          {ar
-            ? 'مرحلة تسليم الرياضيات في التقرير الشخصي'
-            : 'Mathematics submission stage for this personal report'}
+          {thesis
+            ? ar
+              ? 'مرحلة الفحص الشخصي. التقديم الرسمي يطبّق شروط التسليم النهائي.'
+              : 'Personal check stage. Official submissions use final requirements.'
+            : ar
+              ? 'مرحلة تسليم الرياضيات في التقرير الشخصي'
+              : 'Mathematics submission stage for this personal report'}
           <select
             value={stage}
             onChange={(event) => {
