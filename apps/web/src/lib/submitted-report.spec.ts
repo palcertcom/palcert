@@ -126,6 +126,31 @@ it.each(['ar', 'en'] as const)(
     );
   },
 );
+it('presents insufficient evidence identically for both audiences without changing the stored digest', async () => {
+  const archived = JSON.stringify({
+    ...original,
+    ruleResults: [
+      ...original.ruleResults.slice(0, 1),
+      {
+        ...original.ruleResults[1],
+        outcome: 'INDETERMINATE',
+        ruleCode: 'CUSTOM',
+        guidanceAr: 'تحقق من العنوان.',
+      },
+    ],
+  });
+  setup(archived);
+  const reportHash = sha(archived);
+  const owner = await load({ ...author, reportHash }, 'ar');
+  const staff = await load({ ...reviewer, reportHash }, 'ar');
+  expect(owner.report).toEqual(staff.report);
+  expect(owner.report.reportDigest).toBe(reportHash);
+  expect(owner.report.totals).toEqual({ pass: 0, fail: 2 });
+  expect(owner.report.items[1]).toMatchObject({
+    state: 'fail',
+    note: expect.stringContaining('تحقق من العنوان.'),
+  });
+});
 it('does not request a document after a report mismatch', async () => {
   setup(bytes + ' ');
   await expect(load(author)).rejects.toThrow('DIGEST');
