@@ -705,3 +705,24 @@ it('does not add layout or margin placeholders to a size-only standard', () => {
     { id: 'PAGE.HEIGHT' },
   ]);
 });
+
+it('keeps a Chicago note-link warning on its own row without duplicating it', () => {
+  const input = {
+    code: 'REF1.AR.CHICAGO18NB.PDF.IUG.MASTER.HIST',
+    version: '1.7',
+    rules: [rule('CHI.NOTES')],
+  };
+  const report = checklist(
+    input,
+    { references: { style: 'CHICAGO18NB', review: [{ code: 'NOTES' }] } },
+    'en',
+  );
+  expect(report.items).toMatchObject([
+    {
+      id: 'CHI.NOTES',
+      state: 'review',
+      note: expect.stringContaining('links could not be confirmed'),
+    },
+  ]);
+  expect(report.passed).toBe(false);
+});

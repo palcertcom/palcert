@@ -535,6 +535,18 @@ export function checklist(account, scan, locale = 'ar') {
         ['YEAR', 'AMBIGUOUS', 'UNMATCHED', 'UNLINKED', 'NO_CITATIONS', 'SEPARATOR'].includes(x.code)
       )
         continue;
+      // Preserve a note-link warning on the existing Chicago row, once.
+      if (
+        a.style === 'CHICAGO18NB' &&
+        x.code === 'NOTES' &&
+        rows.get('CHI.NOTES')?.state === 'review'
+      ) {
+        rows.get('CHI.NOTES').note += t(
+          ' راجع أرقام الحواشي وبياناتها لعدم كفاية أدلة الربط.',
+          ' Check the note numbers and details. Their links could not be confirmed.',
+        );
+        continue;
+      }
       const id = rows.has(refMap[x.code]) ? refMap[x.code] : 'AUDIT.' + x.code;
       if (!groups.has(id)) groups.set(id, []);
       groups.get(id).push(x);
