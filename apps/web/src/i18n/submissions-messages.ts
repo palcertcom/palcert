@@ -132,7 +132,7 @@ const en: SubmissionsMessages = {
   willNotShare: 'What would not be shared',
   sharedItems: {
     SUBMITTED_DOCUMENT_VERSION: 'This exact version of your document',
-    TECHNICAL_REPORT: 'The technical report for this check',
+    TECHNICAL_REPORT: 'The technical report and a detailed table based on the submitted PDF',
     TECHNICAL_DETERMINATION: 'The technical determination',
     DETERMINISTIC_SCORE_AND_FINDINGS: 'The score and the rule-by-rule findings',
     STANDARD_AND_VERSION: 'The standard and version it was checked against',
@@ -211,7 +211,7 @@ const en: SubmissionsMessages = {
 
   evidenceTitle: 'Evidence',
   evidenceHint:
-    'The institution reads this exact copy. Nothing was regenerated, re-rendered or rebuilt.',
+    'The saved result is fixed. The PDF table uses only the submitted document and report.',
   documentHash: 'Document digest',
   reportHash: 'Report digest',
   evidenceHash: 'Evidence digest',
@@ -297,7 +297,7 @@ const ar: SubmissionsMessages = {
   willNotShare: 'ما لن تتم مشاركته',
   sharedItems: {
     SUBMITTED_DOCUMENT_VERSION: 'هذه النسخة بعينها من مستندك',
-    TECHNICAL_REPORT: 'التقرير الفني لهذا الفحص',
+    TECHNICAL_REPORT: 'التقرير الفني وجدول تفصيلي مستخرج من نسخة PDF المقدّمة عند توفرها',
     TECHNICAL_DETERMINATION: 'النتيجة الفنية',
     DETERMINISTIC_SCORE_AND_FINDINGS: 'الدرجة والنتائج قاعدةً بقاعدة',
     STANDARD_AND_VERSION: 'المعيار والإصدار الذي جرى الفحص وفقه',
@@ -367,7 +367,7 @@ const ar: SubmissionsMessages = {
   commentsEmpty: 'لا توجد ملاحظات بعد.',
 
   evidenceTitle: 'الأدلة',
-  evidenceHint: 'تقرأ الجهة هذه النسخة بعينها. لم يُعد توليد أي شيء أو بناؤه من جديد.',
+  evidenceHint: 'النتيجة المحفوظة ثابتة. يُعرض جدول PDF من نسخة المستند والتقرير المقدّمين فقط.',
   documentHash: 'بصمة المستند',
   reportHash: 'بصمة التقرير',
   evidenceHash: 'بصمة الأدلة',

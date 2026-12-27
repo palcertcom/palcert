@@ -2273,6 +2273,7 @@ export interface OfficialSubmissionResponse {
   readonly documentId: string;
   readonly documentName: string;
   readonly currentRevision: SubmissionRevisionResponse | null;
+  readonly previousRevisions?: readonly SubmissionRevisionResponse[];
   readonly revisionCount: number;
   readonly displayStatus: string;
   readonly createdAt: string;

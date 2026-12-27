@@ -1,5 +1,6 @@
 'use client';
 
+import { SubmittedReports } from '@/components/submitted-report';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -134,7 +135,7 @@ export default function SubmissionPage() {
     );
   }
 
-  if (submission === null) {
+  if (submission === null || submission.id !== submissionId) {
     return (
       <main className="pc-page">
         <p className="pc-back-link">
@@ -204,6 +205,13 @@ export default function SubmissionPage() {
                 </section>
               )}
 
+              <SubmittedReports
+                key={submission.id}
+                locale={locale}
+                audience={{ reviewer: false }}
+                currentId={revision.id}
+                revisions={[revision, ...(submission.previousRevisions ?? [])]}
+              />
               <DecisionHistory locale={locale} events={events} />
               <InstitutionComments locale={locale} comments={comments} />
             </>
@@ -235,9 +243,11 @@ export default function SubmissionPage() {
                 <button type="button" className="secondary" onClick={() => void open('document')}>
                   {messages.downloadDocument}
                 </button>
-                <button type="button" className="secondary" onClick={() => void open('report')}>
-                  {messages.downloadReport}
-                </button>
+                {revision.documentFormat !== 'PDF' && (
+                  <button type="button" className="secondary" onClick={() => void open('report')}>
+                    {messages.downloadReport}
+                  </button>
+                )}
               </div>
             </section>
           </aside>

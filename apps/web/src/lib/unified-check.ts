@@ -1,6 +1,6 @@
 import { referenceProfile } from '@palcert/contracts/standards/reference-profile';
 import { accountReport, pdfSource } from './check-layout';
-import type { CheckResponse } from './api-client';
+import type { CheckResponse, CheckRuleResultResponse } from './api-client';
 import type { Locale } from '@/i18n/locales';
 
 export type Checklist = {
@@ -20,6 +20,19 @@ export type Checklist = {
   }[];
 };
 type Progress = (page: number, count: number) => void;
+type RenderRule = Pick<
+  CheckRuleResultResponse,
+  | 'ruleCode'
+  | 'severity'
+  | 'blocking'
+  | 'evaluationMode'
+  | 'outcome'
+  | 'requiresReview'
+  | 'displayOrder'
+  | 'indeterminateFactCount'
+  | 'totalViolationCount'
+  | 'violationsTruncated'
+>;
 type Engine = {
   measure: (
     file: File,
@@ -30,7 +43,15 @@ type Engine = {
     progress: Progress,
   ) => Promise<unknown>;
   checklist: (
-    report: Awaited<ReturnType<typeof accountReport>> & {
+    report: {
+      rules: RenderRule[];
+      findings: { code: string; pages: number[] }[];
+      id: string;
+      name: string;
+      date: string;
+      standard: string;
+      footer: string;
+      verdict: string;
       code: string;
       version: string;
       mathStage?: string;
@@ -40,7 +61,7 @@ type Engine = {
   ) => Checklist;
   tablePDF: (report: Checklist) => Promise<Blob>;
 };
-async function engine(): Promise<Engine> {
+export async function engine(): Promise<Engine> {
   const path = '/check-layout/unified.mjs';
   return import(/* webpackIgnore: true */ path);
 }
