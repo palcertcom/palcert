@@ -1,5 +1,6 @@
 'use client';
 
+import { checkCode, checkProfile } from '@/lib/standard-profile';
 import { referenceProfile, profileLabel } from '@palcert/contracts/standards/reference-profile';
 import Link from 'next/link';
 import { ReferenceReview } from './reference-review';
@@ -136,7 +137,11 @@ export function ReportDownload({
   );
 }
 
-export function PdfLayout({
+export function PdfLayout(props: Parameters<typeof InstitutionLayout>[0]) {
+  if (props.check && checkProfile(props.check)?.kind !== 'thesis') return null;
+  return <InstitutionLayout {...props} />;
+}
+function InstitutionLayout({
   documentId,
   versionId,
   name,
@@ -158,7 +163,7 @@ export function PdfLayout({
   const [state, setState] = useState<'closed' | 'fetching' | 'reading' | 'ready' | 'error'>(
     'closed',
   );
-  const code = check?.standardCode ?? selectedCode ?? '';
+  const code = check ? checkCode(check) : (selectedCode ?? '');
   const required = referenceProfile(code);
   const [lang, setLang] = useState(required?.language.toLowerCase() ?? 'auto');
   const [side, setSide] = useState('before');

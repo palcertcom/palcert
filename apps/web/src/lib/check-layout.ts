@@ -1,3 +1,4 @@
+import { checkCode } from '@/lib/standard-profile';
 import { profileLabel, referenceProfile } from '@palcert/contracts/standards/reference-profile';
 import {
   checksApi,
@@ -224,7 +225,7 @@ export async function accountReport(check: CheckResponse, stage?: string) {
       [String(review.length), 'قواعد تحتاج إلى تحقق'],
     ],
     stats: { corrections: [] },
-    profile: profileLabel(check.standardCode, 'ar'),
+    profile: profileLabel(checkCode(check), 'ar'),
     note: 'المواضع بحسب ما أمكن قياسه. تُعرض أول مقارنة متاحة لكل قاعدة. راجع تفاصيل الفحص لبقية المواضع.',
   };
 }
@@ -239,6 +240,9 @@ export interface ReferenceAudit {
   checkId: string;
   versionId: string;
   standardCode: string;
+  organizationId: string;
+  standardId: string;
+  standardVersionId: string;
   style: string;
   format: string;
   entries: number;
@@ -254,8 +258,11 @@ export async function checkReferences(
   signal: AbortSignal,
   local?: File,
 ): Promise<ReferenceAudit> {
-  const profile = referenceProfile(check.standardCode);
+  const profile = referenceProfile(checkCode(check));
   if (
+    !check.organizationId ||
+    !check.standardId ||
+    !check.standardVersionId ||
     !profile ||
     profile.style === 'OTHER' ||
     check.status !== 'COMPLETED' ||
@@ -281,17 +288,26 @@ export async function checkReferences(
     checkId: check.id,
     versionId: check.documentVersionId,
     standardCode: check.standardCode,
+    organizationId: check.organizationId,
+    standardId: check.standardId,
+    standardVersionId: check.standardVersionId,
   };
 }
 
 export function auditSection(check: CheckResponse, audit: ReferenceAudit) {
-  const profile = referenceProfile(check.standardCode);
+  const profile = referenceProfile(checkCode(check));
   if (
+    !check.organizationId ||
+    !check.standardId ||
+    !check.standardVersionId ||
     !profile ||
     profile.style === 'OTHER' ||
     profile.style !== audit.style ||
     check.id !== audit.checkId ||
     check.documentVersionId !== audit.versionId ||
+    check.organizationId !== audit.organizationId ||
+    check.standardId !== audit.standardId ||
+    check.standardVersionId !== audit.standardVersionId ||
     check.standardCode !== audit.standardCode ||
     check.documentFormat !== audit.format
   )
@@ -301,7 +317,7 @@ export function auditSection(check: CheckResponse, audit: ReferenceAudit) {
     verdict: audit.findings.length ? 'fail' : 'review',
     subtitle:
       'فحص إضافي للمراجع • ' +
-      profileLabel(check.standardCode, 'ar') +
+      profileLabel(checkCode(check), 'ar') +
       ' • ' +
       audit.format +
       ' • نسخة ' +

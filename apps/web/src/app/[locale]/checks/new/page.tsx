@@ -1,6 +1,11 @@
 'use client';
 
-import { profileLabel, referenceProfile } from '@palcert/contracts/standards/reference-profile';
+import { catalogueCode } from '@/lib/standard-profile';
+import {
+  profileLabel,
+  referenceProfile,
+  organizationReferenceCode,
+} from '@palcert/contracts/standards/reference-profile';
 import Link from 'next/link';
 import { PdfCatalogueFields } from '@/components/reference-profile';
 import { preparePdf, rememberPdf } from '@/lib/unified-check';
@@ -173,13 +178,19 @@ export default function NewCheckPage() {
   const selected = documents.find((item) => item.id === documentId);
 
   const pdf = selected?.latestVersion?.detectedFormat === 'PDF';
-  const catalogue = standards.filter((item) =>
-    pdf ? item.code !== 'IUG.PHD.EN.WORD.CE' : !/^REF1\.(AR|EN)\.[A-Z0-9]+\.PDF\./.test(item.code),
+  const catalogue = standards.filter(
+    (item) =>
+      item.organizationId === organizationId &&
+      item.documentTypeId === documentTypeId &&
+      !!item.standardVersionId &&
+      (pdf
+        ? organizationReferenceCode(item.code, item.organizationId) !== 'IUG.PHD.EN.WORD.CE'
+        : !/^REF1\.(AR|EN)\.[A-Z0-9]+\.PDF\./.test(catalogueCode(item))),
   );
-  const pickProfile = pdf && catalogue.some((item) => referenceProfile(item.code));
+  const pickProfile = pdf && catalogue.some((item) => referenceProfile(catalogueCode(item)));
   const options = pickProfile
     ? catalogue.filter((item) => {
-        const profile = referenceProfile(item.code);
+        const profile = referenceProfile(catalogueCode(item));
         return profile
           ? profile.language === language && profile.style === style
           : language === 'general';
@@ -201,6 +212,8 @@ export default function NewCheckPage() {
     const target = {
       documentId: selected.id,
       documentVersionId: versionId,
+      organizationId: standard.organizationId,
+      standardId: standard.id,
       standardVersionId: standard.standardVersionId,
       standardCode: standard.code,
       standardVersionLabel: standard.versionLabel,
@@ -243,7 +256,7 @@ export default function NewCheckPage() {
   const standardName = (item: CatalogueStandardResponse): string =>
     [
       `${locale === 'ar' ? item.nameAr : item.nameEn} ${item.versionLabel}`,
-      profileLabel(item.code, locale),
+      profileLabel(catalogueCode(item), locale),
     ]
       .filter(Boolean)
       .join(' · ');
@@ -380,7 +393,7 @@ export default function NewCheckPage() {
             {pickProfile && (
               <PdfCatalogueFields
                 locale={locale}
-                codes={catalogue.map((item) => item.code)}
+                codes={catalogue.map(catalogueCode)}
                 language={language}
                 style={style}
                 select={(lang, method) => {
@@ -420,7 +433,7 @@ export default function NewCheckPage() {
               : 'One USD 5 check covers standard rules, layout and supported reference checks. Your browser reads this version. Reopening and downloading the report are free.'}
           </p>
         )}
-        {step >= 2 && standard && referenceProfile(standard.code) && (
+        {step >= 2 && standard && referenceProfile(catalogueCode(standard)) && (
           <p className="pc-hint">
             {locale === 'ar'
               ? 'نمط التوثيق متطلب للمعيار. تنطبق نتيجة الفحص على القواعد المقاسة فقط. لا تثبت مطابقة كل مرجع أو حاشية.'

@@ -42,3 +42,11 @@ describe('citation profile validation', () => {
     expect(validateRuleSet([styleRule('APA_6')], 'LEGACY').valid).toBe(true);
   });
 });
+
+it('validates the issuing organization without imposing a copied institutional code on other publishers', () => {
+  const code = 'REF1.EN.APA7.PDF.IUG.MASTER.CENG';
+  const rules = [styleRule('CHICAGO')];
+  expect(validateRuleSet(rules, code, '10a057e9-a5c6-41fa-adb7-fb2aca28e514').valid).toBe(false);
+  expect(validateRuleSet(rules, code, 'different-owner').valid).toBe(true);
+  expect(validateRuleSet(rules, 'REF1.EN.APA7.PDF.CENG', 'different-owner').valid).toBe(false);
+});

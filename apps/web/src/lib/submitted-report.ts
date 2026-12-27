@@ -1,3 +1,4 @@
+import { referenceCode } from '../../formatting-pilot/src/standard-profile.mjs';
 import { classifyReport } from './report-classification';
 import type { CheckReport } from '@palcert/contracts';
 import { referenceProfile } from '@palcert/contracts/standards/reference-profile';
@@ -69,6 +70,9 @@ export function snapshotAccount(a: CheckReport, r: Revision, locale: Locale) {
   const { standard: s, document: d, ruleResults: rows } = a;
   const { standard, technical } = r;
   if (
+    !a.organization?.organizationId ||
+    !s.standardId ||
+    !s.standardVersionId ||
     d.format !== 'PDF' ||
     d.sha256 !== r.documentSha256 ||
     a.evaluationHash !== r.evaluationHash ||
@@ -90,6 +94,9 @@ export function snapshotAccount(a: CheckReport, r: Revision, locale: Locale) {
   const label = getChecksMessages(locale).determinations[a.determination];
   if (!label) throw Error('DETERMINATION');
   return {
+    organizationId: a.organization.organizationId,
+    standardId: s.standardId,
+    standardVersionId: s.standardVersionId,
     rules: rows.map((rule) => ({
       ...rule,
       violationsTruncated: rule.truncated,
@@ -158,9 +165,10 @@ export async function submittedReport(
     file,
     account.code,
     account.version,
-    referenceProfile(account.code),
+    referenceProfile(referenceCode(account)),
     signal,
     progress,
+    account,
   );
   signal.throwIfAborted();
   const report = {

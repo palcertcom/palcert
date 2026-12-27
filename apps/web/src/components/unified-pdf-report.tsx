@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import type { CheckResponse } from '@/lib/api-client';
 import type { Locale } from '@/i18n/locales';
+import { checkProfile } from '@/lib/standard-profile';
 import { unifiedReport } from '@/lib/unified-check';
 import { SaveCopy } from './check-layout';
 import { ReportPaper } from './report-print';
@@ -10,14 +11,9 @@ import { ReportTable } from './report-table';
 export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; locale: Locale }) {
   const ar = locale === 'ar';
   const [data, setData] = useState<Awaited<ReturnType<typeof unifiedReport>>>();
-  const math =
-    check.standardVersionLabel === '1.7' &&
-    /^IUG\.PDF\.(MASTER|PHD)\.MATH\.FRONT$/.test(check.standardCode);
-  const thesis =
-    check.standardVersionLabel === '1.7' &&
-    /^REF1\.(?:AR|EN)\.(?:APA7|OTHER|CHICAGO18NB)\.PDF\.IUG\.(?:MASTER|PHD)\.[A-Z0-9.]+$/.test(
-      check.standardCode,
-    );
+  const profile = checkProfile(check);
+  const math = profile?.kind === 'math',
+    thesis = profile?.kind === 'thesis' && !profile.legacy;
   const [stage, setStage] = useState<'final' | 'pre-defence'>(math ? 'final' : 'pre-defence');
   const [local, setLocal] = useState<File>();
   const [attempt, retry] = useState(0);

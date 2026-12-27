@@ -1,3 +1,4 @@
+import { formats } from './standard-settings.mjs';
 import { guidePage, captionSide } from './guide.mjs';
 import { captionParts } from './pdf-structure.mjs';
 // Page-local observations only. No PDF text, names, or image buffers reach
@@ -17,9 +18,9 @@ function describeFont(page, key) {
     const name = (font?.name || '').replace(/^[A-Z]{6}\+/, '').replace(/[\s_-]/g, '');
     if (!name || /^(sansserif|serif|monospace|unknown)$/i.test(name)) return {};
     return {
-      family: /^TimesNewRoman/i.test(name)
+      family: formats.EN.fonts.EN.test(name)
         ? 'EN'
-        : /^SimplifiedArabic/i.test(name)
+        : formats.AR.fonts.AR.test(name)
           ? 'AR'
           : 'other',
       bold: !!font.bold || /bold|black|,bd/i.test(name),
@@ -166,10 +167,7 @@ export function observePage(items, view, summary, page, raw, code, ink) {
           );
     const when = lines.find((r) => date.test(r.text) && month.test(r.text));
     result.cover = {
-      university:
-        /islamic university (?:of |in )?gaza|الجامعة الإسلامية (?:بغزة|في غزة)|الجامعة الاسلامية بغزة/i.test(
-          str,
-        ),
+      university: formats.EN.university.test(str),
       faculty: /faculty|college|كلية/i.test(str),
       graduate: /graduate (affairs|studies)|postgraduate|الدراسات العليا/i.test(str),
       phd: /doctor of philosophy|doctorate|doctoral|ph\.?\s*d\.?\b|دكتوراه/i.test(str),
@@ -199,7 +197,10 @@ export function observePage(items, view, summary, page, raw, code, ink) {
       lines.length <= 2 &&
       lines.every(
         (r) =>
-          near(r.size, 16) && r.bold && near(r.center, width / 2 - 7, 15) && r.text.length < 120,
+          near(r.size, formats.AR.chapter) &&
+          r.bold &&
+          near(r.center, width / 2 - 7, 15) &&
+          r.text.length < 120,
       )
     )
       result.arabicDivider = true;
@@ -402,6 +403,7 @@ export function digitalChecks(pages, stats = {}, code, refs) {
   const out = {};
   const ar = code.startsWith('REF1.AR.');
   const lang = ar ? 'AR' : 'EN';
+  const settings = formats[lang];
   const first = pages[0]?.digital;
   const list = pages.filter((p) => p.digital);
   const pgs = (ps) => ps.map((p) => p.page);
@@ -435,7 +437,9 @@ export function digitalChecks(pages, stats = {}, code, refs) {
     return r.family === language && (!bold || r.bold);
   };
   const cover = first?.cover;
-  const front = list.filter((p) => p.page > 1 && p.page < (stats?.start || 12) && p.page !== 3);
+  const front = list.filter(
+    (p) => p.page > 1 && p.page < (stats?.start || 12) && p.page !== settings.reservedPage,
+  );
   const coverRead = first?.readable && cover;
   const degree = code.includes('.PHD.') ? cover?.phd : cover?.master;
   if (code.startsWith('IUG.PDF.')) {
@@ -507,11 +511,16 @@ export function digitalChecks(pages, stats = {}, code, refs) {
       inspect(
         'COVER.TITLE.' + key,
         runs.map((r) => ({ ...r, page: 1 })),
-        (r) => face(r, key, key === 'AR' && !ar ? (first.guide ? 16 : 0) : 20),
+        (r) =>
+          face(
+            r,
+            key,
+            key === 'AR' ? (ar || first.guide ? settings.arabicTitle : 0) : settings.englishTitle,
+          ),
       );
     }
-    put('COVER.AUTHOR', cover.author ? face(cover.author, lang, 16) : null, [1]);
-    if (cover.when) put('COVER.DATE', face(cover.when, lang, 14), [1]);
+    put('COVER.AUTHOR', cover.author ? face(cover.author, lang, settings.author) : null, [1]);
+    if (cover.when) put('COVER.DATE', face(cover.when, lang, settings.date), [1]);
     else skip('COVER.DATE');
   }
   const abstracts = front.filter((p) => p.digital.abstract);
@@ -586,7 +595,7 @@ export function digitalChecks(pages, stats = {}, code, refs) {
   const collect = (key, ps = prosePages) =>
     ps.flatMap((p) => p.digital[key].map((r) => ({ ...r, page: p.page, width: p.digital.width })));
   const prose = collect('prose').filter((r) => r.lang === lang);
-  const bodySize = ar ? 14 : 12;
+  const bodySize = settings.body;
   inspect('BODY.SIZE', prose, (r) => near(r.size, bodySize));
   inspect('BODY.FONT', prose, (r) => face(r, lang, 0, false));
   const blocks = collect('blocks').filter((r) => r.lang === lang);
@@ -600,7 +609,7 @@ export function digitalChecks(pages, stats = {}, code, refs) {
     // A page starting after a heading/blank or a short page is a new paragraph.
     return !previous?.digital?.endsWithBody;
   });
-  inspect('BODY.INDENT', indents, (r) => near(r.indent, 72 / 2.54, 2));
+  inspect('BODY.INDENT', indents, (r) => near(r.indent, (settings.indentMm * 72) / 25.4, 2));
   // Suppress only a repeated divider. A standalone bad heading still fails.
   const chapters = main.filter(
     (p) =>
@@ -615,7 +624,7 @@ export function digitalChecks(pages, stats = {}, code, refs) {
   inspect('HEAD.CHAPTER', chapters, (p) => {
     const r = p.digital.chapter;
     if (
-      !near(r.size, ar ? 16 : 14) ||
+      !near(r.size, settings.chapter) ||
       !near(r.center, p.digital.width / 2 + (ar ? -7 : 7), 15) ||
       r.y > p.digital.height * 0.7
     )
@@ -647,8 +656,10 @@ export function digitalChecks(pages, stats = {}, code, refs) {
         return (
           c.placement !== false &&
           c.serial === next &&
-          near(c.size, 12) &&
-          (ar ? near(c.center, c.width / 2 - 7, 15) : near(c.x, (35 * 72) / 25.4, 6))
+          near(c.size, settings.caption) &&
+          (ar
+            ? near(c.center, c.width / 2 - 7, 15)
+            : near(c.x, (settings.margins[0] * 72) / 25.4, 6))
         );
       },
       true,
@@ -658,13 +669,19 @@ export function digitalChecks(pages, stats = {}, code, refs) {
   inspect(
     'TABLE.SIZE',
     cells,
-    (r) => r.size >= (ar ? 11 : 9) - 0.35 && r.size <= (ar ? 14 : 12) + 0.35,
+    (r) =>
+      r.size >= settings.cellMin - settings.tolerance &&
+      r.size <= settings.cellMax + settings.tolerance,
     !caps.some((c) => c.type === 'table'),
   );
   inspect(
     'EQUATION.SIZE',
     collect('equations'),
-    (r) => near(r.size, 12) || (r.wide && r.size >= 8.65 && r.size <= 12.35),
+    (r) =>
+      near(r.size, settings.equation) ||
+      (r.wide &&
+        r.size >= settings.wideMinimum - settings.tolerance &&
+        r.size <= settings.equation + settings.tolerance),
     true,
   );
   inspect(
@@ -760,7 +777,7 @@ export function digitalChecks(pages, stats = {}, code, refs) {
     inspect(
       'REF.AR.INDENT',
       indented,
-      (r) => near(r.delta, (0.63 * 72) / 2.54, 2),
+      (r) => near(r.delta, (settings.hangingMm * 72) / 25.4, 2),
       referenceRows.length > 0,
     );
   }

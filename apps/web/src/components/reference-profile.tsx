@@ -1,5 +1,6 @@
 import {
   referenceStyles,
+  organizationReferenceCode,
   referenceProfile,
   profileLabel,
   type ReferenceProfile,
@@ -20,11 +21,13 @@ export function profileCode(code: string, profile: ReferenceProfile | null) {
 }
 
 export function ProfileFields({
+  organizationId,
   code,
   profile,
   change,
   locale,
 }: {
+  organizationId?: string;
   code: string;
   profile: ReferenceProfile | null;
   change: (value: ReferenceProfile | null) => void;
@@ -38,7 +41,13 @@ export function ProfileFields({
     <fieldset className="pc-field">
       <legend>{ar ? 'لغة الرسالة ونمط التوثيق' : 'Thesis language and citation style'}</legend>
       {readOnly ? (
-        <p>{profileLabel(base, locale) || base}</p>
+        <p>
+          {organizationId && !organizationReferenceCode(base, organizationId)
+            ? ar
+              ? 'هذا الرمز لا يستورد إعدادات مؤسسة أخرى. ستطبّق قواعد الإصدار الخاص بمؤسستك.'
+              : 'This code does not import another institution’s settings. Only the rules of your own version apply.'
+            : profileLabel(base, locale) || base}
+        </p>
       ) : (
         <>
           <label>

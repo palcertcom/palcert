@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { checklist } from '../../formatting-pilot/src/checklist.mjs';
+import { measuredChecklist as checklist } from './standard-profile.fixture';
 import { classifyReport } from './report-classification';
 import type { Checklist } from './unified-check';
 

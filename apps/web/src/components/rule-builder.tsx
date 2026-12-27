@@ -251,7 +251,23 @@ export interface FieldIssue {
   readonly message: string;
 }
 
+// Property names and units match the shared document-property registry.
+// Values and tolerances come only from the author of this draft version.
 const layoutOptions = {
+  pageWidth: { category: 'PAGE_SETUP', unit: 'MILLIMETRE', types: ['PAGE'] },
+  pageHeight: { category: 'PAGE_SETUP', unit: 'MILLIMETRE', types: ['PAGE'] },
+  pageCount: { category: 'PAGINATION', unit: 'PAGES', types: ['DOCUMENT'] },
+  wordCount: { category: 'DOCUMENT_METADATA', unit: 'WORDS', types: ['DOCUMENT'] },
+  fontFamily: { category: 'TYPOGRAPHY', unit: 'TEXT', types: ['PARAGRAPH', 'HEADING'] },
+  fontSize: { category: 'TYPOGRAPHY', unit: 'POINT', types: ['PARAGRAPH', 'HEADING'] },
+  fontEmbedded: { category: 'TYPOGRAPHY', unit: '', types: ['PARAGRAPH', 'HEADING'] },
+  bold: { category: 'TYPOGRAPHY', unit: '', types: ['PARAGRAPH', 'HEADING'] },
+  lineSpacing: { category: 'SPACING', unit: 'POINT', types: ['PARAGRAPH'] },
+  observedContentInsetTop: { category: 'MARGINS', unit: 'MILLIMETRE', types: ['PAGE'] },
+  observedContentInsetBottom: { category: 'MARGINS', unit: 'MILLIMETRE', types: ['PAGE'] },
+  observedContentInsetRight: { category: 'MARGINS', unit: 'MILLIMETRE', types: ['PAGE'] },
+  observedContentInsetLeft: { category: 'MARGINS', unit: 'MILLIMETRE', types: ['PAGE'] },
+
   equationRunSize: { category: 'EQUATIONS', unit: 'POINT', types: ['EQUATION'] },
   referenceThirdPageBlank: { category: 'PAGINATION', unit: '', types: ['DOCUMENT'] },
   referenceNumberingContinuous: { category: 'PAGINATION', unit: '', types: ['DOCUMENT'] },

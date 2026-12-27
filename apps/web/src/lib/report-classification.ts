@@ -197,11 +197,22 @@ export function classifyReport(report: Checklist, locale: Locale) {
     // generic hint. Replace that hint only, keeping any location evidence.
     const original = row.note.replace(/^(تعذّر القياس|Unverified)\s*•\s*/u, '').trim();
     const detail =
-      row.id === 'AUDIT.NO_LIST' && original.startsWith('المستند ' + row.title + ' • ')
+      report.profileKind &&
+      row.id === 'AUDIT.NO_LIST' &&
+      original.startsWith('المستند ' + row.title + ' • ')
         ? ''
         : original;
     const reason = ar ? 'لم تثبت المطابقة.' : 'Compliance could not be verified.';
-    const note = [reason, detail, nextStep(row.id, ar)].filter(Boolean).join(' ');
+    // Generic standards own both the rule and its correction, even when a
+    // code happens to coincide with an institutional guide.
+    const remedy = report.profileKind
+      ? nextStep(row.id, ar)
+      : detail
+        ? ''
+        : ar
+          ? 'راجع متطلبات البند مع المؤسسة.'
+          : 'Check this requirement with the institution.';
+    const note = [reason, detail, remedy].filter(Boolean).join(' ');
     return { ...row, state: 'fail' as const, note };
   });
   const pass = items.filter((r) => r.state === 'pass').length;

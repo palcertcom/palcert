@@ -3,6 +3,7 @@
 import { ProfileFields, profileCode, pdfPresets } from '@/components/reference-profile';
 import {
   profileLabel,
+  organizationReferenceCode,
   type ReferenceProfile,
 } from '@palcert/contracts/standards/reference-profile';
 import Link from 'next/link';
@@ -147,13 +148,21 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
       header: locale === 'ar' ? 'اسم المعيار' : 'Standard name',
       primary: true,
       preview: (row) =>
-        [row.nameAr, row.nameEn, profileLabel(row.code, locale)].filter(Boolean).join(' · '),
+        [
+          row.nameAr,
+          row.nameEn,
+          profileLabel(organizationReferenceCode(row.code, organizationId), locale),
+        ]
+          .filter(Boolean)
+          .join(' · '),
       cell: (standard) => (
         <span className="pc-cell-stack">
           <Link href={`${base}/${standard.id}`} dir="auto">
             {locale === 'ar' ? standard.nameAr || standard.nameEn : standard.nameEn}
           </Link>
-          <small>{profileLabel(standard.code, locale)}</small>
+          <small>
+            {profileLabel(organizationReferenceCode(standard.code, organizationId), locale)}
+          </small>
           {standard.nameAr && (
             <span className="pc-hint" dir="auto" lang={locale === 'ar' ? 'en' : 'ar'}>
               {locale === 'ar' ? standard.nameEn : standard.nameAr}
@@ -363,7 +372,13 @@ function StandardsSection({ organizationId, permissions, locale }: OrganizationS
             </div>
             <div className="pc-field">
               {!preset && (
-                <ProfileFields code={code} profile={profile} change={setProfile} locale={locale} />
+                <ProfileFields
+                  organizationId={organizationId}
+                  code={code}
+                  profile={profile}
+                  change={setProfile}
+                  locale={locale}
+                />
               )}
               <label htmlFor="standardNameEn">{messages.nameEn}</label>
               <input

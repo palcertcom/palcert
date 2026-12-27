@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { structuredText, captionParts } from '../../formatting-pilot/src/pdf-structure.mjs';
 import { auditReferences } from '../../formatting-pilot/src/reference-audit.mjs';
 import { digitalChecks, observePage } from '../../formatting-pilot/src/digital.mjs';
-import { checklist } from '../../formatting-pilot/src/checklist.mjs';
+import { measuredChecklist as checklist } from './standard-profile.fixture';
 
 const rule = (ruleCode: string, outcome = 'INDETERMINATE') => ({
   ruleCode,
