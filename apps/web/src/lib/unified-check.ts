@@ -14,7 +14,7 @@ export type Checklist = {
   items: {
     serial: number;
     id: string;
-    state: 'pass' | 'fail' | 'review' | 'na';
+    state: 'pass' | 'fail' | 'review';
     title: string;
     note: string;
   }[];

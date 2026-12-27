@@ -135,16 +135,28 @@ export function checklist(account, scan, locale = 'ar') {
     r.state = state;
     r.note = pageNote(ps) + [note, state === 'pass' ? '' : r.guidance].filter(Boolean).join(' ');
   }
-  if (language) {
+  const hasLayout =
+    legacy ||
+    rules.some(({ ruleCode }) =>
+      /^(?:PDF\.INSET\.|PAGE\.MARGINS$|(?:COVER|FRONT|ABSTRACT|BODY|HEAD|NUMBER|TABLE|EQUATION|FIG|TOC|LISTS|ORDER)\.)/.test(
+        ruleCode,
+      ),
+    );
+  if (language && hasLayout) {
     const arabic = language === 'AR';
     const find = (k) => issues.find((x) => x.code === k);
     const matches = layout && layout.lang === language.toLowerCase();
     // Replace only advisory whole-page ink probes. The binding edge mirrors
     // with language. Covers, separator sheets, footers and appendices are not body.
     const margins = rows.get('PAGE.MARGINS');
-    if (margins && !margins.locked) rows.delete('PAGE.MARGINS');
+    const expandMargins = margins && !margins.locked && margins.state !== 'na';
+    if (expandMargins) rows.delete('PAGE.MARGINS');
     sides.forEach((side, i) => {
       const id = 'PDF.INSET.' + side;
+      // A combined guide margin can be detailed by side. A guide without
+      // that requirement must not acquire unrelated margin checks.
+      if (!legacy && !expandMargins && !rows.has(id)) return;
+      if (rows.get(id)?.state === 'na') return;
       if (rows.get(id)?.locked) return;
       const mm = (arabic ? 1 : 0) === i ? 35 : 30;
       const name = t(['الأيسر', 'الأيمن', 'العلوي', 'السفلي'][i], side.toLowerCase());
@@ -250,6 +262,12 @@ export function checklist(account, scan, locale = 'ar') {
           t('قياسات متفاوتة في سطور طويلة.', 'Long lines vary in size.'),
         );
       for (const key of ['language', 'body', 'scan', 'image', 'appendix', 'prelimMargins']) {
+        if (
+          (key === 'prelimMargins' || key === 'appendix') &&
+          !margins &&
+          !sides.some((side) => rows.has('PDF.INSET.' + side))
+        )
+          continue;
         const x = find(key);
         if (!x) continue;
         const english = {
@@ -498,8 +516,15 @@ export function checklist(account, scan, locale = 'ar') {
     }
   }
 
+  // Diagnostics belong to the selected reference profile only. In
+  // particular, a different draft must not add its notes to mathematics.
   const a = scan?.references;
-  if (a) {
+  const referenceStyle = /^REF1\.(?:AR|EN)\.([^.]+)\./.exec(code)?.[1];
+  if (
+    a &&
+    !math &&
+    (!referenceStyle || (referenceStyle !== 'OTHER' && a.style === referenceStyle))
+  ) {
     const list = [...(a.findings || []), ...(a.review || [])];
     // A previously loaded reader can still supply obsolete citation diagnostics.
     const bibliographyOnly = a.style?.startsWith('APA') || code.includes('.APA7.');
@@ -510,6 +535,18 @@ export function checklist(account, scan, locale = 'ar') {
         ['YEAR', 'AMBIGUOUS', 'UNMATCHED', 'UNLINKED', 'NO_CITATIONS', 'SEPARATOR'].includes(x.code)
       )
         continue;
+      // Preserve a note-link warning on the existing Chicago row, once.
+      if (
+        a.style === 'CHICAGO18NB' &&
+        x.code === 'NOTES' &&
+        rows.get('CHI.NOTES')?.state === 'review'
+      ) {
+        rows.get('CHI.NOTES').note += t(
+          ' راجع أرقام الحواشي وبياناتها لعدم كفاية أدلة الربط.',
+          ' Check the note numbers and details. Their links could not be confirmed.',
+        );
+        continue;
+      }
       const id = rows.has(refMap[x.code]) ? refMap[x.code] : 'AUDIT.' + x.code;
       if (!groups.has(id)) groups.set(id, []);
       groups.get(id).push(x);
@@ -538,7 +575,9 @@ export function checklist(account, scan, locale = 'ar') {
     const pos = preferred.indexOf(id);
     return pos < 0 ? (id.startsWith('CITATION.') ? 100 : 50) : pos;
   };
-  const values = [...rows.values()];
+  // Project only after all evidence and stage decisions have been applied.
+  // The same sequential rows feed the screen, print, saved copy and PDF.
+  const values = [...rows.values()].filter((row) => row.state !== 'na');
   if (language) values.sort((a, b) => order(a.id) - order(b.id));
   const items = values.map(({ id, state, title, note }, i) => ({
     id,
@@ -552,7 +591,7 @@ export function checklist(account, scan, locale = 'ar') {
         : note.replace(/ • $/, ''),
   }));
   const totals = Object.fromEntries(
-    ['pass', 'fail', 'review', 'na'].map((s) => [s, items.filter((x) => x.state === s).length]),
+    ['pass', 'fail', 'review'].map((s) => [s, items.filter((x) => x.state === s).length]),
   );
   // Browser result is a formatting decision. The archived server report
   // remains the sole authority for official submission and verification.
@@ -596,15 +635,14 @@ export function checklist(account, scan, locale = 'ar') {
     columns: ar
       ? ['مسلسل', 'البند', 'مطابق', 'غير مطابق', 'ملاحظة']
       : ['No.', 'Item', 'Pass', 'Fail', 'Note'],
-    summary:
-      t('مطابق ', 'Passed ') +
-      totals.pass +
-      t('   •   غير مطابق ', '   •   Failed ') +
-      totals.fail +
-      t('   •   تعذّر القياس ', '   •   Unverified ') +
-      totals.review +
-      t('   •   لا ينطبق ', '   •   N/A ') +
-      totals.na,
+    summary: !items.length
+      ? t('لا توجد بنود قابلة للتقييم في هذا المستند.', 'No assessable items for this document.')
+      : t('مطابق ', 'Passed ') +
+        totals.pass +
+        t('   •   غير مطابق ', '   •   Failed ') +
+        totals.fail +
+        t('   •   تعذّر القياس ', '   •   Unverified ') +
+        totals.review,
     scope: t(
       'النتيجة تخص فحص تنسيق PDF فقط. تعذّر القياس يمنع الاجتياز ولا يثبت وجود مخالفة.',
       'PDF formatting only. Missing evidence prevents a pass but does not prove a violation.',

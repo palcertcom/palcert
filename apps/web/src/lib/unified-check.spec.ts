@@ -34,7 +34,7 @@ const scan = {
 it('uses mirrored body measurements once and never treats an unmeasured font as success', () => {
   const result = checklist(ar, scan);
   expect(result.columns).toEqual(['مسلسل', 'البند', 'مطابق', 'غير مطابق', 'ملاحظة']);
-  expect(result.totals).toEqual({ pass: 5, fail: 1, review: 1, na: 0 });
+  expect(result.totals).toEqual({ pass: 5, fail: 1, review: 1 });
   expect(result.items).toContainEqual(
     expect.objectContaining({
       id: 'PDF.INSET.RIGHT',
@@ -169,9 +169,10 @@ it('omits external advisory items only on the matching guide and cannot override
 
 it('distinguishes a missing advisory tag from a successful reference check', () => {
   const input = { ...ar, rules: [rule('CITATION.REGION.PDF')] };
-  expect(checklist(input, { ...scan, tagged: false }).items).toContainEqual(
-    expect.objectContaining({ id: 'CITATION.REGION.PDF', state: 'na' }),
-  );
+  const hidden = checklist(input, { ...scan, tagged: false });
+  expect(hidden.items).toEqual([]);
+  expect(hidden.passed).toBe(false);
+  expect(hidden.summary).toContain('لا توجد بنود');
   expect(checklist(input, { ...scan, tagged: null }).passed).toBe(false);
 });
 
@@ -252,10 +253,11 @@ it('reads nested table paragraphs and distinguishes each advisory tag from a gen
   expect(structuredText(items, { role: 'P' }).structure.complete).toBe(false);
   const rules = [rule('CITATION.REGION.PDF'), rule('CITATION.TARGET.PDF')];
   const measurements = { tagged: true, semanticTags: parsed.structure };
-  expect(checklist({ ...ar, rules }, measurements).items.slice(-2)).toMatchObject([
-    { state: 'na' },
-    { state: 'review' },
-  ]);
+  const visible = checklist({ ...ar, rules }, measurements).items;
+  expect(visible).not.toContainEqual(expect.objectContaining({ id: 'CITATION.REGION.PDF' }));
+  expect(visible).toContainEqual(
+    expect.objectContaining({ id: 'CITATION.TARGET.PDF', state: 'review' }),
+  );
   for (const required of [{ blocking: true }, { requiresReview: true }, { severity: 'MAJOR' }]) {
     expect(
       checklist(
@@ -400,6 +402,7 @@ it('removes examiner checks in both locales even with stale citation data and pu
     verdict: 'pass',
     rules: [
       rule('PAGE.WIDTH', 'PASS'),
+      rule('PAGE.MARGINS'),
       rule('APA.CITE'),
       rule('APA.PAIR'),
       rule('APA.ORDER'),
@@ -433,7 +436,7 @@ it('removes examiner checks in both locales even with stale citation data and pu
       'REF.GAP',
     ]);
     expect(report.passed).toBe(true);
-    expect(report.totals).toEqual({ pass: 7, fail: 0, review: 0, na: 0 });
+    expect(report.totals).toEqual({ pass: 7, fail: 0, review: 0 });
     expect(checklist({ ...archived, verdict: 'fail' }, measures, locale).passed).toBe(false);
     for (const id of ['REF.GAP', 'APA.ORDER']) {
       expect(
@@ -568,7 +571,10 @@ it('requires declaration at both stages and only defers an absent pre-defence ap
     }
     expect(check([declaration]).passed).toBe(false);
     expect(check([declaration], 'unknown').passed).toBe(false);
-    expect(check([declaration], 'pre-defence').passed).toBe(true);
+    const draft = check([declaration], 'pre-defence');
+    expect(draft.passed).toBe(true);
+    expect(draft.items).not.toContainEqual(expect.objectContaining({ id: 'MATH.DECISION' }));
+    expect(draft.summary).not.toContain('N/A');
     const empty = { page: 2, emptySheet: true, digital: { readable: false } };
     expect(check([empty, approval]).items).toContainEqual(
       expect.objectContaining({ id: 'MATH.DECL', state: 'fail' }),
@@ -641,4 +647,82 @@ it('requires matching journal, volume, year and article pagination for Chicago a
   expect(notesPdf(lines.map((s) => s.replace('40–51', '')))).not.toMatchObject({
     coverage: { chicago: { ARTICLE: true } },
   });
+});
+
+it('keeps the five-column table, omits inapplicable rows and renumbers only visible outcomes', () => {
+  const account = {
+    code: 'CUSTOM',
+    version: '2.0',
+    rules: [
+      rule('FIRST', 'NOT_APPLICABLE'),
+      rule('PAPER', 'PASS'),
+      rule('OPTIONAL', 'NOT_APPLICABLE'),
+      { ...rule('REQUIRED', 'FAIL'), blocking: true },
+      rule('UNCERTAIN'),
+      { ...rule('UNREADABLE', 'NOT_APPLICABLE'), requiresReview: true },
+    ],
+  };
+  for (const lang of ['ar', 'en']) {
+    const report = checklist(account, {}, lang);
+    expect(report.columns).toHaveLength(5);
+    expect(report.items).toMatchObject([
+      { id: 'PAPER', serial: 1, state: 'pass' },
+      { id: 'REQUIRED', serial: 2, state: 'fail' },
+      { id: 'UNCERTAIN', serial: 3, state: 'review' },
+      { id: 'UNREADABLE', serial: 4, state: 'review' },
+    ]);
+    expect(report.totals).toEqual({ pass: 1, fail: 1, review: 2 });
+    expect(report.summary).not.toMatch(/لا ينطبق|N\/A|Not applicable/i);
+    expect(report.passed).toBe(false);
+  }
+  expect(account.rules).toHaveLength(6);
+});
+
+it('limits new measurements to the active guide and its reference style', () => {
+  const input = { ...ar, rules: [rule('PAGE.WIDTH', 'PASS'), rule('BODY.FONT')] };
+  const observed = {
+    ...scan,
+    digital: { 'BODY.FONT': { state: 'na' }, 'APA.YEAR': { state: 'fail' } },
+    references: { style: 'CHICAGO18NB', review: [{ code: 'NOTES', title: 'Notes' }] },
+  };
+  for (const code of [ar.code, 'IUG.PDF.MASTER.MATH.FRONT']) {
+    const report = checklist(
+      { ...input, code, rules: code === ar.code ? input.rules : input.rules.slice(0, 1) },
+      observed,
+    );
+    expect(report.items).toMatchObject([{ id: 'PAGE.WIDTH', serial: 1, state: 'pass' }]);
+    expect(report.passed).toBe(true);
+  }
+});
+
+it('does not add layout or margin placeholders to a size-only standard', () => {
+  const input = {
+    ...ar,
+    rules: [rule('PAGE.HEIGHT', 'PASS'), rule('PDF.INSET.LEFT', 'NOT_APPLICABLE')],
+  };
+  expect(checklist(input, scan).items).toMatchObject([{ id: 'PAGE.HEIGHT' }]);
+  expect(checklist({ ...ar, rules: input.rules.slice(0, 1) }, {}).items).toMatchObject([
+    { id: 'PAGE.HEIGHT' },
+  ]);
+});
+
+it('keeps a Chicago note-link warning on its own row without duplicating it', () => {
+  const input = {
+    code: 'REF1.AR.CHICAGO18NB.PDF.IUG.MASTER.HIST',
+    version: '1.7',
+    rules: [rule('CHI.NOTES')],
+  };
+  const report = checklist(
+    input,
+    { references: { style: 'CHICAGO18NB', review: [{ code: 'NOTES' }] } },
+    'en',
+  );
+  expect(report.items).toMatchObject([
+    {
+      id: 'CHI.NOTES',
+      state: 'review',
+      note: expect.stringContaining('links could not be confirmed'),
+    },
+  ]);
+  expect(report.passed).toBe(false);
 });
