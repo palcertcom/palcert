@@ -3,20 +3,35 @@ import { readPages, decide } from './analyze.mjs';
 import { pdfAudit } from './reference-reader.mjs';
 import { observePage, digitalChecks } from './digital.mjs';
 import { guideChecks, graphicRows } from './guide.mjs';
-import { guideLanguage } from './checklist.mjs';
+import { standardProfile, versionKey, referenceCode } from './standard-profile.mjs';
 export { checklist } from './checklist.mjs';
 export { tablePDF } from './table-pdf.mjs';
 GlobalWorkerOptions.workerSrc = new URL('./pdf.worker.min.mjs', import.meta.url).href;
 
-export async function measure(file, code, version, profile, signal, progress) {
+export async function measure(file, code, version, profile, signal, progress, identity) {
   signal.throwIfAborted();
-  const lang = guideLanguage(code, version);
+  const target = {
+    organizationId: identity?.organizationId,
+    standardId: identity?.standardId,
+    standardVersionId: identity?.standardVersionId,
+    code,
+    version,
+  };
+  const binding = versionKey(target);
+  const selected = standardProfile(target);
+  const lang = selected?.language;
+  if (
+    !binding ||
+    !referenceCode(target) ||
+    !code.startsWith('REF1.' + profile?.language + '.' + profile?.style + '.')
+  )
+    profile = null;
   const audit =
     profile && profile.style !== 'OTHER'
       ? pdfAudit(profile.style, profile.style, !!lang && profile.style === 'CHICAGO18NB')
       : null;
-  const math = /^IUG\.PDF\.(MASTER|PHD)\.MATH\.FRONT$/.test(code) && version === '1.7';
-  if (!lang && !audit && !math) return {};
+  const math = selected?.kind === 'math';
+  if (!lang && !audit && !math) return { binding };
   const canvas = globalThis.document.createElement('canvas');
   const task = getDocument({
     data: new Uint8Array(await file.arrayBuffer()),
@@ -61,12 +76,13 @@ export async function measure(file, code, version, profile, signal, progress) {
         if (page.digital?.arabicDivider) page.separator = true;
       }
     }
-    const layout = lang ? decide(pages, ar) : null;
+    const layout = lang ? decide(pages, ar, selected.settings) : null;
     const { start, end } = layout?.stats || {};
     const references = audit?.finish();
     const markInfo = await pdf.getMarkInfo().catch(() => undefined);
     signal.throwIfAborted();
     return {
+      binding,
       layout,
       guide: lang && version === '1.7' ? guideChecks(pages, layout.stats, code) : undefined,
       semanticTags:
@@ -98,7 +114,7 @@ export async function measure(file, code, version, profile, signal, progress) {
             p.page >= start &&
             p.page < end &&
             !p.separator &&
-            p.proseSizes.some((n) => Math.abs(n - (ar ? 14 : 12)) > 0.3),
+            p.proseSizes.some((n) => Math.abs(n - selected.settings.body) > 0.3),
         )
         .map((p) => p.page),
     };

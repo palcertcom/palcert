@@ -485,7 +485,7 @@ export async function readPages(
   return pages;
 }
 
-export function decide(pages, ar) {
+export function decide(pages, ar, settings = undefined) {
   const findings = [],
     review = [];
   const add = (code, positions, title, fix, possible = false) => {
@@ -518,7 +518,7 @@ export function decide(pages, ar) {
     indexDetails: [],
   };
   // This physical page rule must run before early returns for unreadable text.
-  const third = pages[2];
+  const third = pages[(settings?.reservedPage ?? 3) - 1];
   if (!third) {
     stats.thirdPage = 'missing';
     add(
@@ -728,7 +728,7 @@ export function decide(pages, ar) {
     'تحقق من الصفحات المصوّرة أو التي لا يظهر فيها سوى التذييل. لا تحذف صفحة آلياً.',
     true,
   );
-  const limits = ar ? [30, 35, 30, 30] : [35, 30, 30, 30];
+  const limits = settings?.margins ?? (ar ? [30, 35, 30, 30] : [35, 30, 30, 30]);
   const sides = ['الأيسر', 'الأيمن', 'العلوي', 'السفلي'];
   const within = core.filter((t) => t.a4 && !t.thin && !t.separator && t.margins);
   stats.bodyPages = core.length;
@@ -748,7 +748,11 @@ export function decide(pages, ar) {
   stats.figureSizes = capsFor('figure ');
   function capsFor(kind) {
     return core
-      .filter((p) => p.caps.some((c) => c.id.startsWith(kind) && Math.abs(c.size - 12) > 0.15))
+      .filter((p) =>
+        p.caps.some(
+          (c) => c.id.startsWith(kind) && Math.abs(c.size - (settings?.caption ?? 12)) > 0.15,
+        ),
+      )
       .map((p) => p.page);
   }
   const refs = core.find((p) => p.refs)?.page ?? Infinity;
@@ -809,7 +813,7 @@ export function decide(pages, ar) {
   stats.captions = caps.length + core.reduce((s, p) => s + p.arTables, 0);
   const occurrences = new Map();
   for (const c of caps) occurrences.set(c.id, (occurrences.get(c.id) || 0) + 1);
-  const wrong = caps.filter((c) => Math.abs(c.size - 12) > 0.15);
+  const wrong = caps.filter((c) => Math.abs(c.size - (settings?.caption ?? 12)) > 0.15);
   stats.offSize = wrong.length;
   add(
     'captions',

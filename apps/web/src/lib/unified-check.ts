@@ -1,3 +1,4 @@
+import { checkBinding, checkCode, identityOf, type StandardIdentity } from './standard-profile';
 import { classifyReport } from './report-classification';
 import { referenceProfile } from '@palcert/contracts/standards/reference-profile';
 import { accountReport, pdfSource } from './check-layout';
@@ -13,6 +14,7 @@ export type Checklist = {
   scope: string;
   source?: string;
   external?: string[];
+  profileKind?: string;
   items: {
     serial: number;
     id: string;
@@ -43,6 +45,7 @@ type Engine = {
     profile: ReturnType<typeof referenceProfile>,
     signal: AbortSignal,
     progress: Progress,
+    identity: ReturnType<typeof identityOf>,
   ) => Promise<unknown>;
   checklist: (
     report: {
@@ -56,6 +59,9 @@ type Engine = {
       verdict: string;
       code: string;
       version: string;
+      organizationId: string;
+      standardId: string;
+      standardVersionId: string;
       mathStage?: string;
     },
     scan: unknown,
@@ -68,12 +74,9 @@ export async function engine(): Promise<Engine> {
   return import(/* webpackIgnore: true */ path);
 }
 
-type Target = {
+type Target = StandardIdentity & {
   documentId: string;
   documentVersionId: string;
-  standardCode: string;
-  standardVersionId: string;
-  standardVersionLabel: string;
 };
 export async function preparePdf(
   target: Target,
@@ -90,26 +93,22 @@ export async function preparePdf(
     file,
     standardCode,
     standardVersionLabel,
-    referenceProfile(standardCode),
+    referenceProfile(checkCode(target)),
     signal,
     progress,
+    identityOf(target),
   );
 }
 
 // Hand off aggregate observations only within this tab. Authorization and
 // immutable account results are still fetched on every view.
 const key = (id: string, t: Target) =>
-  [
-    id,
-    t.documentId,
-    t.documentVersionId,
-    t.standardVersionId,
-    t.standardCode,
-    t.standardVersionLabel,
-  ].join('/');
+  checkBinding(t) ? JSON.stringify([id, t.documentId, t.documentVersionId, checkBinding(t)]) : null;
 let recent: { key: string; scan: unknown } | undefined;
 export function rememberPdf(id: string, target: Target, scan: unknown) {
-  const entry = { key: key(id, target), scan };
+  const binding = key(id, target);
+  if (!binding) return;
+  const entry = { key: binding, scan };
   recent = entry;
   setTimeout(() => {
     if (recent === entry) recent = undefined;
@@ -132,11 +131,7 @@ export async function unifiedReport(
   signal.throwIfAborted();
   const module = await engine();
   const report = classifyReport(
-    module.checklist(
-      { ...account, code: check.standardCode, version: check.standardVersionLabel, mathStage },
-      scan,
-      locale,
-    ),
+    module.checklist({ ...account, ...identityOf(check), mathStage }, scan, locale),
     locale,
   );
   return { report, make: () => module.tablePDF(report) };

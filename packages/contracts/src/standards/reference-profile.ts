@@ -22,6 +22,13 @@ export const referenceStyles = {
 export type ReferenceStyle = keyof typeof referenceStyles;
 export type ReferenceProfile = { language: 'AR' | 'EN'; style: ReferenceStyle };
 
+// Code-only callers parse the portable classification (e.g. the code editor).
+// Tenant-scoped callers must also supply the owner of the version being checked.
+export function organizationReferenceCode(code: string, organizationId: string): string {
+  if (organizationId !== '10a057e9-a5c6-41fa-adb7-fb2aca28e514' && /(?:^|\.)IUG(?:\.|$)/.test(code))
+    return '';
+  return code;
+}
 export function referenceProfile(code: string): ReferenceProfile | null {
   if (code === 'IUG.PHD.EN.WORD.CE') return { language: 'EN', style: 'APA7' };
   const parts = /^REF1\.(AR|EN)\.([A-Z0-9]+)\.[A-Z0-9]/.exec(code);

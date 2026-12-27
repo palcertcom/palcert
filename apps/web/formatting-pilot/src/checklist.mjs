@@ -1,3 +1,4 @@
+import { standardProfile, versionKey, referenceCode } from './standard-profile.mjs';
 import { legacyGuide } from './iug-16.mjs';
 import { ranges } from './report.mjs';
 
@@ -21,15 +22,6 @@ const clean = (s) =>
   String(s ?? '')
     .replace(/[\u202a-\u202e\u2066-\u2069]/g, '')
     .trim();
-export function guideLanguage(code, version) {
-  if (version === '1.7' && /^REF1\.AR\.CHICAGO18NB\.PDF\.IUG\.MASTER\.(HIST|RIS)$/.test(code))
-    return 'AR';
-  return /^REF1\.(AR|EN)\.(?:APA7|OTHER)\.PDF\.IUG\.(MASTER|PHD)\.[A-Z0-9.]+$/.test(code) &&
-    ['1.6', '1.7'].includes(version)
-    ? code.split('.')[1]
-    : null;
-}
-
 // One projection for screen, print and export. No local observation can
 // overturn a required rule or change the signed server artifact.
 export function checklist(account, scan, locale = 'ar') {
@@ -37,12 +29,17 @@ export function checklist(account, scan, locale = 'ar') {
     t = (a, b) => (ar ? a : b);
   const rows = new Map();
   const { code, version } = account;
-  const language = guideLanguage(code, version);
-  const guided = !!language && version === '1.7';
+  const profile = standardProfile(account);
+  const language = profile?.language;
+  const settings = profile?.settings;
+  const binding = versionKey(account);
+  // Reject stale evidence, including an otherwise identical code in another tenant.
+  if (!binding || scan?.binding !== binding) scan = undefined;
+  const guided = !!language && !profile.legacy;
   const final = guided && account.mathStage === 'final';
   const stage = final ? scan?.guide?.final : scan?.guide?.pre;
   const external = [];
-  const legacy = version === '1.6' && code === 'REF1.EN.APA7.PDF.IUG.PHD.ENG';
+  const legacy = !!language && version === '1.6' && code === 'REF1.EN.APA7.PDF.IUG.PHD.ENG';
   const pageNote = (ps) =>
     ps?.length ? t('ص ', 'p. ') + ranges([...new Set(ps)].sort((a, b) => a - b)) + ' • ' : '';
   const rules = [...account.rules].sort((a, b) => a.displayOrder - b.displayOrder);
@@ -162,7 +159,7 @@ export function checklist(account, scan, locale = 'ar') {
       if (!legacy && !expandMargins && !rows.has(id)) return;
       if (rows.get(id)?.state === 'na') return;
       if (rows.get(id)?.locked) return;
-      const mm = (arabic ? 1 : 0) === i ? 35 : 30;
+      const mm = settings.margins[i];
       const name = t(['الأيسر', 'الأيمن', 'العلوي', 'السفلي'][i], side.toLowerCase());
       const title =
         t('هامش المتن ' + name, 'Body margin · ' + name) + ' (' + mm + t(' مم)', ' mm)');
@@ -247,7 +244,9 @@ export function checklist(account, scan, locale = 'ar') {
           '.';
         set(
           'ABSTRACT.AR.MIN',
-          translation.words >= 200 && translation.contained ? 'pass' : 'review',
+          translation.words >= settings.arabicAbstractMinimum && translation.contained
+            ? 'pass'
+            : 'review',
           [translation.page],
           evidence,
         );
@@ -320,7 +319,7 @@ export function checklist(account, scan, locale = 'ar') {
 
   // Only omit advisory guide entries whose evidence lives outside PDF.
   // A blocking, failed or institution-controlled result is never filtered.
-  const math = version === '1.7' && /^IUG\.PDF\.(MASTER|PHD)\.MATH\.FRONT$/.test(code);
+  const math = profile?.kind === 'math';
   const draft = math && account.mathStage === 'pre-defence';
   const iug = language || math;
   if (iug) {
@@ -361,7 +360,7 @@ export function checklist(account, scan, locale = 'ar') {
         external.push(
           t(
             'راجع إعدادات المصدر للتأكد من 6 نقاط قبل الفقرة و6 بعدها. قياس PDF تقدير للفاصل الظاهر فقط.',
-            'Verify 6 pt before and after in the source. PDF measurements estimate the visible gap only.',
+            `Verify ${settings.paragraphGap} pt before and after in the source. PDF measurements estimate the visible gap only.`,
           ),
         );
       if (rows.has('TOC.MATCH'))
@@ -498,12 +497,12 @@ export function checklist(account, scan, locale = 'ar') {
         'Add a supervision label and supervisor name on the cover.',
       ],
       'COVER.AUTHOR': [
-        'ضع اسم الباحث بعد سطر الإعداد بخط عريض 16 نقطة.',
-        'Set the author below the byline in 16 pt bold.',
+        `ضع اسم الباحث بعد سطر الإعداد بخط عريض ${settings?.author} نقطة.`,
+        `Set the author below the byline in ${settings?.author} pt bold.`,
       ],
       'COVER.TITLE.AR': [
         language === 'AR'
-          ? 'استخدم خط Simplified Arabic عريضًا بحجم 20 نقطة.'
+          ? `استخدم خط Simplified Arabic عريضًا بحجم ${settings.arabicTitle} نقطة.`
           : 'استخدم خط Simplified Arabic عريضًا للعنوان العربي.',
         'Use bold Simplified Arabic for the Arabic title.',
       ],
@@ -545,8 +544,8 @@ export function checklist(account, scan, locale = 'ar') {
       ],
     };
     if (guided) {
-      const titleSize = language === 'AR' ? 20 : 16;
-      const degreeSize = language === 'AR' ? 14 : 12;
+      const titleSize = settings.arabicTitle;
+      const degreeSize = settings.degree;
       Object.assign(labels, {
         'COVER.FIELDS': [
           'الجامعة والدراسات العليا والكلية والبرنامج',
@@ -591,8 +590,8 @@ export function checklist(account, scan, locale = 'ar') {
           'Use bold Simplified Arabic ' + titleSize + ' pt. Put the thesis language title first.',
         ],
         'COVER.DATE': [
-          'اكتب شهر المناقشة وسنتها بخط لغة الرسالة العريض 14 نقطة.',
-          'Include the defence month and year in the thesis font, bold 14 pt.',
+          `اكتب شهر المناقشة وسنتها بخط لغة الرسالة العريض ${settings.date} نقطة.`,
+          `Include the defence month and year in the thesis font, bold ${settings.date} pt.`,
         ],
         'FRONT.DECLARATION': [
           'ضع صفحة إقرار واحدة بعد الغلاف مباشرة بعنوان مستقل.',
@@ -615,11 +614,11 @@ export function checklist(account, scan, locale = 'ar') {
               ]
             : [
                 'اضبط تباعد المتن الإنجليزي على سطر ونصف.',
-                'Use 1.5 line spacing in the English body.',
+                `Use ${settings.spacing} line spacing in the English body.`,
               ],
         'BODY.PARAGRAPH': [
-          'اضبط 6 نقاط قبل الفقرة و6 بعدها واحذف الأسطر الفارغة. صدّر مع وسوم الفقرات.',
-          'Set 6 pt before and after each paragraph. Remove blank lines and export with paragraph tags.',
+          `اضبط ${settings.paragraphGap} نقاط قبل الفقرة و${settings.paragraphGap} بعدها واحذف الأسطر الفارغة. صدّر مع وسوم الفقرات.`,
+          `Set ${settings.paragraphGap} pt before and after each paragraph. Remove blank lines and export with paragraph tags.`,
         ],
         'REF.GAP': [
           'اترك سطرًا واحدًا بين المرجع والذي يليه.',
@@ -680,13 +679,9 @@ export function checklist(account, scan, locale = 'ar') {
 
   // Diagnostics belong to the selected reference profile only. In
   // particular, a different draft must not add its notes to mathematics.
-  const a = scan?.references;
+  const a = referenceCode(account) ? scan?.references : undefined;
   const referenceStyle = /^REF1\.(?:AR|EN)\.([^.]+)\./.exec(code)?.[1];
-  if (
-    a &&
-    !math &&
-    (!referenceStyle || (referenceStyle !== 'OTHER' && a.style === referenceStyle))
-  ) {
+  if (a && !math && referenceStyle && referenceStyle !== 'OTHER' && a.style === referenceStyle) {
     const list = [...(a.findings || []), ...(a.review || [])];
     // A previously loaded reader can still supply obsolete citation diagnostics.
     const bibliographyOnly = a.style?.startsWith('APA') || code.includes('.APA7.');
@@ -777,6 +772,7 @@ export function checklist(account, scan, locale = 'ar') {
     date: account.date,
     id: account.id,
     external,
+    profileKind: profile?.kind,
     source: math
       ? draft
         ? t(

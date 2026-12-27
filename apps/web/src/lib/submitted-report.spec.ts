@@ -208,6 +208,8 @@ it('pins the measurement and table implementation for the submitted edition', ()
     'reference-audit',
     'reference-reader',
     'report',
+    'standard-profile',
+    'standard-settings',
     'table-pdf',
     'unified',
   ]) {
@@ -218,6 +220,6 @@ it('pins the measurement and table implementation for the submitted edition', ()
     );
   }
   expect(hash.digest('hex')).toBe(
-    '9504e552fe0d09469ce1584fc82f3b00a19bec835640da9d28b9936b8c413069',
+    'aa5877320bda8edb3b7582c547739f00cb56a5b68f3a007d9c57b4eca1c1379b',
   );
 });

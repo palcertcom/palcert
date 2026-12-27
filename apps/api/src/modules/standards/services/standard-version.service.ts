@@ -6,6 +6,7 @@ import {
   StandardVersionStatus,
   academicIssues,
   referenceProfile,
+  organizationReferenceCode,
   referenceStyles,
   buildPage,
   canTransitionStandardVersionStatus,
@@ -420,7 +421,7 @@ export class StandardVersionService {
       return { rules: rows, code: version.standard.code };
     });
 
-    return validateForPublication(rules as StandardRuleRow[], code);
+    return validateForPublication(rules as StandardRuleRow[], code, context.organizationId);
   }
 
   // -------------------------------------------------------------------------
@@ -518,7 +519,11 @@ export class StandardVersionService {
           });
         }
 
-        const validation = validateRuleSet(rules as StandardRuleRow[], standard.code);
+        const validation = validateRuleSet(
+          rules as StandardRuleRow[],
+          standard.code,
+          context.organizationId,
+        );
         if (!validation.valid) {
           throw new AppError(PalCertErrorCode.STANDARD_VERSION_INVALID, {
             message: `This draft has ${validation.issues.length} problem(s) that must be fixed before publishing.`,
@@ -792,6 +797,7 @@ export function resolveCloneSchemaVersion(sourceVersion: number, upgrade: boolea
 export function validateRuleSet(
   rules: readonly StandardRuleRow[],
   standardCode = '',
+  organizationId?: string,
 ): StandardVersionValidationView {
   const issues: StandardVersionValidationView['issues'][number][] = [];
 
@@ -826,7 +832,11 @@ export function validateRuleSet(
     seen.add(row.ruleCode);
   }
 
-  const profile = referenceProfile(standardCode);
+  const profile = referenceProfile(
+    organizationId === undefined
+      ? standardCode
+      : organizationReferenceCode(standardCode, organizationId),
+  );
   if (issues.length === 0 && profile) {
     const style = referenceStyles[profile.style][2];
     for (const rule of rules.map(toRuleDefinition)) {
@@ -1071,6 +1081,7 @@ function toView(row: VersionRow): StandardVersionView {
 export function validateForPublication(
   rules: readonly StandardRuleRow[],
   standardCode = '',
+  organizationId?: string,
 ): StandardVersionValidationView {
   if (rules.length === 0) {
     return {
@@ -1086,5 +1097,5 @@ export function validateForPublication(
       ],
     };
   }
-  return validateRuleSet(rules, standardCode);
+  return validateRuleSet(rules, standardCode, organizationId);
 }

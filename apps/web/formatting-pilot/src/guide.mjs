@@ -1,49 +1,4 @@
-// IUG 1.7 programme labels. Match within the cover, never retain its text.
-const programmes = {
-  ACC: ['المحاسبة والتمويل', 'Accounting and Finance'],
-  ARCH: ['الهندسة المعمارية', 'Architecture'],
-  BUS: ['إدارة الأعمال', 'Business Administration'],
-  CDM: ['إدارة الأزمات والكوارث', 'Crisis and Disaster Management'],
-  CUR: ['مناهج وطرق التدريس', 'Curriculum and Instruction'],
-  DEC: ['اقتصاديات التنمية', 'Development Economics'],
-  ECE: ['التعليم في الطفولة', 'Childhood Education'],
-  FOE: ['أصول التربية', 'Foundations of Education'],
-  GEO: ['الجغرافيا', 'Geography'],
-  GEOM: ['هندسة الجيوماتكس', 'Geomatics Engineering'],
-  HMA: ['الإدارة الصحية', 'Health Administration'],
-  ICN: ['تمريض العناية الحثيثة', 'Critical Care Nursing'],
-  INF: ['مكافحة العدوى', 'Infection Control'],
-  JOUR: ['الصحافة', 'Journalism'],
-  MECH: ['هندسة الميكاترونكس', 'Mechatronics Engineering'],
-  MHN: ['تمريض الصحة النفسية المجتمعية', 'Community Mental Health Nursing'],
-  MLS: ['العلوم الطبية والمخبرية', 'Medical Laboratory Sciences'],
-  PSY: ['علم النفس الصحة النفسية والمجتمعية', 'Psychology Community Mental Health'],
-  SOC: ['الخدمة الاجتماعية', 'Social Work'],
-  HIST: ['التاريخ', 'History'],
-  RIS: ['الدراسات الإقليمية والدولية', 'Regional and International Studies'],
-  AQD: ['العقيدة الإسلامية', 'Islamic Creed'],
-  ARAB: ['اللغة العربية', 'Arabic Language'],
-  CFIQH: ['الفقه المقارن', 'Comparative Jurisprudence'],
-  FIQH: ['الفقه والتشريع', 'Jurisprudence and Legislation'],
-  HAD: ['الحديث الشريف وعلومه', 'Hadith and Its Sciences'],
-  JUD: ['فقه القضاء', 'Judicial Jurisprudence'],
-  LAW: ['القانون العام', 'Public Law'],
-  TAF: ['التفسير وعلوم القرآن', 'Quranic Exegesis and Sciences'],
-  USUL: ['أصول الفقه', 'Principles of Islamic Jurisprudence'],
-  BIO: ['العلوم الحياتية', 'Biological Sciences'],
-  BIOT: ['التكنولوجيا الحيوية', 'Biotechnology'],
-  CENG: ['هندسة الحاسوب', 'Computer Engineering'],
-  CHEM: ['الكيمياء', 'Chemistry'],
-  CIV: ['الهندسة المدنية', 'Civil Engineering'],
-  ELEC: ['الهندسة الكهربائية', 'Electrical Engineering'],
-  ENGL: ['اللغة الإنجليزية', 'English Language'],
-  ENV: ['العلوم البيئية', 'Environmental Sciences'],
-  IT: ['تكنولوجيا المعلومات', 'Information Technology'],
-  PHY: ['الفيزياء', 'Physics'],
-  WAT: ['هندسة المياه والبيئة', 'Water and Environmental Engineering'],
-  ENG: ['هندسة الحاسوب', 'Computer Engineering'],
-};
-
+import { formats, programmes } from './standard-settings.mjs';
 const fold = (s) =>
   s
     .normalize('NFKC')
@@ -143,7 +98,10 @@ export function guidePage(lines, summary, height, code, ink = []) {
       programmePresent(phrase) &&
       body.every(
         (l) =>
-          l.family === (ar ? 'AR' : 'EN') && l.bold && Math.abs(l.size - (ar ? 14 : 12)) <= 0.35,
+          l.family === (ar ? 'AR' : 'EN') &&
+          l.bold &&
+          Math.abs(l.size - formats[ar ? 'AR' : 'EN'].degree) <=
+            formats[ar ? 'AR' : 'EN'].tolerance,
       );
   }
   if (!summary.index && summary.page > 1)
@@ -170,6 +128,8 @@ export function guidePage(lines, summary, height, code, ink = []) {
 const median = (a) => a.slice().sort((a, b) => a - b)[Math.floor(a.length / 2)];
 // Estimate visible baseline geometry, not the two independent Word settings.
 export function spacing(pages, lang) {
+  const settings = formats[lang],
+    indent = (settings.indentMm * 72) / 25.4;
   const ar = lang === 'AR',
     within = [],
     between = [];
@@ -183,9 +143,9 @@ export function spacing(pages, lang) {
         continue;
       const shift = ar ? a.right - b.right : b.x - a.x;
       const next =
-        a.group && b.group ? a.group !== b.group : shift > 8 && Math.abs(shift - 28.35) < 6;
+        a.group && b.group ? a.group !== b.group : shift > 8 && Math.abs(shift - indent) < 6;
       if (next) between.push({ delta, page });
-      else if (Math.abs(shift) < 4 || Math.abs(shift + 28.35) < 6)
+      else if (Math.abs(shift) < 4 || Math.abs(shift + indent) < 6)
         within.push({ delta, page, size: b.size });
     }
   }
@@ -199,7 +159,7 @@ export function spacing(pages, lang) {
       within,
       (r) => {
         const ratio = r.delta / r.size;
-        return ar ? ratio < 1.24 || ratio > 1.85 : ratio < 1.48 || ratio > 1.98;
+        return ratio < settings.leading[0] || ratio > settings.leading[1];
       },
       2,
     ),
@@ -209,7 +169,12 @@ export function spacing(pages, lang) {
           between,
           (r) => {
             const extra = r.delta - baseline;
-            return Math.min(Math.abs(extra - 6), Math.abs(extra - 12)) > 2;
+            return (
+              Math.min(
+                Math.abs(extra - settings.paragraphGap),
+                Math.abs(extra - 2 * settings.paragraphGap),
+              ) > 2
+            );
           },
           1,
         ),
@@ -235,6 +200,7 @@ export function guideChecks(pages, stats, code) {
   const front = pages.filter((p) => p.page > 1 && p.page < stats.start);
   const refs = main.find((p) => p.digital.referenceTitle || p.refs)?.page;
   const prose = main.filter((p) => p.page < (refs ?? Infinity) && !p.separator && !p.index);
+  const settings = formats[lang];
   const common = spacing(prose, lang),
     final = {},
     pre = {};
@@ -264,13 +230,19 @@ export function guideChecks(pages, stats, code) {
   set(
     final,
     'FRONT.DECLARATION',
-    required(decl, 2) ? (decl[0].digital.guide.evidence ? true : null) : decl.length ? false : null,
+    required(decl, settings.declarationPage)
+      ? decl[0].digital.guide.evidence
+        ? true
+        : null
+      : decl.length
+        ? false
+        : null,
     [2],
   );
   set(
     final,
     'FRONT.DECISION',
-    required(decision, 3)
+    required(decision, settings.approvalPage)
       ? decision[0].digital.guide.evidence
         ? true
         : null
@@ -287,7 +259,7 @@ export function guideChecks(pages, stats, code) {
       false,
       decision.map((p) => p.page),
     );
-  if (decl.length && !required(decl, 2))
+  if (decl.length && !required(decl, settings.declarationPage))
     set(
       pre,
       'FRONT.DECLARATION',
@@ -296,8 +268,8 @@ export function guideChecks(pages, stats, code) {
     );
   if (
     abs.length !== 2 ||
-    abs[0].page !== 4 ||
-    abs[1].page !== 5 ||
+    abs[0].page !== settings.abstractPages[0] ||
+    abs[1].page !== settings.abstractPages[1] ||
     abs[0].digital.abstract !== lang ||
     abs[1].digital.abstract === lang
   )

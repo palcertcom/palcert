@@ -15,7 +15,16 @@ await mkdir(target, { recursive: true });
 for (const file of [
   ...(integrated ? [] : ['index.html', 'engine.mjs']),
   ...(integrated
-    ? ['unified.mjs', 'guide.mjs', 'digital.mjs', 'checklist.mjs', 'iug-16.mjs', 'table-pdf.mjs']
+    ? [
+        'unified.mjs',
+        'standard-settings.mjs',
+        'standard-profile.mjs',
+        'guide.mjs',
+        'digital.mjs',
+        'checklist.mjs',
+        'iug-16.mjs',
+        'table-pdf.mjs',
+      ]
     : []),
   'style.css',
   'app.mjs',

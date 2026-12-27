@@ -110,6 +110,7 @@ beforeEach(() => {
       code: 'BZU-THESIS',
       nameEn: 'Thesis format',
       nameAr: 'تنسيق الرسالة',
+      standardVersionId: 'ver-1',
       versionLabel: '2026.1',
       ruleCount: 12,
     },
@@ -118,7 +119,15 @@ beforeEach(() => {
 
 describe('New check, step by step', () => {
   it('distinguishes language and citation profiles before purchase and retains the selected one', async () => {
-    const common = { nameEn: 'History', nameAr: 'تاريخ', versionLabel: '1.6', ruleCount: 2 };
+    const common = {
+      organizationId: 'o-1',
+      documentTypeId: 't-1',
+      standardVersionId: 'version',
+      nameEn: 'History',
+      nameAr: 'تاريخ',
+      versionLabel: '1.6',
+      ruleCount: 2,
+    };
     api.standards.mockResolvedValueOnce([
       { ...common, id: 's-1', code: 'REF1.EN.APA7.PHD' },
       { ...common, id: 's-2', code: 'REF1.AR.CHICAGO18NB.PHD' },
@@ -234,7 +243,15 @@ it('filters PDF standards, clears old choices and uses only the selected profile
       },
     ],
   });
-  const item = { nameEn: 'Format', nameAr: 'تنسيق', versionLabel: '1.6', ruleCount: 4 };
+  const item = {
+    organizationId: 'o-1',
+    documentTypeId: 't-1',
+    standardVersionId: 'test-version',
+    nameEn: 'Format',
+    nameAr: 'تنسيق',
+    versionLabel: '1.6',
+    ruleCount: 4,
+  };
   api.standards.mockResolvedValueOnce(
     [
       'REF1.EN.APA7.PDF.CE',
@@ -242,7 +259,10 @@ it('filters PDF standards, clears old choices and uses only the selected profile
       'REF1.AR.IEEE.PDF.CE',
       'IUG.PHD.EN.WORD.CE',
       'LEGACY',
-    ].map((code, i) => ({ ...item, id: String(i), code })),
+      'REF1.EN.APA7.PDF.IUG.MASTER.CENG',
+    ]
+      .map((code, i) => ({ ...item, id: String(i), code }))
+      .concat([{ ...item, id: 'foreign', code: 'REF1.EN.APA7.PDF.CE', organizationId: 'other' }]),
   );
   render(<NewCheckPage />);
   await screen.findByRole('option', { name: 'PDF test' });
@@ -273,6 +293,10 @@ it('filters PDF standards, clears old choices and uses only the selected profile
   choose('Citation style', 'APA7');
   expect(next()).toBeDisabled();
   choose('PDF language', 'general');
+  // The issuer's reserved code is an ordinary standard in this other tenant.
+  choose(en.chooseStandard, '5');
+  expect(next()).toBeEnabled();
+  expect(screen.queryByText(/citation style is a requirement/i)).toBeNull();
   choose(en.chooseStandard, '4');
   expect(next()).toBeEnabled();
 
@@ -292,7 +316,12 @@ it('filters PDF standards, clears old choices and uses only the selected profile
   expect(api.create).toHaveBeenCalledTimes(1);
   expect(api.create).toHaveBeenCalledWith('v', '0', 'quote', expect.any(String));
   expect(api.prepare).toHaveBeenCalledWith(
-    expect.objectContaining({ standardCode: 'REF1.EN.APA7.PDF.CE' }),
+    expect.objectContaining({
+      organizationId: 'o-1',
+      standardId: '0',
+      standardVersionId: 'test-version',
+      standardCode: 'REF1.EN.APA7.PDF.CE',
+    }),
     expect.anything(),
     expect.any(Function),
   );

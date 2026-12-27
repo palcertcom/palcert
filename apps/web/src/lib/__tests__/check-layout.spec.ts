@@ -18,6 +18,9 @@ import {
 } from '../api-client';
 const check = {
   id: 'check',
+  organizationId: 'origin',
+  standardId: 'standard',
+  standardVersionId: 'edition',
   currentRunId: 'run',
   reportId: 'r',
   status: 'COMPLETED',
@@ -126,6 +129,9 @@ describe('reference audit source and identity', () => {
   it('refuses another version, profile or format in the supplement', () => {
     const audit = {
       checkId: check.id,
+      organizationId: check.organizationId,
+      standardId: check.standardId,
+      standardVersionId: check.standardVersionId,
       versionId: 'one',
       standardCode: check.standardCode,
       style: 'CHICAGO18NB',
@@ -142,6 +148,9 @@ describe('reference audit source and identity', () => {
     expect(auditSection(original, audit).verdict).toBe('review');
     for (const changes of [
       { versionId: 'two' },
+      { organizationId: 'other' },
+      { standardId: 'another' },
+      { standardVersionId: 'new' },
       { style: 'APA6' },
       { checkId: 'second' },
       { standardCode: 'OTHER' },

@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { checkCode } from '@/lib/standard-profile';
 import { profileLabel, referenceProfile } from '@palcert/contracts/standards/reference-profile';
 import type { Locale } from '@/i18n/locales';
 import type { CheckResponse } from '@/lib/api-client';
@@ -15,7 +16,7 @@ export function ReferenceReview({
   stage?: 'before' | 'after';
 }) {
   const ar = locale === 'ar';
-  const profile = referenceProfile(check.standardCode);
+  const profile = referenceProfile(checkCode(check));
   const [audit, setAudit] = useState<ReferenceAudit | null>(null);
   const [state, setState] = useState<'idle' | 'reading' | 'failed' | 'exporting' | 'exportFailed'>(
     'idle',
@@ -36,7 +37,7 @@ export function ReferenceReview({
     return null;
   const bibliographyOnly = profile.style.startsWith('APA');
   const stageLabel = stage === 'before' ? ' قبل التصحيح' : stage === 'after' ? ' بعد التصحيح' : '';
-  const name = profileLabel(check.standardCode, locale);
+  const name = profileLabel(checkCode(check), locale);
   const busy = state === 'reading' || state === 'exporting';
   const inputFormat = check.documentFormat === 'PDF' ? '.pdf' : '.docx';
   async function execute(exporting: boolean, local?: File) {

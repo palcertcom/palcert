@@ -591,3 +591,29 @@ describe('DOCX bilingual abstracts', () => {
     },
   );
 });
+
+describe('independent PDF measurements', () => {
+  it.each(['ar', 'en'] as const)(
+    'keeps the author’s page width and clears it when choosing another measurement (%s)',
+    (locale) => {
+      const labels = getStandardsMessages(locale);
+      const { onSubmit } = renderBuilder({ messages: labels });
+      const change = (label: string, value: string) =>
+        fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      change(labels.scopeKind, 'PAGE');
+      change(labels.layoutPreset, 'pageWidth');
+      change(labels.expectedValue, '216');
+      fireEvent.click(screen.getByRole('button', { name: labels.save }));
+      expect(onSubmit).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          scope: { kind: 'PAGE', pages: 'ALL', property: 'pageWidth' },
+          expected: { type: 'NUMBER', number: 216 },
+          unit: 'MILLIMETRE',
+          evaluationMode: 'DETERMINISTIC',
+        }),
+      );
+      change(labels.layoutPreset, 'pageHeight');
+      expect((screen.getByLabelText(labels.expectedValue) as HTMLInputElement).value).toBe('');
+    },
+  );
+});
