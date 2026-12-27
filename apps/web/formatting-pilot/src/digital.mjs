@@ -1,3 +1,4 @@
+import { guidePage, captionSide } from './guide.mjs';
 import { captionParts } from './pdf-structure.mjs';
 // Page-local observations only. No PDF text, names, or image buffers reach
 // the saved report or the in-tab handoff. Units are PDF points.
@@ -76,12 +77,13 @@ const metric = (r) => ({
   center: r.center,
   y: r.y,
 });
-export function observePage(items, view, summary, page, raw) {
+export function observePage(items, view, summary, page, raw, code, ink) {
   const { width, height } = view;
   const lines = linesOf(items, page).filter((r) => r.y < height - 55 || r.text !== summary.letter);
   const first = lines[0]?.text || '';
   const str = lines.map((r) => r.text).join(' ');
   const result = {
+    guide: code ? guidePage(lines, summary, height, code, ink) : undefined,
     width,
     height,
     readable: str.length > 1,
@@ -99,8 +101,14 @@ export function observePage(items, view, summary, page, raw) {
       /^(?:list of abbreviations|abbreviations|(?:قائمة|فهرس) (?:الاختصارات|المختصرات))/i.test(
         first,
       ),
-    approval: /^(?:approval|examination committee|قرار لجنة|صفحة الحكم|الحكم على)/i.test(first),
-    declaration: /^(?:declaration\b|إقرار|الإقرار|اقرار)/i.test(first),
+    approval:
+      /^(?:approval(?: sheet| page| of the thesis)?|examination committee|قرار لجنة(?: المناقشة| الحكم)?|صفحة الحكم|(?:صفحة )?نتيجة الحكم(?: على .{1,100})?|الحكم على (?:الرسالة|الأطروحة))\s*[:.]?$/iu.test(
+        first,
+      ),
+    declaration:
+      /^(?:declaration(?: of originality)?|(?:ال)?[إا]قرار(?: (?:الباحث|الطالب|بالأصالة))?)\s*[:.]?$/iu.test(
+        first,
+      ),
     mathApproval:
       /^(?:approval(?:\s+(?:page|sheet|of the thesis))?|examination committee|قرار لجنة(?: المناقشة| الحكم)?|صفحة الحكم|الحكم(?: على (?:الرسالة|الأطروحة))?)\s*[:.]?$/iu.test(
         first,
@@ -224,7 +232,13 @@ export function observePage(items, view, summary, page, raw) {
       const caption = captionParts(s, r.caption);
       if (caption) {
         const { type, chapter, serial } = caption;
-        result.captions.push({ ...metric(r), type, chapter, serial });
+        result.captions.push({
+          ...metric(r),
+          type,
+          chapter,
+          serial,
+          placement: code ? captionSide({ type, y: r.y }, result) : undefined,
+        });
         tableTop = type === 'table' ? r.y : -1;
       }
       if (tableTop >= 0 && r.y > tableTop && r.y - tableTop < 280 && r.columns)
@@ -299,7 +313,7 @@ export function observePage(items, view, summary, page, raw) {
         r.size < 19
       ) {
         const lang = arabic.test(s) ? 'AR' : english.test(s) ? 'EN' : null;
-        if (lang) result.prose.push({ ...metric(r), lang });
+        if (lang) result.prose.push({ ...metric(r), lang, line: lineIndex, group: r.paragraph });
         if (
           lang &&
           block &&
@@ -470,6 +484,17 @@ export function digitalChecks(pages, stats = {}, code, refs) {
         pgs(hit),
       );
       if (missing) out[id].absent = true;
+      if (hit.length === 1 && out[id].state === 'pass') {
+        const before = hit[0].page;
+        const wrong = sheets.some(
+          (p) =>
+            (kind === 'declaration' &&
+              (p.digital?.mathApproval || p.digital?.abstract === 'AR') &&
+              p.page < before) ||
+            (kind === 'approval' && p.digital?.abstract === 'AR' && p.page < before),
+        );
+        if (wrong) put(id, false, [before]);
+      }
     }
     return out;
   }
@@ -482,7 +507,7 @@ export function digitalChecks(pages, stats = {}, code, refs) {
       inspect(
         'COVER.TITLE.' + key,
         runs.map((r) => ({ ...r, page: 1 })),
-        (r) => face(r, key, key === 'AR' && !ar ? 0 : 20),
+        (r) => face(r, key, key === 'AR' && !ar ? (first.guide ? 16 : 0) : 20),
       );
     }
     put('COVER.AUTHOR', cover.author ? face(cover.author, lang, 16) : null, [1]);
@@ -618,7 +643,9 @@ export function digitalChecks(pages, stats = {}, code, refs) {
       (c) => {
         const next = (series.get(c.chapter) || 0) + 1;
         series.set(c.chapter, c.serial);
+        if (c.placement === null) return null;
         return (
+          c.placement !== false &&
           c.serial === next &&
           near(c.size, 12) &&
           (ar ? near(c.center, c.width / 2 - 7, 15) : near(c.x, (35 * 72) / 25.4, 6))
@@ -704,14 +731,22 @@ export function digitalChecks(pages, stats = {}, code, refs) {
     );
   }
   if (refs?.entries > 1 && Array.isArray(refs.coverage?.gaps)) {
-    inspect('REF.GAP', refs.coverage.gaps, (r) => r.gap >= r.size * 1.8);
+    inspect(
+      'REF.GAP',
+      refs.coverage.gaps,
+      (r) => r.gap >= r.size * 1.8 && (!first?.guide || r.gap <= r.size * 3.6),
+    );
   } else if (referenceRows.length > 1) {
     const gaps = rl.flatMap((r, i) =>
       i > 0 && (other ? r.numbered : r.entry) && rl[i - 1].page === r.page
         ? [{ page: r.page, gap: r.y - rl[i - 1].y, size: r.size }]
         : [],
     );
-    inspect('REF.GAP', gaps, (r) => r.gap >= r.size * 1.8);
+    inspect(
+      'REF.GAP',
+      gaps,
+      (r) => r.gap >= r.size * 1.8 && (!first?.guide || r.gap <= r.size * 3.6),
+    );
   } else if (referenceRows.length === 1 && (other || refs?.entries === 1)) skip('REF.GAP');
   if (ar) {
     const indented = rl.flatMap((r, i) =>

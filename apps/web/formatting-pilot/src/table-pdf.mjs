@@ -67,7 +67,7 @@ export async function tablePDF(model) {
     });
     y += h;
   }
-  function begin() {
+  function begin(review = false) {
     rect(0, 0, W, H, 'white');
     rect(44, 38, W - 88, 6, gold);
     text(model.title, ar ? 388 : 44, 98, 808, 35, ink, true);
@@ -82,6 +82,20 @@ export async function tablePDF(model) {
       const label = ar ? 'بصمة التقرير الفني' : 'Technical report digest';
       text(label + '   SHA-256  ' + model.reportDigest, 44, 350, W - 88, 19, ink, false, true);
       y = 372;
+    }
+    if (review) {
+      rect(44, y, W - 88, 58, ink);
+      text(
+        ar ? 'مراجعة المؤسسة خارج نتيجة PDF' : 'Institutional review outside the PDF score',
+        56,
+        y + 38,
+        W - 112,
+        22,
+        'white',
+        true,
+      );
+      y += 58;
+      return;
     }
     cells(58, ink, (i, x, w) => text(columns[i], x + 4, y + 39, w - 8, 21, 'white', true, true));
   }
@@ -136,6 +150,31 @@ export async function tablePDF(model) {
       });
       first = false;
       count -= n;
+    }
+  }
+  if (model.external?.length) {
+    const heading = ar
+      ? 'مراجعة المؤسسة خارج نتيجة PDF'
+      : 'Institutional review outside the PDF score';
+    if (y + 155 > H - 123) {
+      await end();
+      begin(true);
+    } else {
+      y += 14;
+      rect(44, y, W - 88, 58, ink);
+      text(heading, 56, y + 38, W - 112, 22, 'white', true);
+      y += 58;
+    }
+    for (const entry of model.external) {
+      for (const line of wrap('• ' + entry, W - 130)) {
+        if (y + 40 > H - 123) {
+          await end();
+          begin(true);
+        }
+        text(line, 60, y + 30, W - 120);
+        y += 36;
+      }
+      y += 10;
     }
   }
   await end();

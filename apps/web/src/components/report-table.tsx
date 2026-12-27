@@ -74,6 +74,18 @@ export function ReportTable({
           </tbody>
         </table>
       </div>
+      {report.external?.length ? (
+        <aside className="pc-hint">
+          <h3>
+            {ar ? 'مراجعة المؤسسة خارج نتيجة PDF' : 'Institutional review outside the PDF score'}
+          </h3>
+          <ul>
+            {report.external.map((entry, i) => (
+              <li key={i}>{entry}</li>
+            ))}
+          </ul>
+        </aside>
+      ) : null}
     </section>
   );
 }

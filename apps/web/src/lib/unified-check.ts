@@ -12,6 +12,7 @@ export type Checklist = {
   summary: string;
   scope: string;
   source?: string;
+  external?: string[];
   items: {
     serial: number;
     id: string;

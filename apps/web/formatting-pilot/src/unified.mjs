@@ -2,6 +2,7 @@ import { getDocument, GlobalWorkerOptions } from './pdf.min.mjs';
 import { readPages, decide } from './analyze.mjs';
 import { pdfAudit } from './reference-reader.mjs';
 import { observePage, digitalChecks } from './digital.mjs';
+import { guideChecks, graphicRows } from './guide.mjs';
 import { guideLanguage } from './checklist.mjs';
 export { checklist } from './checklist.mjs';
 export { tablePDF } from './table-pdf.mjs';
@@ -47,7 +48,12 @@ export async function measure(file, code, version, profile, signal, progress) {
       false,
       [],
       audit?.collect,
-      lang || math ? observePage : null,
+      lang && version === '1.7'
+        ? (items, v, summary, page, raw) =>
+            observePage(items, v, summary, page, raw, code, graphicRows(canvas, items, v, summary))
+        : lang || math
+          ? observePage
+          : null,
     );
     signal.throwIfAborted();
     if (lang === 'AR') {
@@ -62,6 +68,7 @@ export async function measure(file, code, version, profile, signal, progress) {
     signal.throwIfAborted();
     return {
       layout,
+      guide: lang && version === '1.7' ? guideChecks(pages, layout.stats, code) : undefined,
       semanticTags:
         pages.length && pages.every((p) => p.blank || p.structure?.complete)
           ? {
@@ -79,8 +86,11 @@ export async function measure(file, code, version, profile, signal, progress) {
           page: p.page,
           words: p.abstractWords,
           contained:
-            !!(pages[p.page]?.abstractLanguage || pages[p.page]?.sectionBoundary) &&
-            (p.abstractLanguage === 'AR' ? p.arabic : p.latin) > 100,
+            !!(
+              pages[p.page]?.abstractLanguage ||
+              pages[p.page]?.sectionBoundary ||
+              pages[p.page]?.digital?.epigraph
+            ) && (p.abstractLanguage === 'AR' ? p.arabic : p.latin) > 100,
         })),
       sizeWarnings: pages
         .filter(
