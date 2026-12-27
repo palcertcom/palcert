@@ -129,3 +129,22 @@ def test_geometry_facts_carry_the_page_number():
     assert [f["location"]["page"] for f in widths] == [1, 2]
     # One-based for display; the model keeps the zero-based index too (§20).
     assert [p["pageIndex"] for p in art["structuralModel"]["pages"]] == [0, 1]
+
+
+@pytest.mark.parametrize("crop", [False, True])
+def test_inherited_page_boxes_use_file_dimensions_instead_of_letter(crop):
+    pdf = document()
+    pdf.pages.append(page(pdf, b"", media_box=A4))
+    pdf.pages.append(page(pdf, b"", media_box=LETTER))
+    pdf.Root.Pages.MediaBox = list(A4)
+    del pdf.pages[0].obj["/MediaBox"]
+    if crop:
+        pdf.Root.Pages.CropBox = [50, 50, 545, 792]
+        pdf.pages[1].obj.CropBox = list(LETTER)
+    pages = _analyze(serialize(pdf))["structuralModel"]["pages"]
+    first = pages[0]["geometry"]
+    assert first["mediaBox"]["width"] == "595"
+    assert first["effectiveBox"] == ("CropBox" if crop else "MediaBox")
+    assert first["effectiveWidthPoints"] == ("495" if crop else "595")
+    assert first["effectiveHeightPoints"] == ("742" if crop else "842")
+    assert pages[1]["geometry"]["effectiveWidthPoints"] == "612"

@@ -88,7 +88,8 @@ ANALYZER_NAME = "palcert-pdf"
 #: analyzer name and version, and an artifact from an earlier one is perfectly
 #: valid — so nothing about reading it says it is stale except this number.
 #: 12.0.0 groups dense per-page typography without losing span locations.
-ANALYZER_VERSION = "12.0.0"
+#: 13.0.0 resolves inherited page dimensions before using PDFium defaults.
+ANALYZER_VERSION = "13.0.0"
 #: The PdfStructuralModel's own version. It did not change: the model carries
 #: the same pages, spans, lines and blocks it always did.
 ANALYSIS_SCHEMA_VERSION = 1
@@ -207,7 +208,12 @@ def analyze(
             attributes = (
                 page_attributes[index] if index < len(page_attributes) else PageAttributes()
             )
-            geometry, box_invalid = page_geometry(page, user_unit=attributes.user_unit)
+            geometry, box_invalid = page_geometry(
+                page,
+                user_unit=attributes.user_unit,
+                resolved_media=attributes.media,
+                resolved_crop=attributes.crop,
+            )
             if box_invalid:
                 bump(PdfWarning.PAGE_BOX_INVALID, "pages")
 

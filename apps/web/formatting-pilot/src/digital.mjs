@@ -100,9 +100,15 @@ export function observePage(items, view, summary, page, raw) {
         first,
       ),
     approval: /^(?:approval|examination committee|قرار لجنة|صفحة الحكم|الحكم على)/i.test(first),
-    declaration:
-      /^(?:declaration|إقرار|الإقرار|اقرار)\b/i.test(first) ||
-      /^(?:إقرار|الإقرار|اقرار)/.test(first),
+    declaration: /^(?:declaration\b|إقرار|الإقرار|اقرار)/i.test(first),
+    mathApproval:
+      /^(?:approval(?:\s+(?:page|sheet|of the thesis))?|examination committee|قرار لجنة(?: المناقشة| الحكم)?|صفحة الحكم|الحكم(?: على (?:الرسالة|الأطروحة))?)\s*[:.]?$/iu.test(
+        first,
+      ),
+    mathDeclaration:
+      /^(?:declaration(?: of originality)?|(?:ال)?[إا]قرار(?: (?:الباحث|الطالب|بالأصالة))?)\s*[:.]?$/iu.test(
+        first,
+      ),
     epigraph: /^(?:epigraph|اقتباس|الاستهلال|﴿)/i.test(first),
     referenceTitle:
       !lines[0]?.cell &&
@@ -176,6 +182,19 @@ export function observePage(items, view, summary, page, raw) {
       (chapter.test(first) ||
         (firstLine?.heading === 'H1' && /^(?:chapter |الفصل )/iu.test(first)));
     result.chapter = isTitle ? metric(firstLine) : null;
+    // A short Arabic chapter divider uses the approved 16 pt title,
+    // below the general large-type separator threshold.
+    if (
+      isTitle &&
+      /^الفصل\s/u.test(first) &&
+      !summary.letter &&
+      lines.length <= 2 &&
+      lines.every(
+        (r) =>
+          near(r.size, 16) && r.bold && near(r.center, width / 2 - 7, 15) && r.text.length < 120,
+      )
+    )
+      result.arabicDivider = true;
     result.chapterLabel = isTitle
       ? chapter.exec(first)?.[1].toLowerCase().replace(/\s+/gu, ' ')
       : null;
@@ -311,6 +330,7 @@ export function observePage(items, view, summary, page, raw) {
           ...metric(r),
           paragraph: r.paragraph,
           entry: /\((?:(?:1[89]|20)\d\d[a-z]?|n\.d\.)\)/i.test(s),
+          chicagoEntry: /^[\p{L}’'-]+(?:\s+[\p{L}’'-]+){0,5}[,،]/u.test(s) && date.test(s),
           numbered: /^\[?\d+[.\])]/.test(s),
         });
     }
@@ -406,14 +426,50 @@ export function digitalChecks(pages, stats = {}, code, refs) {
   const degree = code.includes('.PHD.') ? cover?.phd : cover?.master;
   if (code.startsWith('IUG.PDF.')) {
     put('MATH.COVER', coverRead ? cover.university && degree : null, [1]);
-    put('MATH.ABSTRACT', front.some((p) => p.digital.abstract === 'AR') ? true : null);
+    // Ignore text after the front matter. A scan or a truncated search is not proof of absence.
+    const boundary =
+      pages.find(
+        (p) =>
+          p.page > 1 &&
+          (p.index ||
+            // A matched front-matter heading outranks a mention of “introduction” in prose.
+            (p.intro &&
+              !p.digital?.abstract &&
+              !p.digital?.mathDeclaration &&
+              !p.digital?.mathApproval) ||
+            p.digital?.chapter ||
+            p.digital?.referenceTitle),
+      )?.page ?? (pages.at(-1)?.page ?? 0) + 1;
+    const sheets = pages.filter(
+      (p) => p.page > 1 && p.page < boundary && p.page <= 12 && !p.blank && !p.emptySheet,
+    );
+    const complete =
+      !!first?.readable && boundary <= 13 && sheets.every((p) => p.digital?.readable);
     for (const [id, kind] of [
       ['MATH.DECISION', 'approval'],
       ['MATH.DECL', 'declaration'],
+      ['MATH.ABSTRACT', 'abstract'],
     ]) {
-      const hit = front.filter((p) => p.digital[kind]);
-      if (hit.length) put(id, hit.length === 1, pgs(hit));
-      else skip(id);
+      const hit = sheets.filter((p) =>
+        kind === 'abstract'
+          ? p.digital?.abstract === 'AR'
+          : kind === 'declaration'
+            ? (p.digital?.mathDeclaration ?? p.digital?.declaration)
+            : (p.digital?.mathApproval ?? p.digital?.approval),
+      );
+      const uncertainHeading =
+        kind !== 'abstract' && sheets.some((p) => p.digital?.[kind] && !hit.includes(p));
+      const missing = !hit.length && complete && !uncertainHeading;
+      put(
+        id,
+        hit.length > 1 || missing
+          ? false
+          : complete && !uncertainHeading && hit.length === 1
+            ? true
+            : null,
+        pgs(hit),
+      );
+      if (missing) out[id].absent = true;
     }
     return out;
   }
@@ -467,6 +523,17 @@ export function digitalChecks(pages, stats = {}, code, refs) {
         pgs(hits),
       );
     }
+  }
+  // Covers, declarations and approval sheets can precede the numbered abstracts.
+  if (ar && abstracts.length === 2) {
+    const run = front.filter((p) => p.page >= abstracts[0].page);
+    const letters = 'أبتثجحخدذرزسشصضطظعغفقكلمنهوي';
+    if (
+      run.length >= 2 &&
+      run.length <= letters.length &&
+      run.every((p, i) => p.letter === letters[i])
+    )
+      put('NUMBER.FRONT', true, pgs(run));
   }
   if (!ar && abstracts.length === 2) {
     const roman = (n) =>
@@ -614,10 +681,15 @@ export function digitalChecks(pages, stats = {}, code, refs) {
     main.filter((p) => p.page >= (refsPage || Infinity)),
   );
   const other = code.includes('.OTHER.');
+  // Chicago puts the publication year at the end, often without parentheses.
+  if (code.includes('.CHICAGO18NB.')) {
+    for (const row of rl) row.entry = row.chicagoEntry;
+  }
   const referenceRows = rl.filter((r) => (other ? r.numbered : r.entry));
   const scripture = prosePages.filter((p) => p.digital.verses);
   const checkVerses = (p) => (p.digital.missingVerseSource === 0 ? true : null);
-  if (!other) {
+  const chicago = code.includes('.CHICAGO18NB.');
+  if (!other && !chicago) {
     inspect(
       'APA.SPECIAL',
       prosePages.filter((p) => p.digital.special || p.digital.verses),
@@ -701,6 +773,24 @@ export function digitalChecks(pages, stats = {}, code, refs) {
           ),
         );
       inspect('HUM.TYPES', books, (b) => (b.source && b.year ? true : null));
+    }
+    return out;
+  }
+  if (chicago) {
+    const measures = refs?.coverage?.chicago;
+    for (const k of ['NOTES', 'FULL', 'SHORT', 'BIB', 'ARTICLE']) {
+      const id = 'CHI.' + k;
+      const value = measures?.[k];
+      if (
+        !readable ||
+        !refsPage ||
+        !refs?.entries ||
+        refs.unavailable ||
+        refs.style !== 'CHICAGO18NB'
+      )
+        put(id, null);
+      else if (value === 'na') skip(id);
+      else put(id, value ?? null);
     }
     return out;
   }

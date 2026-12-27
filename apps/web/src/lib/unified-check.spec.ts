@@ -227,7 +227,8 @@ it('evaluates the mathematics guide without guessing missing approval from an im
   expect(result).toMatchObject({
     'MATH.COVER': { state: 'pass' },
     'MATH.ABSTRACT': { state: 'pass' },
-    'MATH.DECISION': { state: 'na' },
+    'MATH.DECISION': { state: 'fail', absent: true },
+    'MATH.DECL': { state: 'fail', absent: true },
   });
   expect(
     digitalChecks([cover, abstract, { page: 4, digital: { readable: false } }], {}, code, null),
@@ -509,4 +510,135 @@ it('preserves IEEE numbering without applying author-year rules', () => {
     'IEEE',
   );
   expect(a).toMatchObject({ checked: 2, linked: 2, matches: 2, ambiguities: [] });
+});
+
+it('keeps both published Chicago programmes on Arabic layout, without importing APA rules', () => {
+  for (const suffix of ['HIST', 'RIS']) {
+    const code = 'REF1.AR.CHICAGO18NB.PDF.IUG.MASTER.' + suffix;
+    const account = { ...ar, code };
+    const report = checklist(account, scan);
+    expect(report.items).toContainEqual(
+      expect.objectContaining({ id: 'FRONT.RESERVED', state: 'pass' }),
+    );
+    expect(report.items).toContainEqual(
+      expect.objectContaining({ id: 'PDF.INSET.RIGHT', state: 'fail' }),
+    );
+    expect(checklist({ ...account, version: '1.6' }, scan).source).toBeUndefined();
+    expect(checklist({ ...account, code: code + '.OTHER' }, scan).source).toBeUndefined();
+    const data = digitalChecks([], {}, code, null);
+    expect(Object.keys(data).some((k) => k.startsWith('APA.'))).toBe(false);
+    expect(data).toMatchObject({ 'CHI.BIB': { state: 'review' } });
+  }
+});
+
+it('requires declaration at both stages and only defers an absent pre-defence approval', () => {
+  for (const degree of ['MASTER', 'PHD']) {
+    const code = 'IUG.PDF.' + degree + '.MATH.FRONT';
+    const rules = ['MATH.DECL', 'MATH.DECISION', 'MATH.COVER', 'MATH.ABSTRACT'].map((x) => rule(x));
+    const cover = {
+      page: 1,
+      digital: {
+        readable: true,
+        cover: { university: true, phd: degree === 'PHD', master: degree === 'MASTER' },
+      },
+    };
+    const declaration = { page: 2, digital: { readable: true, declaration: true } };
+    const approval = { page: 4, digital: { readable: true, approval: true } };
+    const abstract = { page: 5, digital: { readable: true, abstract: 'AR' } };
+    const check = (sheets: unknown[], mathStage = 'final', locked = false) =>
+      checklist(
+        {
+          code,
+          version: '1.7',
+          mathStage,
+          rules: rules.map((r) =>
+            locked && r.ruleCode === 'MATH.DECISION' ? { ...r, blocking: true } : r,
+          ),
+        },
+        { digital: digitalChecks([cover, ...sheets, abstract], {}, code, null) },
+        'en',
+      );
+    expect(check([declaration, approval]).passed).toBe(true);
+    // The broad introductory text heuristic can match prose inside a recognised abstract.
+    const english = { page: 6, intro: true, digital: { readable: true, abstract: 'EN' } };
+    for (const abstracts of [[{ ...abstract, intro: true }], [english, abstract]]) {
+      expect(
+        digitalChecks([cover, declaration, approval, ...abstracts], {}, code, null),
+      ).toMatchObject({ 'MATH.ABSTRACT': { state: 'pass' } });
+    }
+    expect(check([declaration]).passed).toBe(false);
+    expect(check([declaration], 'unknown').passed).toBe(false);
+    expect(check([declaration], 'pre-defence').passed).toBe(true);
+    const empty = { page: 2, emptySheet: true, digital: { readable: false } };
+    expect(check([empty, approval]).items).toContainEqual(
+      expect.objectContaining({ id: 'MATH.DECL', state: 'fail' }),
+    );
+    expect(check([empty, declaration], 'pre-defence').passed).toBe(true);
+    expect(check([{ ...empty, emptySheet: false }, approval]).items).toContainEqual(
+      expect.objectContaining({ id: 'MATH.DECL', state: 'review' }),
+    );
+    expect(check([declaration], 'pre-defence', true).passed).toBe(false);
+    expect(check([], 'pre-defence').passed).toBe(false);
+    expect(check([approval], 'pre-defence').passed).toBe(false);
+    expect(check([declaration, approval, approval], 'pre-defence').passed).toBe(false);
+    expect(
+      check([declaration, { page: 4, digital: { readable: false } }], 'pre-defence').passed,
+    ).toBe(false);
+    expect(check([declaration, { page: 3, intro: true }, approval]).passed).toBe(false);
+  }
+});
+
+const notesPdf = (texts: string[], page = 1) =>
+  auditReferences(
+    {
+      format: 'PDF',
+      lines: texts.map((text, i) => ({
+        text,
+        where: 'p. 1',
+        page: i === 0 ? page : 1,
+        y: i === 0 ? 640 : 170 - i * 12,
+        height: i === 0 ? 14 : 10,
+      })),
+    },
+    'CHICAGO18NB',
+    true,
+  );
+
+it('pairs visible full and short Chicago notes and keeps personal text out of the observations', () => {
+  const rows = [
+    'Discussion [1] and [2]',
+    '1. Jane Wilson, Applied Research (Study Press, 2021), 44.',
+    '2. Wilson, Applied Research, 49.',
+    'References',
+    'Wilson, Jane. Applied Research. Study Press, 2021.',
+  ];
+  const measured = notesPdf(rows);
+  expect(measured).toMatchObject({
+    coverage: { chicago: { NOTES: true, FULL: true, SHORT: true, BIB: true, ARTICLE: 'na' } },
+  });
+  expect(JSON.stringify(measured)).not.toContain('Jane Wilson');
+  for (const alt of [
+    notesPdf(rows, 2),
+    notesPdf([...rows, rows[4]!]),
+    notesPdf(rows.map((s) => s.replace('Press, 2021)', 'Press, 2019)'))),
+    notesPdf(rows.map((s) => s.replace('Discussion [1]', 'Discussion [3]'))),
+    notesPdf(rows.slice(1)),
+  ]) {
+    expect(alt.review).toContainEqual(expect.objectContaining({ code: 'NOTES' }));
+  }
+});
+
+it('requires matching journal, volume, year and article pagination for Chicago article evidence', () => {
+  const lines = [
+    'Details [1]',
+    '1. Jane Wilson, “A study,” Journal of History 4, no. 2 (2021): 45.',
+    'Bibliography',
+    'Wilson, Jane. “A study.” Journal of History 4, no. 2 (2021): 40–51.',
+  ];
+  expect(notesPdf(lines)).toMatchObject({
+    coverage: { chicago: { NOTES: true, ARTICLE: true, SHORT: 'na' } },
+  });
+  expect(notesPdf(lines.map((s) => s.replace('40–51', '')))).not.toMatchObject({
+    coverage: { chicago: { ARTICLE: true } },
+  });
 });

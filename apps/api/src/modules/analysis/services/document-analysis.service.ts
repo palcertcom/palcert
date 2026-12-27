@@ -81,7 +81,8 @@ export const PDF_ANALYZER_NAME = 'palcert-pdf';
  * because an artifact without the newer evidence is a valid artifact.
  */
 // Dense PDF layouts use lossless page-local style groups from 12.0.0.
-export const PDF_ANALYZER_VERSION = '12.0.0';
+// 13.0.0 resolves inherited PDF page boxes before applying fallback dimensions.
+export const PDF_ANALYZER_VERSION = '13.0.0';
 
 /**
  * Which analyzer reads which format (Phase 13 §10, §11).

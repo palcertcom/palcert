@@ -22,6 +22,8 @@ const clean = (s) =>
     .replace(/[\u202a-\u202e\u2066-\u2069]/g, '')
     .trim();
 export function guideLanguage(code, version) {
+  if (version === '1.7' && /^REF1\.AR\.CHICAGO18NB\.PDF\.IUG\.MASTER\.(HIST|RIS)$/.test(code))
+    return 'AR';
   return /^REF1\.(AR|EN)\.(?:APA7|OTHER)\.PDF\.IUG\.(MASTER|PHD)\.[A-Z0-9.]+$/.test(code) &&
     ['1.6', '1.7'].includes(version)
     ? code.split('.')[1]
@@ -294,7 +296,9 @@ export function checklist(account, scan, locale = 'ar') {
 
   // Only omit advisory guide entries whose evidence lives outside PDF.
   // A blocking, failed or institution-controlled result is never filtered.
-  const iug = language || (version === '1.7' && /^IUG\.PDF\.(MASTER|PHD)\.MATH\.FRONT$/.test(code));
+  const math = version === '1.7' && /^IUG\.PDF\.(MASTER|PHD)\.MATH\.FRONT$/.test(code);
+  const draft = math && account.mathStage === 'pre-defence';
+  const iug = language || math;
   if (iug) {
     const outside = [
       // Published snapshots can still carry the retired examiner-only advisory rows.
@@ -314,6 +318,29 @@ export function checklist(account, scan, locale = 'ar') {
       if (r && !r.locked && r.state === 'review') rows.delete(id);
     }
     const labels = {
+      'MATH.DECL': ['وجود صفحة إقرار واحدة في المقدّمات', 'One declaration in the front matter'],
+      'MATH.DECISION': [
+        'وجود صفحة حكم واحدة عند التسليم النهائي',
+        'One approval sheet at final submission',
+      ],
+      'MATH.ABSTRACT': [
+        'وجود ملخص عربي واحد في المقدّمات',
+        'One Arabic abstract in the front matter',
+      ],
+      'CHI.NOTES': [
+        'تسلسل أرقام الحواشي ومطابقتها للإشارات المقروءة',
+        'Visible note numbers and callouts',
+      ],
+      'CHI.FULL': [
+        'المؤلف والعنوان وبيانات النشر وموضع الاقتباس في الحاشية',
+        'Author, title, publication and locator in full notes',
+      ],
+      'CHI.SHORT': ['تمييز الإحالات المختصرة المقروءة', 'Identifiable short notes'],
+      'CHI.BIB': [
+        'ترتيب المراجع وتطابق الحواشي المقروءة معها',
+        'Bibliography order and visible note matches',
+      ],
+      'CHI.ARTICLE': ['بيانات مقالات الدوريات المقروءة', 'Identifiable journal article fields'],
       'HUM.SOURCE': ['بيانات الحواشي ومواقع الاقتباس', 'Footnote fields and locators'],
       'HUM.TYPES': [
         'بيانات النشر والتاريخ في المداخل المرقمة',
@@ -367,6 +394,18 @@ export function checklist(account, scan, locale = 'ar') {
       'HUM.NOTE': ['تسلسل أرقام الحواشي في كل صفحة', 'Footnote numbering on each page'],
     };
     const remedies = {
+      'MATH.DECL': [
+        'أدرج صفحة الإقرار مرة واحدة بعنوان مقروء قبل المتن.',
+        'Include one declaration with a readable heading before the body.',
+      ],
+      'MATH.DECISION': [
+        'راجع صفحة الحكم وعنوانها قبل المتن. يلزم وجودها عند التسليم النهائي.',
+        'Check the approval sheet and its heading before the body. It is required at final submission.',
+      ],
+      'MATH.ABSTRACT': [
+        'راجع وجود صفحة واحدة بعنوان الملخص العربي المقروء.',
+        'Include one Arabic abstract with an extractable heading.',
+      ],
       'COVER.FIELDS': [
         'أظهر اسم الجامعة والكلية والدراسات العليا كنص مقروء في الغلاف.',
         'Include the university, faculty and graduate studies as readable cover text.',
@@ -429,6 +468,22 @@ export function checklist(account, scan, locale = 'ar') {
       if (language && layout?.lang !== language.toLowerCase()) continue;
       const obs = scan?.digital?.[id];
       if (!obs || !['pass', 'fail', 'review', 'na'].includes(obs.state)) continue;
+      // Only the absent approval sheet can be deferred, and only before defence.
+      if (
+        draft &&
+        id === 'MATH.DECISION' &&
+        obs.absent &&
+        obs.state === 'fail' &&
+        r.state === 'review'
+      ) {
+        r.state = 'na';
+        r.note = t(
+          'صفحة الحكم مؤجلة إلى التسليم النهائي.',
+          'Approval is deferred until final submission.',
+        );
+        continue;
+      }
+      if (math && obs.state === 'na') continue;
       if (obs.state === 'na') {
         if (r.state === 'review') {
           r.state = 'na';
@@ -520,12 +575,23 @@ export function checklist(account, scan, locale = 'ar') {
     standard: account.standard,
     date: account.date,
     id: account.id,
-    source: language
-      ? t(
-          'مواصفات كتابة الرسائل الجامعية باللغة ' + (language === 'AR' ? 'العربية' : 'الإنجليزية'),
-          'IUG thesis guide · ' + (language === 'AR' ? 'Arabic' : 'English'),
-        )
-      : account.footer,
+    source: math
+      ? draft
+        ? t(
+            'الرياضيات • قبل المناقشة • الإقرار مطلوب والحكم مؤجل',
+            'Mathematics · Pre-defence · Declaration required, approval deferred',
+          )
+        : t(
+            'الرياضيات • التسليم النهائي • الإقرار والحكم مطلوبان',
+            'Mathematics · Final submission · Declaration and approval required',
+          )
+      : language
+        ? t(
+            'مواصفات كتابة الرسائل الجامعية باللغة ' +
+              (language === 'AR' ? 'العربية' : 'الإنجليزية'),
+            'IUG thesis guide · ' + (language === 'AR' ? 'Arabic' : 'English'),
+          )
+        : account.footer,
     title: t('تقرير الفحص الشامل', 'Comprehensive check report'),
     columns: ar
       ? ['مسلسل', 'البند', 'مطابق', 'غير مطابق', 'ملاحظة']
