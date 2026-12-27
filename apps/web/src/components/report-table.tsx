@@ -1,8 +1,8 @@
 'use client';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { Locale } from '@/i18n/locales';
 import type { Checklist } from '@/lib/unified-check';
-import { downloadPdf } from '@/lib/check-layout';
+import { ReportActions } from './report-print';
 import styles from './unified-pdf-report.module.css';
 
 export function ReportTable({
@@ -22,19 +22,6 @@ export function ReportTable({
 }) {
   const ar = locale === 'ar';
   const { report, make } = data;
-  const [exportError, setExportError] = useState(false);
-  const [busy, setBusy] = useState(false);
-  async function download() {
-    setBusy(true);
-    setExportError(false);
-    try {
-      downloadPdf(await make(), name + '.pdf');
-    } catch {
-      setExportError(true);
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
     <section className="pc-card" aria-label={report.title}>
       <h2>{report.title}</h2>
@@ -56,17 +43,8 @@ export function ReportTable({
         </p>
       ) : null}
       <div className="no-print">
-        <button type="button" disabled={busy} onClick={() => void download()}>
-          {ar ? 'تنزيل التقرير الشامل PDF' : 'Download report PDF'}
-        </button>{' '}
+        <ReportActions make={make} name={name} locale={locale} />
         {saveCopy}
-        {exportError && (
-          <p role="alert">
-            {ar
-              ? 'تعذر التنزيل. يمكنك طباعة الجدول.'
-              : 'Download failed. You can print this table.'}
-          </p>
-        )}
       </div>
       <div className={styles.viewport}>
         <table className={styles.table}>

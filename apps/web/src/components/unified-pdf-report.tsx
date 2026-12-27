@@ -4,6 +4,7 @@ import type { CheckResponse } from '@/lib/api-client';
 import type { Locale } from '@/i18n/locales';
 import { unifiedReport } from '@/lib/unified-check';
 import { SaveCopy } from './check-layout';
+import { ReportPaper } from './report-print';
 import { ReportTable } from './report-table';
 
 export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; locale: Locale }) {
@@ -42,42 +43,48 @@ export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; loca
   }, [attempt, check, locale, local, stage]);
   if (failed)
     return (
-      <section className="pc-card" role="alert">
-        <p>
-          {ar
-            ? 'تعذّر عرض التقرير كاملًا. تأكد من توفر نسخة PDF الأصلية ثم أعد تحميل التقرير دون شراء فحص جديد.'
-            : 'Could not load the full report. Check that the original version is available and retry without a new purchase.'}
-        </p>
-        <button
-          type="button"
-          onClick={() => {
-            setLocal(undefined);
-            retry((n) => n + 1);
-          }}
-        >
-          {ar ? 'إعادة تحميل التقرير دون رسوم' : 'Reload report at no charge'}
-        </button>
-        <label>
-          {ar
-            ? 'أو اختر الملف الأصلي من جهازك. نتحقق من تطابقه محليًا دون رفعه.'
-            : 'Or select the exact original PDF for local verification without uploading.'}
-          <input
-            type="file"
-            accept="application/pdf,.pdf"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) setLocal(f);
+      <>
+        <ReportPaper locale={locale} />
+        <section className="pc-card" role="alert">
+          <p>
+            {ar
+              ? 'تعذّر عرض التقرير كاملًا. تأكد من توفر نسخة PDF الأصلية ثم أعد تحميل التقرير دون شراء فحص جديد.'
+              : 'Could not load the full report. Check that the original version is available and retry without a new purchase.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setLocal(undefined);
+              retry((n) => n + 1);
             }}
-          />
-        </label>
-      </section>
+          >
+            {ar ? 'إعادة تحميل التقرير دون رسوم' : 'Reload report at no charge'}
+          </button>
+          <label>
+            {ar
+              ? 'أو اختر الملف الأصلي من جهازك. نتحقق من تطابقه محليًا دون رفعه.'
+              : 'Or select the exact original PDF for local verification without uploading.'}
+            <input
+              type="file"
+              accept="application/pdf,.pdf"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) setLocal(f);
+              }}
+            />
+          </label>
+        </section>
+      </>
     );
   if (!data)
     return (
-      <section className="pc-card" role="status">
-        {ar ? 'جارٍ تجهيز التقرير الشامل…' : 'Preparing your report…'}{' '}
-        <progress max={1} value={progress} />
-      </section>
+      <>
+        <ReportPaper locale={locale} />
+        <section className="pc-card" role="status">
+          {ar ? 'جارٍ تجهيز التقرير الشامل…' : 'Preparing your report…'}{' '}
+          <progress max={1} value={progress} />
+        </section>
+      </>
     );
   return (
     <ReportTable
