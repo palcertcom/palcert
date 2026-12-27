@@ -61,22 +61,31 @@ def _page_boxes(page: pdfium.PdfPage) -> dict[str, BBox | None]:
         ("art", page.get_artbox),
     ):
         try:
-            rect = getter()
+            # PDFium's fallback is US Letter even when the parent specifies A4.
+            rect = getter(fallback_ok=False)
         except Exception:  # a malformed box is data, not a crash
             rect = None
         boxes[name] = None if rect is None else rect_to_bbox(rect)
     return boxes
 
 
-def page_geometry(page: pdfium.PdfPage, *, user_unit: float = 1.0) -> tuple[PageGeometry, bool]:
+def page_geometry(
+    page: pdfium.PdfPage,
+    *,
+    user_unit: float = 1.0,
+    resolved_media: BBox | None = None,
+    resolved_crop: BBox | None = None,
+) -> tuple[PageGeometry, bool]:
     boxes = _page_boxes(page)
-    media = boxes["media"] or rect_to_bbox((0.0, 0.0, 612.0, 792.0))
+    # Direct boxes take precedence. Apply PDF defaults only after inheritance.
+    media = boxes["media"] or resolved_media or rect_to_bbox((0.0, 0.0, 612.0, 792.0))
+    crop = boxes["crop"] or resolved_crop or media
     return build_geometry(
         media=media,
-        crop=boxes["crop"],
-        bleed=boxes["bleed"],
-        trim=boxes["trim"],
-        art=boxes["art"],
+        crop=crop,
+        bleed=boxes["bleed"] or crop,
+        trim=boxes["trim"] or crop,
+        art=boxes["art"] or crop,
         rotation=page.get_rotation(),
         user_unit=user_unit,
     )

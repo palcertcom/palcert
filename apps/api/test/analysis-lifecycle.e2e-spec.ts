@@ -329,6 +329,7 @@ describe('Document analysis - lifecycle (e2e)', () => {
     '9.0.0',
     '10.0.0',
     '11.0.0',
+    '12.0.0',
   ])('never reuses a PDF analysis from analyzer version %s', async (staleVersion) => {
     // The PDF analyzer has advanced eleven times: 2.0.0 gained citation
     // evidence, 3.0.0 internal-destination links, 4.0.0 the projected
@@ -338,7 +339,7 @@ describe('Document analysis - lifecycle (e2e)', () => {
     // 9.0.0 citation-side identifiers and DOI_IDENTITY linking, 10.0.0
     // multiple reference regions plus raised and parenthesised numeric
     // citation forms, 11.0.0 advisory heuristic projection, and 12.0.0 dense PDF
-    // typography grouping. An analysis
+    // typography grouping. Version 13.0.0 resolves inherited page boxes. An analysis
     // from any earlier version is a perfectly valid artifact, so nothing
     // about *reading* one says it is stale — only the analyzer version
     // does, and this enforces it.

@@ -24,13 +24,15 @@ implement (§17).
 from __future__ import annotations
 
 import contextlib
+import math
 from dataclasses import dataclass
 from typing import Any
 
 import pikepdf
 
 from app.pdf.errors import PdfAnalysisError, PdfFailure
-from app.pdf.model import DocumentFeatures, DocumentMetadata
+from app.pdf.geometry import rect_to_bbox
+from app.pdf.model import BBox, DocumentFeatures, DocumentMetadata
 
 #: DocumentInfo keys PalCert reads, mapped to canonical property names.
 _INFO_KEYS = {
@@ -212,6 +214,24 @@ class PageAttributes:
 
     user_unit: float = 1.0
     annotation_count: int = 0
+    media: BBox | None = None
+    crop: BBox | None = None
+
+
+def _resolved_box(page: pikepdf.Page, name: str) -> BBox | None:
+    # qpdf resolves inheritable page attributes when opening the file. Keep
+    # only bounded, finite coordinates before closing the structural pass.
+    try:
+        box = page.obj.get(name)
+        if not isinstance(box, pikepdf.Array) or len(box) != 4:
+            return None
+        x0, y0, x1, y1 = (float(coord) for coord in box)
+        coords = (x0, y0, x1, y1)
+        if all(math.isfinite(value) for value in coords):
+            return rect_to_bbox(coords)
+    except (TypeError, ValueError, ArithmeticError, pikepdf.PdfError):
+        return None
+    return None
 
 
 def read_page_attributes(pdf: pikepdf.Pdf) -> tuple[PageAttributes, ...]:
@@ -238,7 +258,14 @@ def read_page_attributes(pdf: pikepdf.Pdf) -> tuple[PageAttributes, ...]:
             annots = page.obj.get("/Annots")
             if annots is not None:
                 annotations = len(annots)
-        attributes.append(PageAttributes(user_unit=user_unit, annotation_count=annotations))
+        attributes.append(
+            PageAttributes(
+                user_unit=user_unit,
+                annotation_count=annotations,
+                media=_resolved_box(page, "/MediaBox"),
+                crop=_resolved_box(page, "/CropBox"),
+            )
+        )
     return tuple(attributes)
 
 
