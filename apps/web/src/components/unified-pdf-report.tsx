@@ -10,6 +10,10 @@ import styles from './unified-pdf-report.module.css';
 export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; locale: Locale }) {
   const ar = locale === 'ar';
   const [data, setData] = useState<Awaited<ReturnType<typeof unifiedReport>>>();
+  const math =
+    check.standardVersionLabel === '1.7' &&
+    /^IUG\.PDF\.(MASTER|PHD)\.MATH\.FRONT$/.test(check.standardCode);
+  const [stage, setStage] = useState<'final' | 'pre-defence'>('final');
   const [local, setLocal] = useState<File>();
   const [attempt, retry] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -29,6 +33,7 @@ export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; loca
         if (!ctl.signal.aborted) setProgress(p / n);
       },
       local,
+      stage,
     )
       .then((value) => {
         if (!ctl.signal.aborted) setData(value);
@@ -37,7 +42,7 @@ export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; loca
         if (!ctl.signal.aborted) setFailed(true);
       });
     return () => ctl.abort();
-  }, [attempt, check, locale, local]);
+  }, [attempt, check, locale, local, stage]);
   if (failed)
     return (
       <section className="pc-card" role="alert">
@@ -93,6 +98,24 @@ export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; loca
   return (
     <section className="pc-card" aria-label={report.title}>
       <h2>{report.title}</h2>
+      {math && (
+        <label>
+          {ar
+            ? 'مرحلة تسليم الرياضيات في التقرير الشخصي'
+            : 'Mathematics submission stage for this personal report'}
+          <select
+            value={stage}
+            disabled={busy}
+            onChange={(event) => {
+              setData(undefined);
+              setStage(event.target.value === 'pre-defence' ? 'pre-defence' : 'final');
+            }}
+          >
+            <option value="final">{ar ? 'التسليم النهائي' : 'Final submission'}</option>
+            <option value="pre-defence">{ar ? 'قبل المناقشة' : 'Pre-defence'}</option>
+          </select>
+        </label>
+      )}
       <div role="status" className={styles.verdict} data-passed={report.passed}>
         {report.verdict}
       </div>

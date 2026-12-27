@@ -30,7 +30,11 @@ type Engine = {
     progress: Progress,
   ) => Promise<unknown>;
   checklist: (
-    report: Awaited<ReturnType<typeof accountReport>> & { code: string; version: string },
+    report: Awaited<ReturnType<typeof accountReport>> & {
+      code: string;
+      version: string;
+      mathStage?: string;
+    },
     scan: unknown,
     locale: Locale,
   ) => Checklist;
@@ -94,6 +98,7 @@ export async function unifiedReport(
   signal: AbortSignal,
   progress: Progress,
   local?: File,
+  mathStage: 'final' | 'pre-defence' = 'final',
 ) {
   const account = await accountReport(check);
   signal.throwIfAborted();
@@ -104,7 +109,7 @@ export async function unifiedReport(
   signal.throwIfAborted();
   const module = await engine();
   const report = module.checklist(
-    { ...account, code: check.standardCode, version: check.standardVersionLabel },
+    { ...account, code: check.standardCode, version: check.standardVersionLabel, mathStage },
     scan,
     locale,
   );

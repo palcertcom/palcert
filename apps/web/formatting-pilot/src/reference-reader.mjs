@@ -140,7 +140,7 @@ export async function inspectReferences(file, format, style, signal) {
 }
 
 // Keep a partial or failed reference reading separate from the layout verdict.
-export function pdfAudit(style, profile) {
+export function pdfAudit(style, profile, measureNotes = false) {
   let reader = pdfReferenceCollector();
   return {
     collect(items, n) {
@@ -154,7 +154,7 @@ export function pdfAudit(style, profile) {
       try {
         const data = reader?.data();
         if (!data) throw new Error('LIMIT');
-        const a = auditReferences(data, style);
+        const a = auditReferences(data, style, measureNotes);
         return {
           ...a,
           profile,

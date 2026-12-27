@@ -311,7 +311,121 @@ function citations(lines, style, byName, issue) {
   return list;
 }
 
-export function auditReferences({ lines, notes = [], unread = 0, format }, style) {
+// PDF has no Word footnote relationship. Measure only visible, unambiguous
+// pairs on the same page. Never export source text or infer an uncertain link.
+function chicagoPdf(rows, refs) {
+  const calls = [],
+    notes = [];
+  for (const row of rows) {
+    if (row.cell || !row.page || !Number.isFinite(row.y)) continue;
+    const note = /^(?:([1-9]\d{0,3})[.)]|\(([1-9]\d{0,3})\))\s+(.+)$/u.exec(row.text);
+    if (note && row.y < 265 && row.height > 0 && row.height <= 12.4) {
+      notes.push({ number: Number(note[1] || note[2]), page: row.page, text: note[3] });
+    } else if (/\p{L}/u.test(row.text)) {
+      for (const m of row.text.matchAll(/(?:\[([1-9]\d{0,3})\]|\(([1-9]\d{0,2})\))/gu)) {
+        calls.push({ page: row.page, number: Number(m[1] || m[2]) });
+        if (calls.length > 4000) return null;
+      }
+    }
+  }
+  if (!notes.length || !refs.length || notes.length > 4000 || calls.length !== notes.length)
+    return null;
+  const ordered = notes.every(
+    (n, i) => n.page === calls[i].page && n.number === calls[i].number && n.number === i + 1,
+  );
+  // Index surname + title once. Ties, wrapped/unsupported formats and
+  // abbreviated titles that cannot be matched exactly stay under review.
+  const index = new Map();
+  const collate = new Intl.Collator('ar', { sensitivity: 'base' });
+  let articles = 0,
+    articleFields = true,
+    sorted = true;
+  for (const [i, r] of refs.entries()) {
+    const fields = /^([^,،]{2,90})[,،]\s*([^.]{1,90})\.\s+(.{2,260}?)\.[”"»]?\s+(.+)$/u.exec(
+      r.body,
+    );
+    if (!fields || !r.year || !r.readableName) return null;
+    const [, family, given, title, publication] = fields;
+    const identifier = key(family) + '|' + key(title);
+    if (index.has(identifier)) return null;
+    if (i && collate.compare(refs[i - 1].author, r.author) > 0) sorted = false;
+    const article = /[“"«]|\bno\.|العدد|مجلة/u.test(title + ' ' + publication);
+    if (article) {
+      articles++;
+      articleFields &&=
+        /\p{L}.+\d+[,،]?\s*(?:no\.|العدد)\s*\d+\s*\(\d{4}\)\s*:\s*\d+[-–]\d+/iu.test(publication) &&
+        (!/doi/i.test(publication) || !!r.doi);
+    } else if (!/\p{L}.*[,،]\s*\d{4}\.?$/u.test(publication)) return null;
+    index.set(identifier, {
+      r,
+      author: key(given + ' ' + family),
+      article,
+      publication: key(article ? publication.split('(')[0] : publication.split(/[,،]/u)[0]),
+    });
+  }
+  const seen = new Set();
+  let full = 0,
+    short = 0;
+  for (const n of notes) {
+    const f =
+      /^([^,،]{2,100})[,،]\s*(.{2,260}?)\s+\(([^()]{2,240})\)[,،]\s*(?:ص\.?\s*)?\d+(?:[-–]\d+)?\.?$/u.exec(
+        n.text,
+      );
+    const article =
+      /^([^,،]{2,100})[,،]\s*[“"«]([^”"»]{2,260})[”"»][,،]?\s+([^()]{2,200})\((\d{4})\)\s*:\s*(\d+)(?:[-–]\d+)?\.?$/u.exec(
+        n.text,
+      );
+    const s = /^([^,،]{2,100})[,،]\s*([^,،]{2,260})[,،]\s*(?:ص\.?\s*)?\d+(?:[-–]\d+)?\.?$/u.exec(
+      n.text,
+    );
+    if (article) {
+      const author = key(article[1]);
+      const hit = index.get(author.split(' ').at(-1) + '|' + key(article[2]));
+      if (
+        !hit?.article ||
+        hit.author !== author ||
+        key(article[3]) !== hit.publication ||
+        article[4] !== hit.r.year
+      )
+        return null;
+      if (seen.has(hit.r.n)) return null;
+      seen.add(hit.r.n);
+      full++;
+    } else if (f) {
+      const author = key(f[1]);
+      const hit = index.get(author.split(' ').at(-1) + '|' + key(f[2]));
+      if (
+        !hit ||
+        hit.author !== author ||
+        !hit.publication ||
+        hit.article ||
+        seen.has(hit.r.n) ||
+        key(f[3]) !== hit.publication + ' ' + hit.r.year ||
+        date.exec(f[3])?.[1] !== hit.r.year
+      )
+        return null;
+      seen.add(hit.r.n);
+      full++;
+    } else if (s) {
+      const hit = index.get(key(s[1]) + '|' + key(s[2]));
+      if (!hit || !seen.has(hit.r.n)) return null;
+      short++;
+    } else return null;
+  }
+  return {
+    NOTES: ordered || null,
+    FULL: full > 0 || null,
+    SHORT: short ? true : 'na',
+    BIB: ordered && sorted && seen.size === refs.length ? true : null,
+    ARTICLE: articles ? articleFields || null : 'na',
+  };
+}
+
+export function auditReferences(
+  { lines, notes = [], unread = 0, format },
+  style,
+  measureNotes = false,
+) {
   const ieee = style === 'IEEE',
     nb = noteStyles.has(style),
     apa = style === 'APA6' || style === 'APA7';
@@ -510,6 +624,10 @@ export function auditReferences({ lines, notes = [], unread = 0, format }, style
         'تحقق من ترتيب هذا المرجع بالنسبة إلى المرجع السابق بحسب اسم العائلة.',
       );
   }
+  const chicago =
+    measureNotes && format === 'PDF' && style === 'CHICAGO18NB' && !unread && starts.length === 1
+      ? chicagoPdf(rows.slice(0, start), refs)
+      : null;
   const bibliography = {
     style,
     format,
@@ -517,6 +635,7 @@ export function auditReferences({ lines, notes = [], unread = 0, format }, style
     review,
     entries: refs.length,
     coverage: {
+      ...(chicago ? { chicago } : {}),
       ...(format === 'PDF'
         ? {
             gaps: refs.flatMap((e, i) => {
@@ -567,12 +686,14 @@ export function auditReferences({ lines, notes = [], unread = 0, format }, style
     linked.get(entry.n).push(where);
   };
   if (nb && refs.length) {
-    if (format === 'PDF' || !notes.length)
+    if ((!chicago?.NOTES || !chicago.BIB) && (format === 'PDF' || !notes.length))
       issue(
         'NOTES',
         'المستند',
         'الحواشي غير قابلة للربط',
-        'يتطلب هذا الفحص حواشي Word أصلية مرتبطة بالمتن. لم يُفترض تطابق الحواشي.',
+        measureNotes
+          ? 'راجع ترقيم الحواشي وربطها بالمتن والمراجع لعدم كفاية الأدلة المقروءة.'
+          : 'يتطلب هذا الفحص حواشي Word أصلية مرتبطة بالمتن. لم يُفترض تطابق الحواشي.',
       );
     for (const note of notes) {
       const tokens = key(normal(note.text.slice(0, 200)))

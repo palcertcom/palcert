@@ -11,7 +11,9 @@ export async function measure(file, code, version, profile, signal, progress) {
   signal.throwIfAborted();
   const lang = guideLanguage(code, version);
   const audit =
-    profile && profile.style !== 'OTHER' ? pdfAudit(profile.style, profile.style) : null;
+    profile && profile.style !== 'OTHER'
+      ? pdfAudit(profile.style, profile.style, !!lang && profile.style === 'CHICAGO18NB')
+      : null;
   const math = /^IUG\.PDF\.(MASTER|PHD)\.MATH\.FRONT$/.test(code) && version === '1.7';
   if (!lang && !audit && !math) return {};
   const canvas = globalThis.document.createElement('canvas');
@@ -48,6 +50,11 @@ export async function measure(file, code, version, profile, signal, progress) {
       lang || math ? observePage : null,
     );
     signal.throwIfAborted();
+    if (lang === 'AR') {
+      for (const page of pages) {
+        if (page.digital?.arabicDivider) page.separator = true;
+      }
+    }
     const layout = lang ? decide(pages, ar) : null;
     const { start, end } = layout?.stats || {};
     const references = audit?.finish();
