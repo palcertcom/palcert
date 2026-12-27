@@ -423,6 +423,9 @@ export async function readPages(
         return measured;
       });
       if (n === 3) summary.blank = box[2] === 0;
+      // A missing text layer alone does not establish that a sheet is empty.
+      if (observe && n > 1 && n <= 12 && !items.length && !annotationsOnPage.length && box[2] === 0)
+        summary.emptySheet = true;
       // A verified blank third sheet has no text to extract by design.
       if (!summary.blank) collect?.(raw, n);
       if (capture && globalThis.crypto?.subtle) {

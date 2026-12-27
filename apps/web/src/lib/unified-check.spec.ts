@@ -562,6 +562,14 @@ it('requires declaration at both stages and only defers an absent pre-defence ap
     expect(check([declaration]).passed).toBe(false);
     expect(check([declaration], 'unknown').passed).toBe(false);
     expect(check([declaration], 'pre-defence').passed).toBe(true);
+    const empty = { page: 2, emptySheet: true, digital: { readable: false } };
+    expect(check([empty, approval]).items).toContainEqual(
+      expect.objectContaining({ id: 'MATH.DECL', state: 'fail' }),
+    );
+    expect(check([empty, declaration], 'pre-defence').passed).toBe(true);
+    expect(check([{ ...empty, emptySheet: false }, approval]).items).toContainEqual(
+      expect.objectContaining({ id: 'MATH.DECL', state: 'review' }),
+    );
     expect(check([declaration], 'pre-defence', true).passed).toBe(false);
     expect(check([], 'pre-defence').passed).toBe(false);
     expect(check([approval], 'pre-defence').passed).toBe(false);

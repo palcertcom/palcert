@@ -432,7 +432,9 @@ export function digitalChecks(pages, stats = {}, code, refs) {
         (p) =>
           p.page > 1 && (p.index || p.intro || p.digital?.chapter || p.digital?.referenceTitle),
       )?.page ?? (pages.at(-1)?.page ?? 0) + 1;
-    const sheets = pages.filter((p) => p.page > 1 && p.page < boundary && p.page <= 12 && !p.blank);
+    const sheets = pages.filter(
+      (p) => p.page > 1 && p.page < boundary && p.page <= 12 && !p.blank && !p.emptySheet,
+    );
     const complete =
       !!first?.readable && boundary <= 13 && sheets.every((p) => p.digital?.readable);
     for (const [id, kind] of [
