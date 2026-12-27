@@ -48,7 +48,7 @@ const fold = (s) =>
   s
     .normalize('NFKC')
     .toLowerCase()
-    .replace(/[\u0640\u064b-\u065f]/gu, '')
+    .replace(/\u0640|[\u064b-\u065f]/gu, '')
     .replace(/[أإآ]/gu, 'ا')
     .replace(/&/g, ' and ')
     .replace(/[^\p{L}\d]+/gu, ' ')
@@ -239,7 +239,10 @@ export function guideChecks(pages, stats, code) {
     final = {},
     pre = {};
   function set(obj, id, ok, locations = []) {
-    obj[id] = { state: ok == null ? 'review' : ok ? 'pass' : 'fail', pages: locations };
+    obj[id] = {
+      state: ok === null || ok === undefined ? 'review' : ok ? 'pass' : 'fail',
+      pages: locations,
+    };
   }
   const cover = pages[0]?.digital;
   if (cover?.cover && cover.guide) {

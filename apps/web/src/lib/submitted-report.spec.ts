@@ -218,6 +218,6 @@ it('pins the measurement and table implementation for the submitted edition', ()
     );
   }
   expect(hash.digest('hex')).toBe(
-    'bfb3178991720d1ca8215d4692f2efb3d5c8de3c549d29214834bb625394aa74',
+    '9504e552fe0d09469ce1584fc82f3b00a19bec835640da9d28b9936b8c413069',
   );
 });
