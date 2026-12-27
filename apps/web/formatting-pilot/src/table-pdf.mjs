@@ -70,7 +70,7 @@ export async function tablePDF(model) {
   function begin() {
     rect(0, 0, W, H, 'white');
     rect(44, 38, W - 88, 6, gold);
-    text(model.title, 44, 98, 808, 35, ink, true);
+    text(model.title, ar ? 388 : 44, 98, 808, 35, ink, true);
     text('PalCert', ar ? 44 : 936, 98, 260, 34, teal, true, true);
     text(model.name + '   •   ' + model.date, 44, 145, W - 88, 24, ink, true);
     text(model.standard, 44, 187, W - 88, 21);
@@ -78,6 +78,11 @@ export async function tablePDF(model) {
     text(model.verdict, 56, 251, W - 112, 32, model.passed ? teal : '#952d20', true, true);
     text(model.summary, 56, 295, W - 112, 22, ink, true, true);
     y = 330;
+    if (model.reportDigest) {
+      const label = ar ? 'بصمة التقرير الفني' : 'Technical report digest';
+      text(label + '   SHA-256  ' + model.reportDigest, 44, 350, W - 88, 19, ink, false, true);
+      y = 372;
+    }
     cells(58, ink, (i, x, w) => text(columns[i], x + 4, y + 39, w - 8, 21, 'white', true, true));
   }
   async function end() {

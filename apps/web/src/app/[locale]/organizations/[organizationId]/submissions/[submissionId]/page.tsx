@@ -1,5 +1,6 @@
 'use client';
 
+import { SubmittedReports } from '@/components/submitted-report';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -39,7 +40,9 @@ const REASONS = [
 export default function OrganizationSubmissionPage() {
   return (
     <OrganizationShell>
-      {({ organizationId, locale }) => <Review locale={locale} organizationId={organizationId} />}
+      {({ organizationId, locale }) => (
+        <Review key={organizationId} locale={locale} organizationId={organizationId} />
+      )}
     </OrganizationShell>
   );
 }
@@ -151,7 +154,11 @@ function Review({ locale, organizationId }: { locale: Locale; organizationId: st
     [current, describe, organizationId],
   );
 
-  if (submission === null) {
+  if (
+    submission === null ||
+    submission.id !== submissionId ||
+    submission.organizationId !== organizationId
+  ) {
     return error === null ? (
       <LoadingState label={getShellMessages(locale).loading} />
     ) : (
@@ -249,12 +256,21 @@ function Review({ locale, organizationId }: { locale: Locale; organizationId: st
                 <button type="button" className="secondary" onClick={() => void open('document')}>
                   {messages.downloadDocument}
                 </button>
-                <button type="button" className="secondary" onClick={() => void open('report')}>
-                  {messages.downloadReport}
-                </button>
+                {current.documentFormat !== 'PDF' && (
+                  <button type="button" className="secondary" onClick={() => void open('report')}>
+                    {messages.downloadReport}
+                  </button>
+                )}
               </div>
             </section>
 
+            <SubmittedReports
+              key={organizationId + submission.id}
+              locale={locale}
+              audience={{ reviewer: true, organizationId }}
+              currentId={current.id}
+              revisions={submission.revisions}
+            />
             <DecisionHistory locale={locale} events={events} />
 
             <section className="pc-card" aria-labelledby="org-comments-heading">

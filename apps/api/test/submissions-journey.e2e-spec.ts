@@ -233,6 +233,31 @@ describe('Official submissions — journey (e2e)', () => {
     const view = await readSubmission(author.client, first.submissionId);
     expect(view.body.displayStatus).toBe('APPROVED');
     expect(view.body.revisionCount).toBe(2);
+    expect(view.body.currentRevision.id).toBe(second.revisionId);
+    expect(view.body.previousRevisions).toHaveLength(1);
+    const [prior] = view.body.previousRevisions;
+    expect(prior.id).toBe(first.revisionId);
+    const review = await reviewSubmission(
+      university.owner.client,
+      university.organizationId,
+      first.submissionId,
+    );
+    expect(review.body.revisions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: prior.id,
+          isCurrent: false,
+          documentSha256: prior.documentSha256,
+          reportHash: prior.reportHash,
+          evidenceHash: prior.evidenceHash,
+        }),
+      ]),
+    );
+    expect(
+      (await organizationReport(university.owner.client, university.organizationId, prior.id))
+        .status,
+    ).toBe(200);
+    expect((await readSubmission(university.owner.client, first.submissionId)).status).toBe(404);
   });
 
   it('lets an institution approve a submission PalCert found non-compliant', async () => {

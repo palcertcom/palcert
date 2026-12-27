@@ -115,6 +115,7 @@ export interface OfficialSubmissionView {
 
   /** The revision an organization would act on, or null while preparing. */
   readonly currentRevision: SubmissionRevisionView | null;
+  readonly previousRevisions?: readonly SubmissionRevisionView[];
   readonly revisionCount: number;
   /** Derived, never stored: no revision means nothing was ever submitted. */
   readonly displayStatus: SubmissionDisplayStatus;

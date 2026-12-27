@@ -1,0 +1,197 @@
+// @vitest-environment node
+import { createHash, webcrypto } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { afterEach, expect, it, vi } from 'vitest';
+import { submissionReviewApi, submissionsApi } from './api-client';
+import { submittedReport, type Revision } from './submitted-report';
+import { checklist } from '../../formatting-pilot/src/checklist.mjs';
+
+vi.mock('./unified-check', () => ({
+  engine: async () => ({
+    measure: async () => ({}),
+    checklist,
+    tablePDF: async () => new Blob(['pdf']),
+  }),
+}));
+
+const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+const documentBytes = 'synthetic';
+const technical = { determination: 'NON_COMPLIANT', totalRules: 2, passedRules: 0, failedRules: 1 };
+const original = {
+  organization: { organizationId: 'org', displayName: 'University' },
+  checkId: 'original',
+  document: { format: 'PDF', sha256: sha(documentBytes), documentVersionId: 'v1' },
+  evaluationHash: 'evaluation',
+  generatedAt: '2026-12-01T00:00:00Z',
+  standard: {
+    standardId: 's',
+    standardVersionId: 'sv',
+    code: 'TEST',
+    versionLabel: '1.7',
+    contentHash: 'guide',
+  },
+  determination: technical.determination,
+  counts: technical,
+  ruleResults: [
+    {
+      ruleCode: 'WIDTH',
+      titleAr: 'العرض',
+      titleEn: 'Width',
+      outcome: 'FAIL',
+      truncated: true,
+      totalViolationCount: 8,
+      counts: { indeterminateFacts: 0 },
+      violations: [{ page: 3 }],
+    },
+    {
+      ruleCode: 'OMIT',
+      outcome: 'NOT_APPLICABLE',
+      counts: { indeterminateFacts: 0 },
+      violations: [],
+    },
+  ],
+};
+const bytes = JSON.stringify(original);
+const common = {
+  id: 'earlier',
+  revisionNumber: 1,
+  documentFormat: 'PDF',
+  evidenceHash: 'evidence',
+  documentSha256: sha(documentBytes),
+  evaluationHash: 'evaluation',
+  reportHash: sha(bytes),
+  standard: {
+    standardId: 's',
+    standardVersionId: 'sv',
+    standardCode: 'TEST',
+    standardVersionLabel: '1.7',
+    standardContentHash: 'guide',
+  },
+  technical,
+};
+const author = {
+  ...common,
+  processingStatus: 'READY',
+  checkId: 'original',
+  documentVersionId: 'v1',
+} as Revision;
+const reviewer = { ...common, isCurrent: false } as Revision;
+const grant = (name: string) => ({
+  method: 'GET' as const,
+  filename: name,
+  url: 'https://local.test/' + name,
+  expiresAt: 'later',
+});
+function setup(report = bytes, doc = documentBytes) {
+  vi.stubGlobal('window', { location: { origin: 'https://local.test' } });
+  vi.stubGlobal('crypto', webcrypto);
+  const fetch = vi.fn(async (url: URL) => new Response(url.pathname === '/report' ? report : doc));
+  vi.stubGlobal('fetch', fetch);
+  for (const api of [submissionReviewApi, submissionsApi]) {
+    vi.spyOn(api, 'report').mockResolvedValue(grant('report'));
+    vi.spyOn(api, 'document').mockResolvedValue(grant('document'));
+  }
+  return fetch;
+}
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+const load = (r: Revision, locale: 'ar' | 'en' = 'en') =>
+  submittedReport(
+    r,
+    'isCurrent' in r ? { reviewer: true, organizationId: 'org' } : { reviewer: false },
+    locale,
+    new AbortController().signal,
+    () => {},
+  );
+it.each(['ar', 'en'] as const)(
+  'uses only previously submitted evidence on both sides in %s',
+  async (locale) => {
+    const fetch = setup();
+    const first = await load(author, locale);
+    const second = await load(reviewer, locale);
+    expect(first.report).toEqual(second.report);
+    expect(first.report.passed).toBe(false);
+    expect(first.report.items).toHaveLength(1);
+    expect(first.report.items[0]?.title).toBe(locale === 'ar' ? 'العرض' : 'Width');
+    expect(first.report.items[0]?.note).toContain('3');
+    expect(first.report.items[0]?.note).toContain('8');
+    expect(submissionsApi.report).toHaveBeenCalledWith('earlier');
+    expect(submissionReviewApi.document).toHaveBeenCalledWith('org', 'earlier');
+    expect(submissionReviewApi.report).toHaveBeenCalledWith('org', 'earlier');
+    expect(fetch).toHaveBeenCalledWith(
+      expect.any(URL),
+      expect.objectContaining({ credentials: 'omit', cache: 'no-store', redirect: 'error' }),
+    );
+  },
+);
+it('does not request a document after a report mismatch', async () => {
+  setup(bytes + ' ');
+  await expect(load(author)).rejects.toThrow('DIGEST');
+  expect(submissionsApi.document).not.toHaveBeenCalled();
+});
+it('rejects replacement of the submitted PDF', async () => {
+  setup(bytes, 'different');
+  await expect(load(reviewer)).rejects.toThrow('DIGEST');
+});
+it('never falls back to the private check when reviewer access is refused', async () => {
+  setup();
+  vi.mocked(submissionReviewApi.report).mockRejectedValue(new Error('DENIED'));
+  await expect(load(reviewer)).rejects.toThrow('DENIED');
+  expect(submissionsApi.report).not.toHaveBeenCalled();
+  expect(submissionReviewApi.document).not.toHaveBeenCalled();
+});
+it('refuses unready, cross-origin and mixed-revision data', async () => {
+  const fetch = setup();
+  await expect(load({ ...author, evidenceHash: null } as Revision)).rejects.toThrow('UNAVAILABLE');
+  vi.mocked(submissionsApi.report).mockResolvedValueOnce({
+    ...grant('report'),
+    url: 'https://other.test',
+  });
+  await expect(load(author)).rejects.toThrow('ORIGIN');
+  expect(fetch).not.toHaveBeenCalled();
+  await expect(load({ ...author, evaluationHash: 'unrelated' })).rejects.toThrow('MISMATCH');
+  expect(submissionsApi.document).not.toHaveBeenCalled();
+});
+it('binds the revision to the receiving institution', async () => {
+  setup();
+  await expect(
+    submittedReport(
+      reviewer,
+      { reviewer: true, organizationId: 'other' },
+      'ar',
+      new AbortController().signal,
+      () => {},
+    ),
+  ).rejects.toThrow('TENANT');
+  expect(submissionReviewApi.document).not.toHaveBeenCalled();
+});
+
+// Keep archived report v1 stable. A new measurement or projection requires
+// retaining this version for prior handoffs and explicitly routing new ones.
+it('pins the measurement and table implementation for the submitted edition', () => {
+  const hash = createHash('sha256');
+  for (const name of [
+    'analyze',
+    'checklist',
+    'digital',
+    'iug-16',
+    'pdf-structure',
+    'pdf',
+    'reference-audit',
+    'reference-reader',
+    'report',
+    'table-pdf',
+    'unified',
+  ]) {
+    hash.update(
+      readFileSync(new URL('../../formatting-pilot/src/' + name + '.mjs', import.meta.url), 'utf8')
+        .replaceAll('\r\n', '\n')
+        .trim(),
+    );
+  }
+  expect(hash.digest('hex')).toBe(
+    '18389629ba9ad07b342c289ec5c453c438fea0123783dd2f53bc1c8b40115f9e',
+  );
+});

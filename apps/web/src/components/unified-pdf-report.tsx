@@ -3,9 +3,8 @@ import { useState, useEffect } from 'react';
 import type { CheckResponse } from '@/lib/api-client';
 import type { Locale } from '@/i18n/locales';
 import { unifiedReport } from '@/lib/unified-check';
-import { downloadPdf } from '@/lib/check-layout';
 import { SaveCopy } from './check-layout';
-import styles from './unified-pdf-report.module.css';
+import { ReportTable } from './report-table';
 
 export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; locale: Locale }) {
   const ar = locale === 'ar';
@@ -18,8 +17,6 @@ export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; loca
   const [attempt, retry] = useState(0);
   const [failed, setFailed] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [exportError, setExportError] = useState(false);
   useEffect(() => {
     const ctl = new AbortController();
     setFailed(false);
@@ -82,22 +79,21 @@ export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; loca
         <progress max={1} value={progress} />
       </section>
     );
-  const { report, make } = data;
-  const name = 'PalCert-Report-' + check.id;
-  async function download() {
-    setBusy(true);
-    setExportError(false);
-    try {
-      downloadPdf(await make(), name + '.pdf');
-    } catch {
-      setExportError(true);
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
-    <section className="pc-card" aria-label={report.title}>
-      <h2>{report.title}</h2>
+    <ReportTable
+      data={data}
+      name={'PalCert-Report-' + check.id}
+      locale={locale}
+      imageOnlyPages={check.pdfDocument?.imageOnlyPages}
+      saveCopy={
+        <SaveCopy
+          make={data.make}
+          name={'PalCert-Report-' + check.id}
+          locale={locale}
+          label={ar ? 'حفظ التقرير في مستنداتي' : 'Save report to Documents'}
+        />
+      }
+    >
       {math && (
         <label>
           {ar
@@ -105,7 +101,6 @@ export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; loca
             : 'Mathematics submission stage for this personal report'}
           <select
             value={stage}
-            disabled={busy}
             onChange={(event) => {
               setData(undefined);
               setStage(event.target.value === 'pre-defence' ? 'pre-defence' : 'final');
@@ -116,68 +111,6 @@ export function UnifiedPdfReport({ check, locale }: { check: CheckResponse; loca
           </select>
         </label>
       )}
-      <div role="status" className={styles.verdict} data-passed={report.passed}>
-        {report.verdict}
-      </div>
-      {report.source && <p>{report.source}</p>}
-      <p>
-        <strong>{report.summary}</strong>
-      </p>
-      <p className="pc-hint">{report.scope}</p>
-      {check.pdfDocument?.imageOnlyPages ? (
-        <p>
-          {ar
-            ? 'صفحات مصوّرة. صدّر نسخة PDF تتضمن نصًا قابلًا للبحث'
-            : 'Image-only pages. Export a searchable PDF'}{' '}
-          ({check.pdfDocument.imageOnlyPages})
-        </p>
-      ) : null}
-      <div className="no-print">
-        <button type="button" disabled={busy} onClick={() => void download()}>
-          {ar ? 'تنزيل التقرير الشامل PDF' : 'Download report PDF'}
-        </button>{' '}
-        <SaveCopy
-          make={make}
-          name={name}
-          locale={locale}
-          label={ar ? 'حفظ التقرير في مستنداتي' : 'Save report to Documents'}
-        />
-        {exportError && (
-          <p role="alert">
-            {ar
-              ? 'تعذر التنزيل. يمكنك طباعة الجدول.'
-              : 'Download failed. You can print this table.'}
-          </p>
-        )}
-      </div>
-      <div className={styles.viewport}>
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              {report.columns.map((title) => (
-                <th scope="col" key={title}>
-                  {title}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {report.items.map((row) => (
-              <tr key={row.id} data-status={row.state} data-empty={row.note ? undefined : true}>
-                <td>{row.serial}</td>
-                <th scope="row">
-                  <bdi>{row.title}</bdi>
-                </th>
-                <td>{row.state === 'pass' ? '✓' : ''}</td>
-                <td>{row.state === 'fail' ? '✓' : ''}</td>
-                <td data-label={report.columns[4]}>
-                  <bdi>{row.note}</bdi>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
+    </ReportTable>
   );
 }

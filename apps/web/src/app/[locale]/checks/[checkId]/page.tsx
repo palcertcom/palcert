@@ -323,8 +323,8 @@ export default function CheckPage() {
               {check.documentFormat === 'PDF' && (
                 <p className="pc-hint">
                   {locale === 'ar'
-                    ? 'تخص البصمة والتقديم نتيجة قواعد المعيار المحفوظة. تبقى قياسات المتصفح الإضافية في تقريرك الشخصي.'
-                    : 'Verification and submission cover the stored standard results. Additional browser measurements stay in your personal report.'}
+                    ? 'تخص البصمة نتيجة المعيار المحفوظة. عند التقديم الرسمي يمكنك وللمراجع المخوّل عرض الجدول التفصيلي من النسخة المقدّمة.'
+                    : 'The digest covers the stored standard results. After official submission, you and authorized reviewers can view the detailed table from that submission.'}
                 </p>
               )}
               <dl>

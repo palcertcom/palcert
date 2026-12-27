@@ -114,7 +114,18 @@ export class SubmissionReadService {
         message: 'That submission does not exist.',
       });
     }
-    return this.caseView(row, row.revisions, row.document.displayName);
+    return {
+      ...this.caseView(row, row.revisions, row.document.displayName),
+      // Detail only. A previous handoff keeps its own immutable evidence.
+      previousRevisions: row.revisions
+        .filter(
+          (revision) =>
+            revision.id !== row.currentRevisionId &&
+            revision.processingStatus === SubmissionProcessingStatus.READY &&
+            revision.ownerUserId === userId,
+        )
+        .map(revisionView),
+    };
   }
 
   /** The institution's decision history on one of the author's revisions. */

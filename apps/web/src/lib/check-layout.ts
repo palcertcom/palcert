@@ -11,7 +11,7 @@ import { getChecksMessages } from '@/i18n/checks-messages';
 const LIMIT = 50 * 1024 * 1024;
 const clean = (text: string) => text.replace(/[\u202a-\u202e\u2066-\u2069]/g, '').trim();
 
-async function fingerprint(file: Blob) {
+export async function fingerprint(file: Blob) {
   const hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
   return Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, '0')).join('');
 }
