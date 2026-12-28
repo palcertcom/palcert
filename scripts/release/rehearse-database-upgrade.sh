@@ -75,7 +75,7 @@ if [ "$AUTOMATIC" = 1 ]; then
   # The production host has 4 GiB. Each short-lived process is bounded, and
   # only the isolated PostgreSQL overlaps with one operator/migration process.
   limits=(--memory 512m --memory-swap 512m --cpus 1 --pids-limit 256)
-  if [ "$EXPECT_RELEASE" != 84 ] || { [ "$EXPECT_SOURCE" != 81 ] && [ "$EXPECT_SOURCE" != 84 ]; }; then
+  if [ "$EXPECT_RELEASE" != 85 ] || { [ "$EXPECT_SOURCE" != 81 ] && [ "$EXPECT_SOURCE" != 84 ] && [ "$EXPECT_SOURCE" != 85 ]; }; then
     echo 'rehearsal: unsupported automatic schema transition' >&2
     exit 65
   fi
@@ -215,11 +215,14 @@ for dir in "$MIGRATIONS"/[0-9]*; do
   grep -qxF "$migration" <<<"$applied_names" || pending+=("$migration")
 done
 if [ "$AUTOMATIC" = 1 ]; then
+  pdf_migration='20261228000100_versioned_pdf_rules'
   expected_pending='20261023000000_smartfix_ai_reservations 20261024000000_institution_service_revenue 20261025000000_financial_service_reports'
   if [ "$source_count" = 81 ]; then
-    [ "${pending[*]}" = "$expected_pending" ] || { say FAIL 'unreviewed pending migrations'; exit 65; }
+    [ "${pending[*]}" = "$expected_pending $pdf_migration" ] || { say FAIL 'unreviewed pending migrations'; exit 65; }
+  elif [ "$source_count" = 84 ]; then
+    [ "${pending[*]}" = "$pdf_migration" ] || { say FAIL 'unexpected PDF policy migration'; exit 65; }
   else
-    [ "${#pending[@]}" = 0 ] || { say FAIL 'schema changed after the reviewed 84 migrations'; exit 65; }
+    [ "${#pending[@]}" = 0 ] || { say FAIL 'schema changed after the reviewed 85 migrations'; exit 65; }
   fi
 fi
 expected_writes="$(for migration in "${pending[@]}"; do
@@ -347,14 +350,19 @@ UNION ALL $shared_funds_sql"
 fingerprint > "$WORK/before.tsv"
 catalog > "$WORK/catalog-before.txt"
 sql "$financial_sql" | LC_ALL=C sort > "$WORK/financial-before.tsv"
-if [ "$source_count" = 84 ]; then
+if [ "$source_count" -ge 84 ]; then
   # Revenue history must NOT be evaluated as a hypothetical rollback to the
   # pre-revenue application. Compare the same current financial semantics.
   sql "$new_funds_sql" | LC_ALL=C sort > "$WORK/funds-before.tsv"
 else
   sql "$old_funds_sql" | LC_ALL=C sort > "$WORK/funds-before.tsv"
 fi
-for table in $expected_writes; do rows_of "$table" > "$WORK/rows-before-$table.txt"; done
+for table in $expected_writes; do
+  # New tables have no pre-upgrade rows. Fingerprint all existing ones as before.
+  if cut -f1 "$WORK/before.tsv" | grep -Fx "$table" >/dev/null; then
+    rows_of "$table" > "$WORK/rows-before-$table.txt"
+  fi
+done
 say ok "recorded $(wc -l < "$WORK/before.tsv" | tr -d ' ') tables ($(awk -F'\t' '{s+=$2} END {print s+0}' "$WORK/before.tsv") rows), $(wc -l < "$WORK/catalog-before.txt" | tr -d ' ') catalog entries, $(wc -l < "$WORK/financial-before.tsv" | tr -d ' ') balance and commitment totals, $(wc -l < "$WORK/funds-before.tsv" | tr -d ' ') withdrawal-funds inputs"
 
 # ---------------------------------------------------------------------------
@@ -444,13 +452,21 @@ else
   say FAIL "withdrawal-funds inputs changed across the upgrade"; head -20 "$WORK/funds.diff" >&2
 fi
 
-if [ "$source_count" = 84 ] && [ "${#pending[@]}" = 0 ]; then
+if [ "$source_count" = 85 ] && [ "${#pending[@]}" = 0 ]; then
   # A no-schema-change deployment has no rollback-to-81 authorization. Check
   # equality of the complete catalog instead of testing a forbidden downgrade.
   if diff -u "$WORK/catalog-before.txt" "$WORK/catalog-after.txt" > "$WORK/catalog.diff"; then
     say ok 'unchanged schema: existing revenue history preserved; no downgrade authorized'
   else
     say FAIL 'a no-schema-change deployment changed the catalog'
+  fi
+elif [ "$source_count" = 84 ] && [ "${pending[*]}" = '20261228000100_versioned_pdf_rules' ]; then
+  # Rollback to 84 retains all revenue tables. No rollback to 81 is authorized.
+  # The earlier catalog, funds, financial records and row digests must all match.
+  if [ "$(sql "SELECT count(*) FROM pg_class WHERE oid='public.standard_pdf_policies'::regclass AND relrowsecurity AND relforcerowsecurity")" = 1 ]; then
+    say ok "PDF policies are tenant isolated; rollback target retains revenue history"
+  else
+    say FAIL "PDF policy isolation missing after migration"
   fi
 elif tools bash scripts/release/check-service-revenue-rollback.sh "$URL" > "$WORK/rollback-gate.log" 2>&1; then
   say ok "service-revenue rollback gate: COMPATIBLE (the migrations created no institution share)"

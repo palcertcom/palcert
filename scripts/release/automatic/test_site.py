@@ -292,7 +292,7 @@ class RunningConfigurationTests(unittest.TestCase):
                 site.match_running(model, {"binds": {}})
 
     def test_migration_checksum_failed_history_and_new_schema_are_refused(self):
-        policy = {f"2026{i:010d}_fixture": "a" * 64 for i in range(84)}
+        policy = {f"2026{i:010d}_fixture": "a" * 64 for i in range(85)}
         rows = [
             {
                 "migration_name": n,
@@ -303,7 +303,7 @@ class RunningConfigurationTests(unittest.TestCase):
             for n, c in policy.items()
         ]
         with patch.object(adapter, "migration_policy", return_value=policy):
-            for count in (81, 84):
+            for count in (81, 84, 85):
                 with patch.object(
                     adapter, "query", return_value=json.dumps(rows[:count])
                 ):
