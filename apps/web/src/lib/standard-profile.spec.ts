@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { organizationReferenceCode } from '@palcert/contracts/standards/reference-profile';
 import { checklist } from '../../formatting-pilot/src/checklist.mjs';
-import { standards, owner } from '../../formatting-pilot/src/standard-settings.mjs';
+import { standards, owner } from './pdf-policy.fixture.mjs';
+import { binding } from './pdf-policy.fixture.mjs';
 import {
   referenceCode,
   standardProfile,
@@ -47,6 +48,7 @@ it('binds all 72 published standards to the issuer and their exact IDs', () => {
       code,
       version: '1.7',
       standardVersionId: 'version-' + standardId,
+      pdfPolicy: binding(code, 'version-' + standardId),
     };
     const profile = standardProfile(account);
     expect(profile).not.toBeNull();

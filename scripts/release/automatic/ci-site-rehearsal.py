@@ -54,11 +54,14 @@ class BuiltImageSite(adapter.Site):
             return json.load(response)
 
 
-def rehearse_initial_schema(site, root, repo):
-    """An independent 81-migration test DB; never downgrade the running stack."""
-    print("site-rehearsal: building separate 81-migration fixture", flush=True)
+def rehearse_initial_schema(site, root, repo, count):
+    """An independent pre-upgrade test DB; never downgrade the running stack."""
+    adapter.require(count in (81, 84), "unexpected source schema")
+    root = root / f"upgrade-{count}"
+    root.mkdir(mode=0o700)
+    print(f"site-rehearsal: building separate {count}-migration fixture", flush=True)
     source = repo / "packages/database/prisma"
-    fixture = root / "prisma81"
+    fixture = root / f"prisma{count}"
     fixture.mkdir(mode=0o755)
     (fixture / "migrations").mkdir(mode=0o755)
     shutil.copy2(source / "schema.prisma", fixture / "schema.prisma")
@@ -66,7 +69,7 @@ def rehearse_initial_schema(site, root, repo):
         source / "migrations/migration_lock.toml",
         fixture / "migrations/migration_lock.toml",
     )
-    for name in list(adapter.migration_policy())[:81]:
+    for name in list(adapter.migration_policy())[:count]:
         shutil.copytree(source / "migrations" / name, fixture / "migrations" / name)
     adapter.execute(
         [
@@ -84,7 +87,7 @@ def rehearse_initial_schema(site, root, repo):
             "-d",
             "palcert",
         ],
-        stdin=b"CREATE DATABASE palcert_ci81;\n",
+        stdin=f"CREATE DATABASE palcert_ci{count};\n".encode(),
     )
     model = site.model()
     # These credentials belong only to the disposable test stack.
@@ -94,8 +97,8 @@ def rehearse_initial_schema(site, root, repo):
         if k.startswith("STORAGE_") or k == "NODE_EXTRA_CA_CERTS"
     }
     old_url = model["services"]["migrate"]["environment"]["DATABASE_ADMIN_URL"]
-    old_url = old_url.replace("/palcert?", "/palcert_ci81?")
-    adapter.require("/palcert_ci81?" in old_url, "test database URL mismatch")
+    old_url = old_url.replace("/palcert?", f"/palcert_ci{count}?")
+    adapter.require(f"/palcert_ci{count}?" in old_url, "test database URL mismatch")
     env["DATABASE_ADMIN_URL"] = old_url
     env["DATABASE_URL"] = old_url
     output = root / "initial-schema-backup"
@@ -122,7 +125,7 @@ def rehearse_initial_schema(site, root, repo):
         "--out",
         "/backup",
         "--label",
-        "ci-81-schema-fixture",
+        f"ci-{count}-schema-fixture",
         env=env,
         network="palcert-release_internal",
         mounts=mounts,
@@ -143,12 +146,12 @@ def rehearse_initial_schema(site, root, repo):
             "POSTGRES_IMAGE": adapter.container("postgres")["Image"],
             "RECOVERY_EMBEDDED_TOOLS": "1",
             "AUTOMATIC_REHEARSAL": "1",
-            "EXPECT_SOURCE": "81",
-            "EXPECT_RELEASE": "84",
+            "EXPECT_SOURCE": str(count),
+            "EXPECT_RELEASE": "85",
         },
         timeout=900,
     )
-    print("site-rehearsal: independent 81->84 restore/migration proof PASS")
+    print(f"site-rehearsal: independent {count}->85 restore/migration proof PASS")
 
 
 def main():
@@ -248,8 +251,9 @@ def main():
     retry.mkdir(mode=0o700)
     BuiltImageSite(retry, os.environ["GITHUB_SHA"], ca).verify()
     config.validate()
-    print("site-rehearsal: full 84->84 cycle, failure closure and retry PASS")
-    rehearse_initial_schema(site, root, repo)
+    print("site-rehearsal: full 85->85 cycle, failure closure and retry PASS")
+    for count in (81, 84):
+        rehearse_initial_schema(site, root, repo, count)
 
 
 if __name__ == "__main__":

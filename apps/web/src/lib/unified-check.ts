@@ -15,6 +15,7 @@ export type Checklist = {
   source?: string;
   external?: string[];
   profileKind?: string;
+  reviewAdvice?: Record<string, string>;
   items: {
     serial: number;
     id: string;

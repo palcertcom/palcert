@@ -88,6 +88,7 @@ export class CatalogueService {
   async standards(documentTypeId: string): Promise<CatalogueStandardView[]> {
     const rows = await this.prisma.$queryRaw<
       Array<{
+        pdf_profile: string | null;
         standard_id: string;
         organization_id: string;
         organization_name: string;
@@ -103,9 +104,11 @@ export class CatalogueService {
         rule_count: number | null;
         effective_from: Date | null;
       }>
-    >`SELECT * FROM app_catalogue_standards(${documentTypeId}::uuid)`;
+    >`SELECT c.*,p.pdf_profile FROM app_catalogue_standards(${documentTypeId}::uuid) c
+ LEFT JOIN app_catalogue_pdf_profiles(${documentTypeId}::uuid) p ON p.version_id=c.standard_version_id`;
 
     return rows.map((row) => ({
+      ...(row.pdf_profile ? { pdfProfile: row.pdf_profile } : {}),
       id: row.standard_id,
       organizationId: row.organization_id,
       organizationName: row.organization_name,

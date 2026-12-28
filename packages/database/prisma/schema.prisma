@@ -1003,6 +1003,7 @@ model StandardVersion {
   supersedes     StandardVersion[]        @relation("StandardVersionSupersession")
   rules          StandardRule[]
   snapshot       StandardVersionSnapshot?
+  pdfPolicy      StandardPdfPolicy?
   documentChecks DocumentCheck[]
   sourceAssets   StandardSourceAsset[]
   extractionRuns RuleExtractionRun[]
@@ -5757,4 +5758,17 @@ model ServiceRevenueEntry {
   @@index([organizationId, createdAt, id], map: "service_revenue_entries_org_idx")
   @@index([purchaseId], map: "service_revenue_entries_purchase_idx")
   @@map("service_revenue_entries")
+}
+
+/// Supplemental formatting policy. The parent revision, draft lock and
+/// publication boundary govern edits. Signed historical results stay immutable.
+model StandardPdfPolicy {
+  standardVersionId String          @id @map("standard_version_id") @db.Uuid
+  organizationId    String          @map("organization_id") @db.Uuid
+  spec              Json
+  version           StandardVersion @relation(fields: [standardVersionId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([standardVersionId, organizationId], map: "standard_pdf_policies_version_org_key")
+  @@index([organizationId])
+  @@map("standard_pdf_policies")
 }

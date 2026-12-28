@@ -1,3 +1,4 @@
+import { readPdfPolicy } from '../../standards/services/pdf-policy';
 import { Injectable } from '@nestjs/common';
 import {
   AppError,
@@ -106,7 +107,25 @@ export class CheckReadService {
     if (row === null) {
       throw new AppError(PalCertErrorCode.CHECK_NOT_FOUND, { message: 'No such check.' });
     }
-    return toCheckView(row);
+    const view = toCheckView(row);
+    if (row.ownerUserId !== userId || row.status !== CheckStatus.COMPLETED) return view;
+    const pdfPolicy = await this.tenant.withTenant(
+      { organizationId: row.organizationId, userId },
+      (tx) => readPdfPolicy(tx, row.organizationId, row.standardVersionId),
+    );
+    return pdfPolicy
+      ? {
+          ...view,
+          ...{
+            pdfPolicy: {
+              ...pdfPolicy,
+              standardId: row.standardId,
+              code: row.standardCode,
+              version: row.standardVersionLabel,
+            },
+          },
+        }
+      : view;
   }
 
   /**

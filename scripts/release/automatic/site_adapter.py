@@ -138,7 +138,7 @@ def history():
             policy.get(row["migration_name"]) == row["checksum"],
             "migration checksum drift",
         )
-    require(len(rows) in (81, 84), "unreviewed production schema level")
+    require(len(rows) in (81, 84, 85), "unreviewed production schema level")
     require(
         [r["migration_name"] for r in rows] == list(policy)[: len(rows)],
         "migration history is not the reviewed prefix",
@@ -322,12 +322,16 @@ class Site:
             "less than 12 GiB before image pull",
         )
         require(
-            len(migration_policy()) == 84,
-            "installed schema policy is not 84 migrations",
+            len(migration_policy()) == 85,
+            "installed schema policy is not 85 migrations",
         )
         names = list(migration_policy())
+        require(
+            names[-1] == "20261228000100_versioned_pdf_rules",
+            "unreviewed policy head",
+        )
         expected = {
-            "count": 84,
+            "count": 85,
             "head": names[-1],
             "checksum": hashlib.sha256("\n".join(names).encode()).hexdigest(),
         }
@@ -531,7 +535,7 @@ console.log(JSON.stringify(Object.fromEntries(entries)));
             "RECOVERY_EMBEDDED_TOOLS": "1",
             "AUTOMATIC_REHEARSAL": "1",
             "EXPECT_SOURCE": str(before["historyCount"]),
-            "EXPECT_RELEASE": "84",
+            "EXPECT_RELEASE": "85",
         }
         execute(
             ["bash", str(POLICY / "scripts/release/rehearse-database-upgrade.sh")],
@@ -549,7 +553,7 @@ console.log(JSON.stringify(Object.fromEntries(entries)));
         require(proof["commit"] == self.request["commit"], "rehearsal commit mismatch")
         self.compose("run", "--rm", "--no-deps", "migrate")
         self.compose("run", "--rm", "--no-deps", "migrate-check")
-        require(len(history()) == 84, "migration application did not converge")
+        require(len(history()) == 85, "migration application did not converge")
         self.compose("up", "-d", "--no-deps", "--no-build", "--pull", "never", *CORE)
 
     def verify(self):
@@ -581,7 +585,7 @@ console.log(JSON.stringify(Object.fromEntries(entries)));
                     and env.get("ANTHROPIC_MODEL") == "claude-opus-5",
                     "AI configuration drift",
                 )
-        require(len(history()) == 84, "unexpected schema after cutover")
+        require(len(history()) == 85, "unexpected schema after cutover")
         script = """
 (async()=>{
   const services=[['api',4000],['worker',4100],['document-engine',8000]];
