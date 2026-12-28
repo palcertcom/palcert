@@ -201,6 +201,7 @@ it('pins the measurement and table implementation for the submitted edition', ()
     'analyze',
     'checklist',
     'digital',
+    'edition-audit',
     'guide',
     'iug-16',
     'pdf-structure',
@@ -220,6 +221,6 @@ it('pins the measurement and table implementation for the submitted edition', ()
     );
   }
   expect(hash.digest('hex')).toBe(
-    'aa5877320bda8edb3b7582c547739f00cb56a5b68f3a007d9c57b4eca1c1379b',
+    '71660a4b3a2e387ae3a4b4e9429c87cbaf55bcaa6320ab6f3a15b9c23bd3a70b',
   );
 });

@@ -2,6 +2,7 @@ import { getDocument, GlobalWorkerOptions } from './pdf.min.mjs';
 import { readPages, decide } from './analyze.mjs';
 import { pdfAudit } from './reference-reader.mjs';
 import { observePage, digitalChecks } from './digital.mjs';
+import { pageAudit, referenceTypography } from './edition-audit.mjs';
 import { guideChecks, graphicRows } from './guide.mjs';
 import { standardProfile, versionKey, referenceCode } from './standard-profile.mjs';
 export { checklist } from './checklist.mjs';
@@ -30,6 +31,8 @@ export async function measure(file, code, version, profile, signal, progress, id
     profile && profile.style !== 'OTHER'
       ? pdfAudit(profile.style, profile.style, !!lang && profile.style === 'CHICAGO18NB')
       : null;
+  const guided = lang && version === '1.7';
+  const typography = guided && selected.style === 'APA7' ? referenceTypography() : null;
   const math = selected?.kind === 'math';
   if (!lang && !audit && !math) return { binding };
   const canvas = globalThis.document.createElement('canvas');
@@ -65,7 +68,16 @@ export async function measure(file, code, version, profile, signal, progress, id
       audit?.collect,
       lang && version === '1.7'
         ? (items, v, summary, page, raw) =>
-            observePage(items, v, summary, page, raw, code, graphicRows(canvas, items, v, summary))
+            observePage(
+              items,
+              v,
+              summary,
+              page,
+              raw,
+              code,
+              graphicRows(canvas, items, v, summary),
+              typography,
+            )
         : lang || math
           ? observePage
           : null,
@@ -84,6 +96,7 @@ export async function measure(file, code, version, profile, signal, progress, id
     return {
       binding,
       layout,
+      edition: guided ? { ...pageAudit(pages, lang), ...typography?.finish() } : undefined,
       guide: lang && version === '1.7' ? guideChecks(pages, layout.stats, code) : undefined,
       semanticTags:
         pages.length && pages.every((p) => p.blank || p.structure?.complete)

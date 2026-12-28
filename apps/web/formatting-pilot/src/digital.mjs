@@ -1,3 +1,4 @@
+import { sectionEvidence } from './edition-audit.mjs';
 import { formats } from './standard-settings.mjs';
 import { guidePage, captionSide } from './guide.mjs';
 import { captionParts } from './pdf-structure.mjs';
@@ -23,13 +24,36 @@ function describeFont(page, key) {
         : formats.AR.fonts.AR.test(name)
           ? 'AR'
           : 'other',
+      italic: !!font.italic || /italic|oblique|slanted/i.test(name),
       bold: !!font.bold || /bold|black|,bd/i.test(name),
     };
   } catch {
     return {};
   }
 }
-function linesOf(items, page) {
+// PDF.js may split an Arabic word into a separate run for every glyph.
+// Rejoin adjacent runs in reading order, keeping font changes intact.
+function logicalLine(parts, fonts, page, rtl, typography) {
+  const result = [];
+  let prev;
+  for (const part of rtl ? [...parts].reverse() : parts) {
+    if (typography && !fonts.has(part.fontName))
+      fonts.set(part.fontName, describeFont(page, part.fontName));
+    const italic = part.slanted || fonts.get(part.fontName)?.italic;
+    const gap = prev ? (rtl ? prev.x - part.x - part.w : part.x - prev.x - prev.w) : Infinity;
+    const token =
+      rtl && part.s.length === 1
+        ? ({ '[': ']', ']': '[', '(': ')', ')': '(' }[part.s] ?? part.s)
+        : part.s;
+    if (prev && gap < Math.max(1, part.size * 0.12) && result.at(-1).italic === italic) {
+      result.at(-1).s += token;
+    } else result.push({ s: token, italic });
+    prev = part;
+  }
+  return result;
+}
+
+function linesOf(items, page, typography, edition) {
   const groups = [];
   const fonts = new Map();
   for (const item of [...items].sort((a, b) => a.y - b.y || a.x - b.x)) {
@@ -49,9 +73,14 @@ function linesOf(items, page) {
     const runs = parts.filter((r) => r.s.length > 1);
     if (!fonts.has(main.fontName)) fonts.set(main.fontName, describeFont(page, main.fontName));
     const text = normalize(parts.map((r) => r.s).join(' '));
+    const rtl = /[ء-ي]/u.test(text) && !english.test(text);
+    const logical =
+      edition && (typography || rtl) ? logicalLine(parts, fonts, page, rtl, typography) : undefined;
     return {
       y,
       x,
+      reading: logical?.map((t) => t.s).join(' '),
+      parts: typography ? logical : undefined,
       ...main.semantics,
       cell: parts.some((t) => t.semantics?.cell),
       list: parts.some((t) => t.semantics?.list),
@@ -78,12 +107,16 @@ const metric = (r) => ({
   center: r.center,
   y: r.y,
 });
-export function observePage(items, view, summary, page, raw, code, ink) {
+export function observePage(items, view, summary, page, raw, code, ink, typography) {
   const { width, height } = view;
-  const lines = linesOf(items, page).filter((r) => r.y < height - 55 || r.text !== summary.letter);
+  const lines = linesOf(items, page, typography, code).filter(
+    (r) => r.y < height - 55 || r.text !== summary.letter,
+  );
+  typography?.page(lines, summary);
   const first = lines[0]?.text || '';
   const str = lines.map((r) => r.text).join(' ');
   const result = {
+    edition: code ? sectionEvidence(lines, raw ?? [], summary) : undefined,
     guide: code ? guidePage(lines, summary, height, code, ink) : undefined,
     width,
     height,

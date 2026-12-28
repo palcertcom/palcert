@@ -20,6 +20,7 @@ for (const file of [
         'standard-settings.mjs',
         'standard-profile.mjs',
         'guide.mjs',
+        'edition-audit.mjs',
         'digital.mjs',
         'checklist.mjs',
         'iug-16.mjs',

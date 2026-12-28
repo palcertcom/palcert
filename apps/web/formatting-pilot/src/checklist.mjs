@@ -1,3 +1,4 @@
+import { editionRules } from './edition-audit.mjs';
 import { standardProfile, versionKey, referenceCode } from './standard-profile.mjs';
 import { legacyGuide } from './iug-16.mjs';
 import { ranges } from './report.mjs';
@@ -726,6 +727,27 @@ export function checklist(account, scan, locale = 'ar') {
         t('نطاق تدقيق المراجع', 'Reference coverage'),
         ar ? a.summary : 'Export readable text under a References heading.',
       );
+  }
+  if (guided && scan?.edition && layout?.lang === language.toLowerCase()) {
+    for (const [id, [title, fix]] of Object.entries(editionRules(language, profile.style, t))) {
+      const observed = scan.edition[id];
+      if (!observed || !['pass', 'fail', 'review'].includes(observed.state)) continue;
+      const previous = rows.get(id);
+      if (previous?.locked) continue;
+      const count = observed.count
+        ? t('عدد المراجع المحددة ', 'Identified entries ') + observed.count + ' • '
+        : '';
+      const evidence =
+        id === 'NUMBER.WESTERN' && observed.state === 'pass'
+          ? t('النص القابل للاستخراج فقط.', 'Extractable text only.')
+          : '';
+      add(
+        id,
+        title,
+        observed.state,
+        pageNote(observed.pages) + count + (observed.state === 'pass' ? evidence : fix),
+      );
+    }
   }
   const preferred = ['PAGE.WIDTH', 'PAGE.HEIGHT', ...sides.map((x) => 'PDF.INSET.' + x)];
   const order = (id) => {

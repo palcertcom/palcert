@@ -12,6 +12,9 @@ const normalize = (s) =>
 const makeItem = (t, v) => ({
   s: normalize(t.str),
   fontName: t.fontName,
+  // Some exporters synthesize italics by shearing a regular font.
+  slanted:
+    Math.abs(t.transform[1]) < 0.01 && Math.abs(t.transform[2]) > 0.09 * Math.abs(t.transform[3]),
   semantics: t.semantics,
   x: t.transform[4] - v.viewBox[0],
   y: v.viewBox[3] - t.transform[5],
