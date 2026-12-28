@@ -286,23 +286,32 @@ export function PdfPolicyEditor({
                       }
                     </label>
                   ))}
-                  {(['titleAr', 'titleEn', 'fixAr', 'fixEn'] as const).map((key) => (
-                    <p key={key}>
-                      <label>
-                        {key.startsWith('fix')
-                          ? t('طريقة التصحيح', 'Correction')
-                          : t('العنوان', 'Title')}{' '}
-                        · {key.slice(-2)}
-                        <textarea
-                          dir={key.endsWith('Ar') ? 'rtl' : 'ltr'}
-                          maxLength={1200}
-                          required
-                          value={r[key]}
-                          onChange={(e) => edit(id, r, { [key]: e.target.value, customText: true })}
-                        />
-                      </label>
-                    </p>
-                  ))}
+                  {(['titleAr', 'titleEn', 'fixAr', 'fixEn', 'reviewAr', 'reviewEn'] as const).map(
+                    (key) => (
+                      <p key={key}>
+                        <label>
+                          {key.startsWith('review')
+                            ? t('إرشاد عند تعذّر القياس', 'When evidence is missing')
+                            : key.startsWith('fix')
+                              ? t('طريقة التصحيح', 'Correction')
+                              : t('العنوان', 'Title')}{' '}
+                          · {key.slice(-2)}
+                          <textarea
+                            dir={key.endsWith('Ar') ? 'rtl' : 'ltr'}
+                            maxLength={1200}
+                            required={!key.startsWith('review')}
+                            value={r[key] ?? ''}
+                            onChange={(e) =>
+                              edit(id, r, {
+                                [key]: e.target.value,
+                                customText: !key.startsWith('review') || r.customText,
+                              })
+                            }
+                          />
+                        </label>
+                      </p>
+                    ),
+                  )}
                 </fieldset>
               </details>
             ))}

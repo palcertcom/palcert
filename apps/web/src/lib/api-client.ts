@@ -588,6 +588,8 @@ function ifMatch(revision: number): { headers: Record<string, string> } {
 export interface PdfRule {
   enabled: boolean;
   standalone: boolean;
+  reviewAr?: string;
+  reviewEn?: string;
   customText: boolean;
   titleAr: string;
   titleEn: string;

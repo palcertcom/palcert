@@ -47,7 +47,7 @@ export function validatePdfPolicy(spec: Fields, templates: Fields) {
       if (
         value.length > 1200 ||
         value.includes('\u0000') ||
-        (!['programme', 'issuer'].includes(key) && !value.trim()) ||
+        (!['programme', 'issuer', 'reviewAr', 'reviewEn'].includes(key) && !value.trim()) ||
         (Object.hasOwn(choices, key) && !choices[key]?.includes(value))
       )
         invalid(path);

@@ -632,6 +632,11 @@ export function checklist(account, scan, locale = 'ar') {
     date: account.date,
     id: account.id,
     external,
+    reviewAdvice: Object.fromEntries(
+      Object.entries(configs)
+        .filter(([, c]) => c.enabled && (c.reviewAr || c.reviewEn))
+        .map(([id, c]) => [id, interpolate(t(c.reviewAr, c.reviewEn))]),
+    ),
     profileKind: profile?.custom ? undefined : profile?.kind,
     source: profile?.custom
       ? account.footer

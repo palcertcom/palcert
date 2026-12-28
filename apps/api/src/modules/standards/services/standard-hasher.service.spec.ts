@@ -42,6 +42,15 @@ const input: CanonicalStandardInput = {
 
 describe('StandardHasherService', () => {
   const hasher = new StandardHasherService();
+  it('covers PDF rules on future publications and preserves previous snapshot bytes', () => {
+    const classic = hasher.build(input);
+    const a = hasher.build({ ...input, pdfPolicy: { params: { startAt: 1 } } });
+    const b = hasher.build({ ...input, pdfPolicy: { params: { startAt: 2 } } });
+    expect(a.contentHash).not.toEqual(b.contentHash);
+    expect(hasher.verify(a.canonical, b.contentHash)).toBe(false);
+    expect(hasher.verify(classic.canonical, classic.contentHash)).toBe(true);
+    expect(classic.canonical).not.toHaveProperty('pdfPolicy');
+  });
 
   it('produces a prefixed, lowercase hex SHA-256', () => {
     expect(hasher.build(input).contentHash).toMatch(/^sha256:[0-9a-f]{64}$/);

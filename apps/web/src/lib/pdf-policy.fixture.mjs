@@ -13,7 +13,7 @@ const sql = readFileSync(
   'utf8',
 );
 const templates = JSON.parse(sql.split('$catalog$')[1]);
-export const owner = sql.match(/current_organization_id','([^']+)'/)[1];
+export const owner = String(sql.match(/current_organization_id','([^']+)'/)[1]);
 const data = [
   ...sql.matchAll(
     /\('([a-f0-9-]{36})','([^']+)','(AR|EN)','([^']+)','([^']+)','([^']+)','([^']*)'\)/gu,
@@ -23,9 +23,9 @@ const data = [
 export const standards = Object.fromEntries(data.map((m) => [m[1], m[2]]));
 export function binding(code, standardVersionId, version = '1.7') {
   const row = data.find((m) => m[2] === code);
-  if (!row || !['1.6', '1.7'].includes(version)) return null;
+  if (!row || !['1.6', '1.7'].includes(version)) return undefined;
   const [, standardId, , language, style, degree, kind, programme] = row;
-  if (version === '1.6' && (kind === 'math' || style === 'CHICAGO18NB')) return null;
+  if (version === '1.6' && (kind === 'math' || style === 'CHICAGO18NB')) return undefined;
   const spec = JSON.parse(JSON.stringify(templates[language]));
   Object.assign(spec, { degree, style, kind: version === '1.6' ? 'legacy' : kind });
   spec.params.programme = programme;
@@ -35,7 +35,14 @@ export function binding(code, standardVersionId, version = '1.7') {
     r.standalone =
       version === '1.6' && code === 'REF1.EN.APA7.PDF.IUG.PHD.ENG' && sql.includes("'" + id + "'");
   }
-  return { organizationId: owner, standardId, standardVersionId, version, code, spec };
+  return {
+    organizationId: owner,
+    standardId: String(standardId),
+    standardVersionId,
+    version,
+    code,
+    spec,
+  };
 }
 function settings(code = '') {
   const selected =
