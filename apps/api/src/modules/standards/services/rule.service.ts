@@ -1,3 +1,4 @@
+import { pdfTemplates, readPdfPolicy, validatePdfPolicy } from './pdf-policy';
 import { Injectable } from '@nestjs/common';
 import {
   AppError,
@@ -42,6 +43,42 @@ export class RuleService {
     private readonly events: SecurityEventService,
   ) {}
 
+  async pdfPolicy(context: TenantContext, standardId: string, versionId: string) {
+    return this.tenant.withTenant(scopeOf(context), async (tx) => {
+      await assertVersionExists(tx, standardId, versionId);
+      const policy = await readPdfPolicy(tx, context.organizationId, versionId);
+      return { spec: policy?.spec ?? null, templates: await pdfTemplates(tx) };
+    });
+  }
+  async savePdfPolicy(
+    context: TenantContext,
+    standardId: string,
+    versionId: string,
+    expectedRevision: number,
+    spec: Record<string, unknown>,
+    request: RequestContext,
+  ) {
+    const revision = await this.tenant.withTenant(scopeOf(context), async (tx) => {
+      await lockDraft(tx, standardId, versionId, expectedRevision);
+      validatePdfPolicy(spec, await pdfTemplates(tx));
+      const changed =
+        await tx.$executeRaw`INSERT INTO standard_pdf_policies (organization_id,standard_version_id,spec)
+ VALUES (${context.organizationId}::uuid,${versionId}::uuid,${JSON.stringify(spec)}::jsonb)
+ ON CONFLICT (standard_version_id) DO UPDATE SET spec=EXCLUDED.spec
+ WHERE standard_pdf_policies.organization_id=EXCLUDED.organization_id`;
+      if (changed !== 1) throw ruleNotFound();
+      return (await bumpVersionRevision(tx, versionId)).revision;
+    });
+    await this.events.audit({
+      action: 'STANDARD_RULE_UPDATED',
+      actorUserId: context.userId,
+      targetType: 'StandardVersion',
+      targetId: versionId,
+      ...request,
+      afterState: { standardVersionId: versionId, revision },
+    });
+    return { revision };
+  }
   async list(
     context: TenantContext,
     standardId: string,

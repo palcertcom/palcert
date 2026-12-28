@@ -1,9 +1,19 @@
-import { owner, standards, editions, formats } from './standard-settings.mjs';
+import { compileSettings } from './standard-settings.mjs';
 
-// The server supplies identity from the check or the verified archived
-// snapshot. Never trust a posted organisation name or a user-authored code.
-// UNIQUE (standard_id,version_label) identifies the historical edition.
-// The actual version UUID must also match at every scan handoff.
+// No issuer, code or label by itself activates a policy. Bind the authorized
+// response to all five fields, including for a historical submission.
+function policy(t) {
+  const p = t?.pdfPolicy;
+  if (
+    !p?.spec?.rules ||
+    !p.spec.params ||
+    !['organizationId', 'standardId', 'standardVersionId', 'code', 'version'].every(
+      (k) => typeof t[k] === 'string' && t[k].trim() && t[k] === p[k],
+    )
+  )
+    return null;
+  return p.spec;
+}
 export function versionKey(target) {
   const parts = [
     target?.organizationId,
@@ -13,36 +23,30 @@ export function versionKey(target) {
     target?.version,
   ];
   return parts.every((p) => typeof p === 'string' && p.trim().length > 0)
-    ? JSON.stringify(parts)
+    ? JSON.stringify([...parts, !!policy(target)])
     : null;
 }
-
 export function standardProfile(target) {
-  if (
-    !versionKey(target) ||
-    target.organizationId !== owner ||
-    !Object.hasOwn(standards, target.standardId) ||
-    standards[target.standardId] !== target.code ||
-    !Object.hasOwn(editions, target.version)
-  )
-    return null;
-  const edition = editions[target.version];
-  const math = target.code.startsWith('IUG.PDF.');
-  const [, language, style] = target.code.split('.');
-  if (math ? !edition.math : edition.excludedStyles.includes(style)) return null;
+  const spec = policy(target);
+  if (!spec) return null;
+  const { language, degree, style, kind, rules, params } = spec;
+  const math = kind === 'math';
   return {
     kind: math ? 'math' : 'thesis',
+    custom: kind === 'custom',
     language: math ? null : language,
     style: math ? null : style,
-    legacy: edition.legacy,
-    settings: math ? null : formats[language],
+    legacy: kind === 'legacy',
+    rules,
+    settings: compileSettings(params),
+    mode: math
+      ? 'IUG.PDF.' + degree + '.MATH.FRONT'
+      : 'REF1.' + language + '.' + style + '.PDF.GUIDE.' + degree + '.DOC',
   };
 }
-
-// REF1 denotes an optional, portable bibliography classification. A foreign
-// copy of a reserved institution profile must not opt in via that namespace.
 export function referenceCode(target) {
+  const selected = standardProfile(target);
+  if (selected) return selected.mode;
   const code = target?.code;
-  if (typeof code !== 'string') return '';
-  return /(?:^|\.)IUG(?:\.|$)/.test(code) && !standardProfile(target) ? '' : code;
+  return typeof code === 'string' && !/(?:^|\.)IUG(?:\.|$)/.test(code) ? code : '';
 }

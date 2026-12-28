@@ -1,10 +1,10 @@
+import { standardProfile } from '../../formatting-pilot/src/standard-profile.mjs';
+import { pageAudit as measurePages } from '../../formatting-pilot/src/edition-audit.mjs';
 import { expect, it } from 'vitest';
-import {
-  pageAudit,
-  sectionEvidence,
-  referenceTypography,
-} from '../../formatting-pilot/src/edition-audit.mjs';
-import { owner, standards } from '../../formatting-pilot/src/standard-settings.mjs';
+import { pageAudit, referenceTypography } from './pdf-policy.fixture.mjs';
+import { sectionEvidence } from '../../formatting-pilot/src/edition-audit.mjs';
+import { owner, standards } from './pdf-policy.fixture.mjs';
+import { binding } from './pdf-policy.fixture.mjs';
 import { checklist } from '../../formatting-pilot/src/checklist.mjs';
 import { versionKey } from '../../formatting-pilot/src/standard-profile.mjs';
 
@@ -132,6 +132,7 @@ it('uses only the verified 1.7 guide, selected style and matching tenant on all 
       standardId,
       organizationId: owner,
       standardVersionId: 'test-v',
+      pdfPolicy: binding(code, 'test-v'),
       code,
       version: '1.7',
       rules: [
@@ -209,6 +210,7 @@ it('preserves a server failure and places the start beside the front-matter rule
     standardId,
     code,
     standardVersionId: 'qa',
+    pdfPolicy: binding(code, 'qa'),
     version: '1.7',
     rules: [
       {
@@ -243,4 +245,53 @@ it('preserves a server failure and places the start beside the front-matter rule
     { id: 'NUMBER.BODY', state: 'fail' },
   ]);
   for (const row of report.items) expect(row.note).not.toMatch(/•$/u);
+});
+
+it('uses independent settings and rule switches even when two tenants choose the same code', () => {
+  const code = 'REF1.EN.APA7.PDF.IUG.MASTER.CENG';
+  const original = binding(code, 'v1')!;
+  const custom: typeof original = {
+    ...binding(code, 'v2')!,
+    organizationId: 'journal',
+    standardId: 'article',
+    version: '2027',
+  };
+  custom.spec.kind = 'custom';
+  custom.spec.params.startAt = 5;
+  custom.spec.rules['NUMBER.WESTERN'].enabled = false;
+  custom.spec.rules['NUMBER.START'].customText = true;
+  custom.spec.rules['NUMBER.START'].titleEn = 'Begin with five';
+  custom.spec.rules['NUMBER.START'].fixEn = 'Start the first chapter at 5.';
+  const report = (pdfPolicy: typeof original) => {
+    const a = {
+      ...pdfPolicy,
+      pdfPolicy,
+      rules: [{ ruleCode: 'PAGE.WIDTH', outcome: 'PASS', blocking: true }],
+    };
+    const p = standardProfile(a)!;
+    return checklist(
+      a,
+      {
+        binding: versionKey(a),
+        layout: { lang: 'en', stats: {} },
+        edition: measurePages(pages(), 'EN', p.settings),
+      },
+      'en',
+    ).items;
+  };
+  expect(report(original)).toContainEqual(
+    expect.objectContaining({ id: 'NUMBER.START', state: 'pass' }),
+  );
+  const items = report(custom);
+  expect(items).toContainEqual(
+    expect.objectContaining({
+      id: 'NUMBER.START',
+      state: 'fail',
+      title: 'Begin with five',
+      note: expect.stringContaining('at 5'),
+    }),
+  );
+  expect(items).not.toContainEqual(expect.objectContaining({ id: 'NUMBER.WESTERN' }));
+  expect(standardProfile({ ...original, pdfPolicy: custom })).toBeNull();
+  expect(standardProfile(original)).toBeNull();
 });

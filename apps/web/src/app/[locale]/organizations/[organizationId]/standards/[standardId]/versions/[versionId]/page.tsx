@@ -14,6 +14,7 @@ import {
 import { Icon } from '@/components/ui/icon';
 import { PageHeader } from '@/components/ui/page-header';
 import { VersionManagement } from '@/components/standards-manage';
+import { PdfPolicyEditor } from '@/components/pdf-policy-editor';
 import {
   ExportStandardButton,
   ImportProvenanceCard,
@@ -276,6 +277,17 @@ function VersionEditor({ organizationId, permissions, locale }: OrganizationShel
           />
         )}
 
+      <PdfPolicyEditor
+        key={[organizationId, standardId, versionId, version.revision].join('/')}
+        org={organizationId}
+        standard={standardId}
+        version={versionId}
+        revision={version.revision}
+        editable={editable}
+        ar={locale === 'ar'}
+        busy={submitting}
+        mutate={mutate}
+      />
       <VersionManagement
         locale={locale}
         organizationId={organizationId}

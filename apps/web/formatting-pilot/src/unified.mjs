@@ -17,10 +17,13 @@ export async function measure(file, code, version, profile, signal, progress, id
     standardVersionId: identity?.standardVersionId,
     code,
     version,
+    pdfPolicy: identity?.pdfPolicy,
   };
   const binding = versionKey(target);
   const selected = standardProfile(target);
   const lang = selected?.language;
+  const settings = selected?.settings;
+  code = referenceCode(target);
   if (
     !binding ||
     !referenceCode(target) ||
@@ -31,8 +34,8 @@ export async function measure(file, code, version, profile, signal, progress, id
     profile && profile.style !== 'OTHER'
       ? pdfAudit(profile.style, profile.style, !!lang && profile.style === 'CHICAGO18NB')
       : null;
-  const guided = lang && version === '1.7';
-  const typography = guided && selected.style === 'APA7' ? referenceTypography() : null;
+  const guided = lang && !selected.legacy;
+  const typography = guided && selected.style === 'APA7' ? referenceTypography(settings) : null;
   const math = selected?.kind === 'math';
   if (!lang && !audit && !math) return { binding };
   const canvas = globalThis.document.createElement('canvas');
@@ -66,7 +69,7 @@ export async function measure(file, code, version, profile, signal, progress, id
       false,
       [],
       audit?.collect,
-      lang && version === '1.7'
+      lang && !selected.legacy
         ? (items, v, summary, page, raw) =>
             observePage(
               items,
@@ -77,9 +80,11 @@ export async function measure(file, code, version, profile, signal, progress, id
               code,
               graphicRows(canvas, items, v, summary),
               typography,
+              settings,
             )
         : lang || math
-          ? observePage
+          ? (items, v, summary, page, raw) =>
+              observePage(items, v, summary, page, raw, undefined, undefined, undefined, settings)
           : null,
     );
     signal.throwIfAborted();
@@ -96,8 +101,11 @@ export async function measure(file, code, version, profile, signal, progress, id
     return {
       binding,
       layout,
-      edition: guided ? { ...pageAudit(pages, lang), ...typography?.finish() } : undefined,
-      guide: lang && version === '1.7' ? guideChecks(pages, layout.stats, code) : undefined,
+      edition: guided
+        ? { ...pageAudit(pages, lang, settings), ...typography?.finish() }
+        : undefined,
+      guide:
+        lang && !selected.legacy ? guideChecks(pages, layout.stats, code, settings) : undefined,
       semanticTags:
         pages.length && pages.every((p) => p.blank || p.structure?.complete)
           ? {
@@ -107,7 +115,8 @@ export async function measure(file, code, version, profile, signal, progress, id
           : null,
       tagged: markInfo === undefined ? null : markInfo?.Marked === true,
       references,
-      digital: lang || math ? digitalChecks(pages, layout?.stats, code, references) : undefined,
+      digital:
+        lang || math ? digitalChecks(pages, layout?.stats, code, references, settings) : undefined,
       abstracts: pages
         .filter((p) => p.page > 1 && p.page < start && p.abstractLanguage)
         .map((p) => ({
@@ -127,7 +136,7 @@ export async function measure(file, code, version, profile, signal, progress, id
             p.page >= start &&
             p.page < end &&
             !p.separator &&
-            p.proseSizes.some((n) => Math.abs(n - selected.settings.body) > 0.3),
+            p.proseSizes.some((n) => Math.abs(n - selected.settings.body) > settings.tolerance),
         )
         .map((p) => p.page),
     };

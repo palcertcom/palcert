@@ -1,3 +1,4 @@
+import { readPdfPolicy } from '../../standards/services/pdf-policy';
 import { Injectable } from '@nestjs/common';
 import {
   AppError,
@@ -137,7 +138,24 @@ export class SubmissionDownloadService {
       afterState: { kind, organizationId },
     });
 
+    const pdfPolicy =
+      kind === 'report' && revision.standardVersionId
+        ? await this.tenant.withTenant(
+            { organizationId: revision.organizationId, userId: actorUserId },
+            (tx) => readPdfPolicy(tx, revision.organizationId, revision.standardVersionId),
+          )
+        : null;
     return {
+      ...(pdfPolicy
+        ? {
+            pdfPolicy: {
+              ...pdfPolicy,
+              standardId: revision.standardId,
+              code: revision.standardCode,
+              version: revision.standardVersionLabel,
+            },
+          }
+        : {}),
       method: 'GET',
       url: grant.url,
       expiresAt: grant.expiresAt.toISOString(),

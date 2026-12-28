@@ -1,4 +1,3 @@
-import { formats, programmes } from './standard-settings.mjs';
 const fold = (s) =>
   s
     .normalize('NFKC')
@@ -18,7 +17,7 @@ const position = (s) => {
 };
 
 // Measurements are transient. No page strings or reference keys enter the report.
-export function guidePage(lines, summary, height, code, ink = []) {
+export function guidePage(lines, summary, height, code, ink = [], settings) {
   const first = fold(lines[0]?.text || '');
   const g = {
     index: position(first),
@@ -29,8 +28,8 @@ export function guidePage(lines, summary, height, code, ink = []) {
         .slice(1)
         .some(
           (l) =>
-            l.bold &&
-            l.size >= 13.65 &&
+            l.bold === settings.chapterBold &&
+            l.size >= settings.chapter - settings.tolerance &&
             !l.cell &&
             /^(?:chapter (?:\d+|[ivx]+|one|two|three|four|five|six|seven|eight|nine|ten)|الفصل \S+)$/.test(
               fold(l.text),
@@ -51,7 +50,7 @@ export function guidePage(lines, summary, height, code, ink = []) {
     const phd = code.includes('.PHD.'),
       ar = code.startsWith('REF1.AR.');
     const rows = lines.map((l) => fold(l.text));
-    const names = programmes[code.split('.').at(-1)] || [];
+    const names = settings.programme.split('|').filter(Boolean);
     const header = rows
       .filter(
         (s, i) =>
@@ -99,9 +98,8 @@ export function guidePage(lines, summary, height, code, ink = []) {
       body.every(
         (l) =>
           l.family === (ar ? 'AR' : 'EN') &&
-          l.bold &&
-          Math.abs(l.size - formats[ar ? 'AR' : 'EN'].degree) <=
-            formats[ar ? 'AR' : 'EN'].tolerance,
+          l.bold === settings.coverBold &&
+          Math.abs(l.size - settings.degree) <= settings.tolerance,
       );
   }
   if (!summary.index && summary.page > 1)
@@ -127,9 +125,8 @@ export function guidePage(lines, summary, height, code, ink = []) {
 
 const median = (a) => a.slice().sort((a, b) => a - b)[Math.floor(a.length / 2)];
 // Estimate visible baseline geometry, not the two independent Word settings.
-export function spacing(pages, lang) {
-  const settings = formats[lang],
-    indent = (settings.indentMm * 72) / 25.4;
+export function spacing(pages, lang, settings) {
+  const indent = (settings.indentMm * 72) / 25.4;
   const ar = lang === 'AR',
     within = [],
     between = [];
@@ -181,7 +178,7 @@ export function spacing(pages, lang) {
   };
 }
 
-export function captionSide(c, page) {
+export function captionSide(c, page, settings) {
   const g = page.guide;
   if (!g) return null;
   const ys = c.type === 'table' ? g.table : g.ink;
@@ -190,18 +187,18 @@ export function captionSide(c, page) {
   const before = c.y - (above ?? -Infinity),
     after = (below ?? Infinity) - c.y;
   if (Math.min(before, after) > 120 || Math.abs(before - after) < 8) return null;
-  return c.type === 'table' ? after < before : before < after;
+  return (c.type === 'table' ? settings.tableAbove : settings.figureAbove) === after < before;
 }
 
-export function guideChecks(pages, stats, code) {
+export function guideChecks(pages, stats, code, settings) {
   const ar = code.startsWith('REF1.AR.'),
     lang = ar ? 'AR' : 'EN';
   const main = pages.filter((p) => p.page >= stats.start && p.page < stats.end && p.digital?.guide);
   const front = pages.filter((p) => p.page > 1 && p.page < stats.start);
   const refs = main.find((p) => p.digital.referenceTitle || p.refs)?.page;
   const prose = main.filter((p) => p.page < (refs ?? Infinity) && !p.separator && !p.index);
-  const settings = formats[lang];
-  const common = spacing(prose, lang),
+
+  const common = spacing(prose, lang, settings),
     final = {},
     pre = {};
   function set(obj, id, ok, locations = []) {

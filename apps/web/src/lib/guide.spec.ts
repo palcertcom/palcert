@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { captionSide, guideChecks, guidePage, spacing } from '../../formatting-pilot/src/guide.mjs';
+import { captionSide, guideChecks, guidePage, spacing } from './pdf-policy.fixture.mjs';
 import { measuredChecklist as checklist } from './standard-profile.fixture';
 import { classifyReport } from './report-classification';
 import type { Checklist } from './unified-check';

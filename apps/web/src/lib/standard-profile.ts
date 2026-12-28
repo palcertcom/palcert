@@ -7,7 +7,12 @@ import type { CatalogueStandardResponse, CheckResponse } from './api-client';
 
 export type StandardIdentity = Pick<
   CheckResponse,
-  'organizationId' | 'standardId' | 'standardVersionId' | 'standardCode' | 'standardVersionLabel'
+  | 'organizationId'
+  | 'standardId'
+  | 'standardVersionId'
+  | 'standardCode'
+  | 'standardVersionLabel'
+  | 'pdfPolicy'
 >;
 
 // Use the authoritative IDs even when the catalogue label and code repeat.
@@ -17,6 +22,7 @@ export function identityOf(target: StandardIdentity) {
     standardId: target.standardId,
     standardVersionId: target.standardVersionId,
     code: target.standardCode,
+    pdfPolicy: target.pdfPolicy ?? null,
     version: target.standardVersionLabel,
   };
 }

@@ -1,176 +1,26 @@
-// Supplemental PDF settings for existing published snapshots only. Ordinary
-// standards get their values from their own versioned rule definitions.
-// These are public catalogue identifiers, never tenant access credentials.
-export const owner = '10a057e9-a5c6-41fa-adb7-fb2aca28e514';
-export const standards = {
-  'd86424eb-a6db-4673-be41-c3a443fbcfe8': 'IUG.PDF.MASTER.MATH.FRONT',
-  '8a5d0a5d-c7b9-4cd4-a01e-4dc003455198': 'IUG.PDF.PHD.MATH.FRONT',
-  '52918be5-685e-4514-ae96-b00e3f9fee67': 'REF1.AR.APA7.PDF.IUG.MASTER.ACC',
-  '86908814-0ddc-4af5-b3f0-6c51efa84979': 'REF1.AR.APA7.PDF.IUG.MASTER.ARCH',
-  '7dd32f64-cc5a-40b3-bb3b-6cc3bc858ba5': 'REF1.AR.APA7.PDF.IUG.MASTER.BUS',
-  'c4d18676-93d5-4d2c-8459-59f89a9198bc': 'REF1.AR.APA7.PDF.IUG.MASTER.CDM',
-  '53abade1-38e3-40aa-8a1b-8af5d17056ed': 'REF1.AR.APA7.PDF.IUG.MASTER.CUR',
-  '191112a7-1405-4de3-8933-d7b6f2497277': 'REF1.AR.APA7.PDF.IUG.MASTER.DEC',
-  '863d7b8e-4b65-4643-9e22-14a13ba11dc8': 'REF1.AR.APA7.PDF.IUG.MASTER.ECE',
-  '4f7303e0-f378-4a60-9c52-f548668b721e': 'REF1.AR.APA7.PDF.IUG.MASTER.FOE',
-  '29f81741-8f07-488d-b5f3-5dfaf56e07fb': 'REF1.AR.APA7.PDF.IUG.MASTER.GEO',
-  '5a0f5c51-be6d-4867-b73b-7651439220df': 'REF1.AR.APA7.PDF.IUG.MASTER.GEOM',
-  '635b084b-c2b3-4586-94f8-f633ea8eca10': 'REF1.AR.APA7.PDF.IUG.MASTER.HMA',
-  'f8a6eaa1-eaff-4988-ba2a-1c625c9ae8df': 'REF1.AR.APA7.PDF.IUG.MASTER.ICN',
-  '7ec26425-e0e2-4a39-a7ae-9bb1742503ae': 'REF1.AR.APA7.PDF.IUG.MASTER.INF',
-  '9839e8a9-48f2-487b-a0b2-1259698cd2ea': 'REF1.AR.APA7.PDF.IUG.MASTER.JOUR',
-  '68457088-6ad4-4ecb-9dad-bbeb3c618f1b': 'REF1.AR.APA7.PDF.IUG.MASTER.MECH',
-  'fb9b8104-c64f-44dc-9e68-c61b80756cc5': 'REF1.AR.APA7.PDF.IUG.MASTER.MHN',
-  '3f506cf2-2c26-476e-a9c6-380135ce1c45': 'REF1.AR.APA7.PDF.IUG.MASTER.MLS',
-  '72927ca6-8209-43bd-b59a-7cac9f8121b9': 'REF1.AR.APA7.PDF.IUG.MASTER.PSY',
-  '04d27646-d4bd-4d24-b71a-ea9fd0eb7d11': 'REF1.AR.APA7.PDF.IUG.MASTER.SOC',
-  '7b947cc7-4130-4acf-97f0-b32c25e392c2': 'REF1.AR.APA7.PDF.IUG.PHD.ACC',
-  '45423998-92a3-456c-8f97-956dd87ddb50': 'REF1.AR.APA7.PDF.IUG.PHD.BUS',
-  '25e51234-1fa4-45ac-9bfc-22a912c2ce96': 'REF1.AR.APA7.PDF.IUG.PHD.CDM',
-  'b38e2476-87c5-48f5-bcc0-cdd7f0b9f70c': 'REF1.AR.APA7.PDF.IUG.PHD.CUR',
-  '90aef66c-2232-4ea0-927d-56e2c21e2e7b': 'REF1.AR.APA7.PDF.IUG.PHD.DEC',
-  'b428065a-71f1-4892-a5b0-26674340481c': 'REF1.AR.APA7.PDF.IUG.PHD.PSY',
-  '4cdf2a94-7f0b-430d-bdfe-73d27b815623': 'REF1.AR.CHICAGO18NB.PDF.IUG.MASTER.HIST',
-  '6f4daed6-89a6-4757-857e-70acf353c205': 'REF1.AR.CHICAGO18NB.PDF.IUG.MASTER.RIS',
-  'fd90255a-3538-45f5-8a79-371d16d783fe': 'REF1.AR.OTHER.PDF.IUG.MASTER.AQD',
-  '035299c0-ecac-47e3-8f7f-3acb6923eeae': 'REF1.AR.OTHER.PDF.IUG.MASTER.ARAB',
-  '948ba715-f3cc-4e4b-92e4-4a9e54b17db7': 'REF1.AR.OTHER.PDF.IUG.MASTER.CFIQH',
-  '3eef857b-9082-4cb2-8ec1-fbe4159f3b37': 'REF1.AR.OTHER.PDF.IUG.MASTER.FIQH',
-  'd6012e6e-0d90-4a1c-8402-cfc9ba6184f5': 'REF1.AR.OTHER.PDF.IUG.MASTER.HAD',
-  '80b54126-c49e-4501-b2c2-c74eeefba4aa': 'REF1.AR.OTHER.PDF.IUG.MASTER.JUD',
-  '6151c361-dfc5-4cb6-adf3-2371d6a634c1': 'REF1.AR.OTHER.PDF.IUG.MASTER.LAW',
-  '639e0e7b-aec0-4a2a-a783-4b3d19d5201b': 'REF1.AR.OTHER.PDF.IUG.MASTER.TAF',
-  '9b9d34e9-79c6-4b54-89cc-205740ac9cfe': 'REF1.AR.OTHER.PDF.IUG.MASTER.USUL',
-  '0d7c22ea-73a3-44c1-8fee-35806e2b14d4': 'REF1.AR.OTHER.PDF.IUG.PHD.AQD',
-  '9f4c93e9-cbfa-4536-89fe-d379642ebc1f': 'REF1.AR.OTHER.PDF.IUG.PHD.ARAB',
-  'd55c9fcd-28e6-473e-a413-7d3b8952d443': 'REF1.AR.OTHER.PDF.IUG.PHD.HAD',
-  '2dc6ad2d-a40b-48e4-970c-402e97935c44': 'REF1.AR.OTHER.PDF.IUG.PHD.TAF',
-  'a1b6a5ce-25bf-429d-ba88-45f54d16f6fd': 'REF1.EN.APA7.PDF.IUG.MASTER.ACC',
-  '3e25504b-1db2-4c98-a09e-b16cf4c978b9': 'REF1.EN.APA7.PDF.IUG.MASTER.ARCH',
-  '5878117b-7e5f-49b4-9b98-e16d6343cadf': 'REF1.EN.APA7.PDF.IUG.MASTER.BIO',
-  'bfeb6aca-02d4-40a7-b3e9-84c968d86bee': 'REF1.EN.APA7.PDF.IUG.MASTER.BIOT',
-  'b8e5a5da-83a0-47d9-a481-77c0e48e420b': 'REF1.EN.APA7.PDF.IUG.MASTER.BUS',
-  '7a60b8db-125c-4479-b04e-a1da7c6637a2': 'REF1.EN.APA7.PDF.IUG.MASTER.CDM',
-  '707b563c-aae3-4afb-b734-82ecb42ebc1a': 'REF1.EN.APA7.PDF.IUG.MASTER.CENG',
-  'b18fbe11-3585-4da0-b4e8-5a01e0be2b26': 'REF1.EN.APA7.PDF.IUG.MASTER.CHEM',
-  '70e32a95-eff4-47a2-8795-934147136e9b': 'REF1.EN.APA7.PDF.IUG.MASTER.CIV',
-  'c41b9f84-0736-47fe-b41f-979f6d989b56': 'REF1.EN.APA7.PDF.IUG.MASTER.CUR',
-  'f4cb89c4-d4dd-42dc-afc5-119ae229a0de': 'REF1.EN.APA7.PDF.IUG.MASTER.DEC',
-  'f38c7bdf-3570-4830-b6e2-0ef172abfed6': 'REF1.EN.APA7.PDF.IUG.MASTER.ELEC',
-  '287453d5-0be3-41af-8d9d-c02f06523957': 'REF1.EN.APA7.PDF.IUG.MASTER.ENGL',
-  'abe97d68-8278-4308-a516-23e11baede01': 'REF1.EN.APA7.PDF.IUG.MASTER.ENV',
-  'fbba278c-a084-42b7-bb43-06adf2757e21': 'REF1.EN.APA7.PDF.IUG.MASTER.GEOM',
-  'a65ae0a9-25d8-4ea7-ac14-ac3223345dcc': 'REF1.EN.APA7.PDF.IUG.MASTER.HMA',
-  '073abc65-a272-4481-afbe-30cc1941b1ce': 'REF1.EN.APA7.PDF.IUG.MASTER.ICN',
-  '88287f99-88ac-408b-9ec5-d5a144aea80a': 'REF1.EN.APA7.PDF.IUG.MASTER.INF',
-  '5699fdd1-914d-4ce1-a2bc-d4f4e64caa3c': 'REF1.EN.APA7.PDF.IUG.MASTER.IT',
-  '9f4e19db-e635-4d5a-835a-a05d077f62db': 'REF1.EN.APA7.PDF.IUG.MASTER.MECH',
-  'e59c6218-2240-44fe-b350-9a35cae9ca19': 'REF1.EN.APA7.PDF.IUG.MASTER.MHN',
-  '1cd6f9ac-1f8b-4f24-a3f6-7b3fa68cce65': 'REF1.EN.APA7.PDF.IUG.MASTER.MLS',
-  'e3c9b6d9-93ed-463f-a679-57d9ca8e4d3e': 'REF1.EN.APA7.PDF.IUG.MASTER.PHY',
-  '77cbf6b9-4315-4b0e-9457-a3ed4995a837': 'REF1.EN.APA7.PDF.IUG.MASTER.WAT',
-  '0151b889-e495-4ae8-ae85-10fa582aaf82': 'REF1.EN.APA7.PDF.IUG.PHD.ACC',
-  'e84b4bb9-54f5-4ddb-b50c-9573c11cfd4f': 'REF1.EN.APA7.PDF.IUG.PHD.BUS',
-  '8664dce4-3fda-4fed-8556-84002e10dae3': 'REF1.EN.APA7.PDF.IUG.PHD.CDM',
-  '9944f61a-bcd6-4d5d-864b-9c5f51eba456': 'REF1.EN.APA7.PDF.IUG.PHD.CUR',
-  'cfc5cdc0-a321-4114-97fa-e3ca57708d40': 'REF1.EN.APA7.PDF.IUG.PHD.DEC',
-  '23c9e09b-07d1-40b2-822f-a9df5189e033': 'REF1.EN.APA7.PDF.IUG.PHD.ENG',
-};
-
-export const editions = {
-  1.6: { legacy: true, excludedStyles: ['CHICAGO18NB'], math: false },
-  1.7: { legacy: false, excludedStyles: [], math: true },
-};
-
-const common = {
-  university:
-    /islamic university (?:of |in )?gaza|الجامعة الإسلامية (?:بغزة|في غزة)|الجامعة الاسلامية بغزة/i,
-  fonts: { AR: /^SimplifiedArabic/i, EN: /^TimesNewRoman/i },
-  author: 16,
-  date: 14,
-  englishTitle: 20,
-  caption: 12,
-  equation: 12,
-  wideMinimum: 9,
-  indentMm: 10,
-  hangingMm: 6.3,
-  paragraphGap: 6,
-  arabicAbstractMinimum: 200,
-  declarationPage: 2,
-  approvalPage: 3,
-  abstractPages: [4, 5],
-  reservedPage: 3,
-  tolerance: 0.35,
-};
-export const formats = {
-  AR: {
-    ...common,
-    margins: [30, 35, 30, 30],
-    body: 14,
-    chapter: 16,
-    arabicTitle: 20,
-    degree: 14,
-    cellMin: 11,
-    cellMax: 14,
-    leading: [1.24, 1.85],
-    spacing: 1,
-  },
-  EN: {
-    ...common,
-    margins: [35, 30, 30, 30],
-    body: 12,
-    chapter: 14,
-    arabicTitle: 16,
-    degree: 12,
-    cellMin: 9,
-    cellMax: 12,
-    leading: [1.48, 1.98],
-    spacing: 1.5,
-  },
-};
-
-// IUG 1.7 programme labels. Match within the cover, never retain its text.
-export const programmes = {
-  ACC: ['المحاسبة والتمويل', 'Accounting and Finance'],
-  ARCH: ['الهندسة المعمارية', 'Architecture'],
-  BUS: ['إدارة الأعمال', 'Business Administration'],
-  CDM: ['إدارة الأزمات والكوارث', 'Crisis and Disaster Management'],
-  CUR: ['مناهج وطرق التدريس', 'Curriculum and Instruction'],
-  DEC: ['اقتصاديات التنمية', 'Development Economics'],
-  ECE: ['التعليم في الطفولة', 'Childhood Education'],
-  FOE: ['أصول التربية', 'Foundations of Education'],
-  GEO: ['الجغرافيا', 'Geography'],
-  GEOM: ['هندسة الجيوماتكس', 'Geomatics Engineering'],
-  HMA: ['الإدارة الصحية', 'Health Administration'],
-  ICN: ['تمريض العناية الحثيثة', 'Critical Care Nursing'],
-  INF: ['مكافحة العدوى', 'Infection Control'],
-  JOUR: ['الصحافة', 'Journalism'],
-  MECH: ['هندسة الميكاترونكس', 'Mechatronics Engineering'],
-  MHN: ['تمريض الصحة النفسية المجتمعية', 'Community Mental Health Nursing'],
-  MLS: ['العلوم الطبية والمخبرية', 'Medical Laboratory Sciences'],
-  PSY: ['علم النفس الصحة النفسية والمجتمعية', 'Psychology Community Mental Health'],
-  SOC: ['الخدمة الاجتماعية', 'Social Work'],
-  HIST: ['التاريخ', 'History'],
-  RIS: ['الدراسات الإقليمية والدولية', 'Regional and International Studies'],
-  AQD: ['العقيدة الإسلامية', 'Islamic Creed'],
-  ARAB: ['اللغة العربية', 'Arabic Language'],
-  CFIQH: ['الفقه المقارن', 'Comparative Jurisprudence'],
-  FIQH: ['الفقه والتشريع', 'Jurisprudence and Legislation'],
-  HAD: ['الحديث الشريف وعلومه', 'Hadith and Its Sciences'],
-  JUD: ['فقه القضاء', 'Judicial Jurisprudence'],
-  LAW: ['القانون العام', 'Public Law'],
-  TAF: ['التفسير وعلوم القرآن', 'Quranic Exegesis and Sciences'],
-  USUL: ['أصول الفقه', 'Principles of Islamic Jurisprudence'],
-  BIO: ['العلوم الحياتية', 'Biological Sciences'],
-  BIOT: ['التكنولوجيا الحيوية', 'Biotechnology'],
-  CENG: ['هندسة الحاسوب', 'Computer Engineering'],
-  CHEM: ['الكيمياء', 'Chemistry'],
-  CIV: ['الهندسة المدنية', 'Civil Engineering'],
-  ELEC: ['الهندسة الكهربائية', 'Electrical Engineering'],
-  ENGL: ['اللغة الإنجليزية', 'English Language'],
-  ENV: ['العلوم البيئية', 'Environmental Sciences'],
-  IT: ['تكنولوجيا المعلومات', 'Information Technology'],
-  PHY: ['الفيزياء', 'Physics'],
-  WAT: ['هندسة المياه والبيئة', 'Water and Environmental Engineering'],
-  ENG: ['هندسة الحاسوب', 'Computer Engineering'],
-};
+// Pure compiler. Values originate in the selected immutable database version.
+// Match literal aliases only. Tenant input is never executed or compiled as a regex.
+const fold = (s) =>
+  s
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s_-]/gu, '');
+function aliases(input, prefix = false) {
+  const names = input.split('|').map(fold).filter(Boolean);
+  return {
+    test(value) {
+      const text = fold(value);
+      return names.some((name) => (prefix ? text.startsWith(name) : text.includes(name)));
+    },
+  };
+}
+export function compileSettings(p) {
+  return {
+    ...p,
+    margins: [p.marginLeft, p.marginRight, p.marginTop, p.marginBottom],
+    abstractPages: [p.abstractFirst, p.abstractSecond],
+    leading: [p.lineMin, p.lineMax],
+    university: aliases(p.issuer),
+    fonts: { AR: aliases(p.fontAR, true), EN: aliases(p.fontEN, true) },
+  };
+}

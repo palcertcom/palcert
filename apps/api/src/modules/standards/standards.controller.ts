@@ -50,6 +50,7 @@ import {
   DocumentTypeQueryDto,
   OrganizationScopedParamDto,
   ReorderRulesDto,
+  PdfPolicyDto,
   RuleBodyDto,
   RuleParamDto,
   RuleQueryDto,
@@ -643,6 +644,36 @@ export class StandardsController {
     return this.rules.list(tenant, params.standardId, params.versionId, query);
   }
 
+  @Get(':standardId/versions/:versionId/pdf-policy')
+  @OrganizationScoped()
+  @RequireOrganizationPermissions(Permission.STANDARD_READ)
+  async pdfPolicy(@Param() params: StandardVersionParamDto, @Tenant() tenant: TenantContext) {
+    return this.rules.pdfPolicy(tenant, params.standardId, params.versionId);
+  }
+  @Patch(':standardId/versions/:versionId/pdf-policy')
+  @OrganizationScoped()
+  @RequireOrganizationPermissions(Permission.STANDARD_RULE_WRITE)
+  @HttpCode(HttpStatus.OK)
+  @ApiHeader(IF_MATCH_DOC)
+  async savePdfPolicy(
+    @Param() params: StandardVersionParamDto,
+    @Body() dto: PdfPolicyDto,
+    @Headers(IF_MATCH_HEADER) ifMatch: string | undefined,
+    @Tenant() tenant: TenantContext,
+    @Req() request: AuthenticatedRequest,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.rules.savePdfPolicy(
+      tenant,
+      params.standardId,
+      params.versionId,
+      parseIfMatch(ifMatch),
+      dto.spec,
+      contextOf(request),
+    );
+    response.setHeader('ETag', revisionToETag(result.revision));
+    return result;
+  }
   @Post(':standardId/versions/:versionId/rules')
   @OrganizationScoped()
   @RequireOrganizationPermissions(Permission.STANDARD_RULE_WRITE)

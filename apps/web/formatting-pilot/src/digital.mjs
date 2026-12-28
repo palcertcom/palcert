@@ -1,5 +1,5 @@
 import { sectionEvidence } from './edition-audit.mjs';
-import { formats } from './standard-settings.mjs';
+
 import { guidePage, captionSide } from './guide.mjs';
 import { captionParts } from './pdf-structure.mjs';
 // Page-local observations only. No PDF text, names, or image buffers reach
@@ -12,18 +12,14 @@ const sizeOf = (r) => r.size;
 const date = /(?:19|20)\d{2}/;
 const month =
   /(?:january|february|march|april|may|june|july|august|september|october|november|december|يناير|فبراير|مارس|أبريل|مايو|يونيو|يوليو|أغسطس|سبتمبر|أكتوبر|نوفمبر|ديسمبر|كانون|تشرين|شباط|آذار|نيسان|أيار|حزيران|تموز|آب|أيلول)/i;
-function describeFont(page, key) {
+function describeFont(page, key, settings) {
   try {
     if (!key || !page?.commonObjs?.has(key)) return {};
     const font = page.commonObjs.get(key);
     const name = (font?.name || '').replace(/^[A-Z]{6}\+/, '').replace(/[\s_-]/g, '');
     if (!name || /^(sansserif|serif|monospace|unknown)$/i.test(name)) return {};
     return {
-      family: formats.EN.fonts.EN.test(name)
-        ? 'EN'
-        : formats.AR.fonts.AR.test(name)
-          ? 'AR'
-          : 'other',
+      family: settings.fonts.EN.test(name) ? 'EN' : settings.fonts.AR.test(name) ? 'AR' : 'other',
       italic: !!font.italic || /italic|oblique|slanted/i.test(name),
       bold: !!font.bold || /bold|black|,bd/i.test(name),
     };
@@ -33,12 +29,12 @@ function describeFont(page, key) {
 }
 // PDF.js may split an Arabic word into a separate run for every glyph.
 // Rejoin adjacent runs in reading order, keeping font changes intact.
-function logicalLine(parts, fonts, page, rtl, typography) {
+function logicalLine(parts, fonts, page, rtl, typography, settings) {
   const result = [];
   let prev;
   for (const part of rtl ? [...parts].reverse() : parts) {
     if (typography && !fonts.has(part.fontName))
-      fonts.set(part.fontName, describeFont(page, part.fontName));
+      fonts.set(part.fontName, describeFont(page, part.fontName, settings));
     const italic = part.slanted || fonts.get(part.fontName)?.italic;
     const gap = prev ? (rtl ? prev.x - part.x - part.w : part.x - prev.x - prev.w) : Infinity;
     const token =
@@ -53,7 +49,7 @@ function logicalLine(parts, fonts, page, rtl, typography) {
   return result;
 }
 
-function linesOf(items, page, typography, edition) {
+function linesOf(items, page, typography, edition, settings) {
   const groups = [];
   const fonts = new Map();
   for (const item of [...items].sort((a, b) => a.y - b.y || a.x - b.x)) {
@@ -71,11 +67,14 @@ function linesOf(items, page, typography, edition) {
     const x = first.x,
       right = Math.max(...parts.map((t) => t.x + t.w));
     const runs = parts.filter((r) => r.s.length > 1);
-    if (!fonts.has(main.fontName)) fonts.set(main.fontName, describeFont(page, main.fontName));
+    if (!fonts.has(main.fontName))
+      fonts.set(main.fontName, describeFont(page, main.fontName, settings));
     const text = normalize(parts.map((r) => r.s).join(' '));
     const rtl = /[ء-ي]/u.test(text) && !english.test(text);
     const logical =
-      edition && (typography || rtl) ? logicalLine(parts, fonts, page, rtl, typography) : undefined;
+      edition && (typography || rtl)
+        ? logicalLine(parts, fonts, page, rtl, typography, settings)
+        : undefined;
     return {
       y,
       x,
@@ -107,9 +106,9 @@ const metric = (r) => ({
   center: r.center,
   y: r.y,
 });
-export function observePage(items, view, summary, page, raw, code, ink, typography) {
+export function observePage(items, view, summary, page, raw, code, ink, typography, settings) {
   const { width, height } = view;
-  const lines = linesOf(items, page, typography, code).filter(
+  const lines = linesOf(items, page, typography, code, settings).filter(
     (r) => r.y < height - 55 || r.text !== summary.letter,
   );
   typography?.page(lines, summary);
@@ -117,7 +116,7 @@ export function observePage(items, view, summary, page, raw, code, ink, typograp
   const str = lines.map((r) => r.text).join(' ');
   const result = {
     edition: code ? sectionEvidence(lines, raw ?? [], summary) : undefined,
-    guide: code ? guidePage(lines, summary, height, code, ink) : undefined,
+    guide: code ? guidePage(lines, summary, height, code, ink, settings) : undefined,
     width,
     height,
     readable: str.length > 1,
@@ -200,7 +199,7 @@ export function observePage(items, view, summary, page, raw, code, ink, typograp
           );
     const when = lines.find((r) => date.test(r.text) && month.test(r.text));
     result.cover = {
-      university: formats.EN.university.test(str),
+      university: settings.university.test(str),
       faculty: /faculty|college|كلية/i.test(str),
       graduate: /graduate (affairs|studies)|postgraduate|الدراسات العليا/i.test(str),
       phd: /doctor of philosophy|doctorate|doctoral|ph\.?\s*d\.?\b|دكتوراه/i.test(str),
@@ -230,9 +229,9 @@ export function observePage(items, view, summary, page, raw, code, ink, typograp
       lines.length <= 2 &&
       lines.every(
         (r) =>
-          near(r.size, formats.AR.chapter) &&
+          near(r.size, settings.chapter, settings.tolerance) &&
           r.bold &&
-          near(r.center, width / 2 - 7, 15) &&
+          near(r.center, width / 2 + settings.chapterOffset, settings.alignmentTolerance) &&
           r.text.length < 120,
       )
     )
@@ -271,7 +270,7 @@ export function observePage(items, view, summary, page, raw, code, ink, typograp
           type,
           chapter,
           serial,
-          placement: code ? captionSide({ type, y: r.y }, result) : undefined,
+          placement: code ? captionSide({ type, y: r.y }, result, settings) : undefined,
         });
         tableTop = type === 'table' ? r.y : -1;
       }
@@ -432,11 +431,11 @@ export function observePage(items, view, summary, page, raw, code, ink, typograp
 
 // Each rule names its measurable property. A missing required signal is
 // unknown. An optional element can be absent only on readable pages.
-export function digitalChecks(pages, stats = {}, code, refs) {
+export function digitalChecks(pages, stats = {}, code, refs, settings) {
   const out = {};
   const ar = code.startsWith('REF1.AR.');
   const lang = ar ? 'AR' : 'EN';
-  const settings = formats[lang];
+
   const first = pages[0]?.digital;
   const list = pages.filter((p) => p.digital);
   const pgs = (ps) => ps.map((p) => p.page);
@@ -464,8 +463,8 @@ export function digitalChecks(pages, stats = {}, code, refs) {
       ...new Set(problem.map((r) => r.page)),
     ]);
   };
-  const face = (r, language, size, bold = true) => {
-    if (size && !near(r.size, size)) return false;
+  const face = (r, language, size, bold = settings.coverBold) => {
+    if (size && !near(r.size, size, settings.tolerance)) return false;
     if (!r.family || (bold && r.bold === undefined)) return null;
     return r.family === language && (!bold || r.bold);
   };
@@ -592,32 +591,6 @@ export function digitalChecks(pages, stats = {}, code, refs) {
     }
   }
   // Covers, declarations and approval sheets can precede the numbered abstracts.
-  if (ar && abstracts.length === 2) {
-    const run = front.filter((p) => p.page >= abstracts[0].page);
-    const letters = 'أبتثجحخدذرزسشصضطظعغفقكلمنهوي';
-    if (
-      run.length >= 2 &&
-      run.length <= letters.length &&
-      run.every((p, i) => p.letter === letters[i])
-    )
-      put('NUMBER.FRONT', true, pgs(run));
-  }
-  if (!ar && abstracts.length === 2) {
-    const roman = (n) =>
-      ['', 'X', 'XX', 'XXX'][Math.floor(n / 10)] +
-      ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'][n % 10];
-    const run = front.filter((p) => p.page >= abstracts[0].page);
-    if (
-      run.length > 0 &&
-      run.length < 40 &&
-      run.every((p) => p.letter && /^[IVXL]+$/.test(p.letter))
-    )
-      put(
-        'NUMBER.FRONT',
-        run.every((p, i) => p.letter === roman(i + 1)),
-        pgs(run),
-      );
-  }
   const start = stats?.start,
     end = stats?.end;
   const main = list.filter((p) => p.page >= start && p.page < end);
@@ -629,7 +602,7 @@ export function digitalChecks(pages, stats = {}, code, refs) {
     ps.flatMap((p) => p.digital[key].map((r) => ({ ...r, page: p.page, width: p.digital.width })));
   const prose = collect('prose').filter((r) => r.lang === lang);
   const bodySize = settings.body;
-  inspect('BODY.SIZE', prose, (r) => near(r.size, bodySize));
+  inspect('BODY.SIZE', prose, (r) => near(r.size, bodySize, settings.tolerance));
   inspect('BODY.FONT', prose, (r) => face(r, lang, 0, false));
   const blocks = collect('blocks').filter((r) => r.lang === lang);
   // A visible geometric indent is observable even when paragraph styles are lost.
@@ -657,19 +630,24 @@ export function digitalChecks(pages, stats = {}, code, refs) {
   inspect('HEAD.CHAPTER', chapters, (p) => {
     const r = p.digital.chapter;
     if (
-      !near(r.size, settings.chapter) ||
-      !near(r.center, p.digital.width / 2 + (ar ? -7 : 7), 15) ||
+      !near(r.size, settings.chapter, settings.tolerance) ||
+      !near(r.center, p.digital.width / 2 + settings.chapterOffset, settings.alignmentTolerance) ||
       r.y > p.digital.height * 0.7
     )
       return false;
-    if (ar && p.letter) return false;
-    return r.bold ?? null;
+    if (settings.chapterUnnumbered && p.letter) return false;
+    return r.bold === null || r.bold === undefined ? null : r.bold === settings.chapterBold;
   });
   for (const i of [1, 2])
     inspect(
       'HEAD.LEVEL' + i,
       collect('headings').filter((h) => h.level === i),
-      (r) => (near(r.size, bodySize + 2 - i) ? (r.bold ?? null) : false),
+      (r) =>
+        near(r.size, settings['heading' + i], settings.tolerance)
+          ? r.bold === null || r.bold === undefined
+            ? null
+            : r.bold === settings.headingBold
+          : false,
       true,
     );
   const caps = collect('captions', main);
@@ -688,11 +666,17 @@ export function digitalChecks(pages, stats = {}, code, refs) {
         if (c.placement === null) return null;
         return (
           c.placement !== false &&
-          c.serial === next &&
-          near(c.size, settings.caption) &&
-          (ar
-            ? near(c.center, c.width / 2 - 7, 15)
-            : near(c.x, (settings.margins[0] * 72) / 25.4, 6))
+          (!settings[type + 'Sequence'] || c.serial === next) &&
+          near(c.size, settings.caption, settings.tolerance) &&
+          (settings.captionAlignment === 'RIGHT'
+            ? near(
+                c.center * 2 - c.x,
+                c.width - (settings.marginRight * 72) / 25.4,
+                settings.alignmentTolerance,
+              )
+            : settings.captionAlignment === 'CENTER'
+              ? near(c.center, c.width / 2 + settings.chapterOffset, settings.alignmentTolerance)
+              : near(c.x, (settings.margins[0] * 72) / 25.4, 6))
         );
       },
       true,
@@ -711,7 +695,7 @@ export function digitalChecks(pages, stats = {}, code, refs) {
     'EQUATION.SIZE',
     collect('equations'),
     (r) =>
-      near(r.size, settings.equation) ||
+      near(r.size, settings.equation, settings.tolerance) ||
       (r.wide &&
         r.size >= settings.wideMinimum - settings.tolerance &&
         r.size <= settings.equation + settings.tolerance),
@@ -784,7 +768,9 @@ export function digitalChecks(pages, stats = {}, code, refs) {
     inspect(
       'REF.GAP',
       refs.coverage.gaps,
-      (r) => r.gap >= r.size * 1.8 && (!first?.guide || r.gap <= r.size * 3.6),
+      (r) =>
+        r.gap >= r.size * settings.refGapMin &&
+        (!first?.guide || r.gap <= r.size * settings.refGapMax),
     );
   } else if (referenceRows.length > 1) {
     const gaps = rl.flatMap((r, i) =>
@@ -795,7 +781,9 @@ export function digitalChecks(pages, stats = {}, code, refs) {
     inspect(
       'REF.GAP',
       gaps,
-      (r) => r.gap >= r.size * 1.8 && (!first?.guide || r.gap <= r.size * 3.6),
+      (r) =>
+        r.gap >= r.size * settings.refGapMin &&
+        (!first?.guide || r.gap <= r.size * settings.refGapMax),
     );
   } else if (referenceRows.length === 1 && (other || refs?.entries === 1)) skip('REF.GAP');
   if (ar) {

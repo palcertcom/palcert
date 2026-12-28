@@ -1,4 +1,4 @@
-// Additional rules of the authenticated IUG 1.7 edition. Keep strings and font
+// Page and typeface evidence for the selected policy. Keep strings and font
 // runs in the page reader. Only states, page indices and counts leave it.
 const fold = (s) =>
   s
@@ -25,6 +25,7 @@ export function sectionEvidence(lines, raw, summary) {
       combined.test(head) ||
       text.slice(1).some((t) => otherIndex.test(t) || startHeading.test(t)));
   return {
+    chapter: /^(chapter|الفصل)/iu.test(head),
     start: !summary.index && !lines[0]?.cell && startHeading.test(head),
     divider:
       !summary.letter &&
@@ -35,6 +36,9 @@ export function sectionEvidence(lines, raw, summary) {
     tableEntry: text.some((t) => /^(?:table|جدول)\s*[(]?\d|[.…]{2,}\s*\d+$/iu.test(t)),
     otherIndex: otherIndex.test(head),
     nextSection: text.slice(1).some((t) => otherIndex.test(t) || startHeading.test(t)),
+    western: raw.some((t) => /[0-9]/u.test(t.str)),
+    arabicDigits: raw.some((t) => /[٠-٩]/u.test(t.str)),
+    persian: raw.some((t) => /[۰-۹]/u.test(t.str)),
     eastern: raw.some((t) => /[٠-٩۰-۹]/u.test(t.str)),
     text: raw.some((t) => /[\p{L}\p{N}]/u.test(t.str)),
   };
@@ -46,39 +50,64 @@ function roman(i) {
     ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'][i % 10]
   );
 }
-const arabicLetters = 'أبتثجحخدذرزسشصضطظعغفقكلمنهوي';
-export function pageAudit(pages, language) {
+
+export function pageAudit(pages, language, s) {
+  const arabicLetters = Array.from(s.alphabet);
   const result = {};
   const ev = (p) => p.digital?.edition;
   const put = (id, state, ps) => {
     result[id] = { state, pages: ps.map((p) => p.page) };
   };
-  const eastern = pages.filter((p) => ev(p)?.eastern);
+  const eastern = pages.filter((p) =>
+    s.digitStyle === 'WESTERN'
+      ? ev(p)?.eastern
+      : ev(p)?.western || (s.digitStyle === 'EASTERN' ? ev(p)?.persian : ev(p)?.arabicDigits),
+  );
   const unreadable = pages.filter((p) => !p.blank && !p.emptySheet && !ev(p)?.text);
   if (eastern.length) put('NUMBER.WESTERN', 'fail', eastern);
   else if (unreadable.length || !pages.length) put('NUMBER.WESTERN', 'review', unreadable);
   else put('NUMBER.WESTERN', 'pass', []);
-  const first = pages.find((p) => p.page > 3 && ev(p)?.start);
+  const first = pages.find(
+    (p) =>
+      p.page >= s.frontFrom &&
+      ev(p)?.start &&
+      (s.bodyStart === 'CHAPTER_OR_INTRO' || ev(p).chapter === (s.bodyStart === 'CHAPTER')),
+  );
   const start = first && ev(first).divider ? pages[first.page] : first;
-  const front = pages.filter((p) => p.page >= 4 && p.page < (first?.page ?? Infinity));
-  const alpha = language === 'AR';
-  const wrong = front.filter((p, i) => p.letter !== (alpha ? arabicLetters[i] : roman(i + 1)));
-  if (!first || !front.length || front.length > (alpha ? arabicLetters.length : 39))
+  const front = pages.filter((p) => p.page >= s.frontFrom && p.page < (first?.page ?? Infinity));
+  const alpha = s.frontStyle === 'ARABIC',
+    decimal = s.frontStyle === 'DECIMAL';
+  const wrong = front.filter(
+    (p, i) =>
+      p.letter !==
+      (alpha
+        ? arabicLetters[i]
+        : decimal
+          ? String(i + 1)
+          : s.frontStyle === 'roman'
+            ? roman(i + 1).toLowerCase()
+            : roman(i + 1)),
+  );
+  if (
+    !first ||
+    !front.length ||
+    front.length > (alpha ? arabicLetters.length : decimal ? Infinity : 39)
+  )
     put('NUMBER.FRONT', 'review', front);
   else put('NUMBER.FRONT', wrong.length ? 'fail' : 'pass', wrong.length ? wrong : front);
   const early = pages
-    .filter((p) => p.page < (first?.page ?? 4))
+    .filter((p) => !decimal && p.page < (first?.page ?? s.frontFrom))
     .filter((p) => /^\d+$/.test(p.letter || ''));
   if (!start) {
     put('NUMBER.START', 'review', early);
     put('NUMBER.BODY', 'review', []);
   } else {
-    const valid = start.letter === '1' && !early.length;
+    const valid = start.letter === String(s.startAt) && !early.length;
     put('NUMBER.START', valid ? 'pass' : 'fail', [...early, start]);
     // A blank chapter divider before the first numbered page is outside the sequence.
     const body = pages.slice(start.page - 1);
     const gaps = body.filter(
-      (p, i) => !(p.separator && !p.letter && i > 0) && p.letter !== String(i + 1),
+      (p, i) => !(p.separator && !p.letter && i > 0) && p.letter !== String(i + s.startAt),
     );
     put('NUMBER.BODY', gaps.length ? 'fail' : 'pass', gaps);
   }
@@ -91,7 +120,7 @@ export function pageAudit(pages, language) {
     if (ev(p)?.conflict || (inTables && ev(p)?.nextSection)) shared.push(p);
   }
   const hasTable = pages.some((p) => p.digital?.captions?.some((c) => c.type === 'table'));
-  if (shared.length) put('LISTS.TABLE.PAGE', 'fail', shared);
+  if (s.tableSeparate && shared.length) put('LISTS.TABLE.PAGE', 'fail', shared);
   else if (listings.length) {
     const list = listings[0];
     const next = front.find((p) => p.page > list.page && ev(p)?.otherIndex);
@@ -114,29 +143,33 @@ const thesis =
 const journal = /[.۔?!؟]\s+([^.;\n]{2,180}?)\s*[,،]\s*(\d{1,5})(?=\s*(?:\(|[,،:]|$))/du;
 const publisher =
   /(?:\b(?:press|publishing|publishers?|books|routledge|springer|wiley|elsevier|pearson|sage|palgrave|macmillan|penguin|mcgraw.hill|crc|oxford university press)\b|دار\s+|مكتبة\s+|للنشر|مطبعة\s+)/iu;
-function inspect(text, marks, emit) {
+function inspect(text, marks, emit, s) {
   const when = dated.exec(text);
   if (!when) return;
   const base = when.index + when[0].length;
   const rest = text.slice(base);
-  const italic = (a, b) => {
+  const italic = (a, b, required) => {
     let seen = false,
       unknown = false;
     for (let n = base + a; n < base + b; n++) {
       if (!/[\p{L}\p{N}]/u.test(text[n])) continue;
       seen = true;
-      if (marks[n] === false) return 'fail';
-      if (marks[n] !== true) unknown = true;
+      if (marks[n] === !required) return 'fail';
+      if (marks[n] !== required) unknown = true;
     }
     return seen && !unknown ? 'pass' : 'review';
   };
   const type = thesis.exec(rest);
   if (type) {
     const prefix = rest.slice(0, type.index);
-    const open = prefix.lastIndexOf('[');
-    const end = rest.indexOf(']', type.index + type[0].length);
+    const square = s.bracketStyle === 'SQUARE';
+    const open = prefix.lastIndexOf(square ? '[' : '(');
+    const end = rest.indexOf(square ? ']' : ')', type.index + type[0].length);
     const bracket =
-      open >= 0 && end >= 0 && end - open <= 260 && !rest.slice(open + 1, end).includes('[');
+      open >= 0 &&
+      end >= 0 &&
+      end - open <= 260 &&
+      !rest.slice(open + 1, end).includes(square ? '[' : '(');
     const desc = bracket ? rest.slice(open + 1, end) : '';
     const unpublished = /unpublished|غير\s+منشور/iu;
     const valid =
@@ -145,14 +178,14 @@ function inspect(text, marks, emit) {
       (!unpublished.test(desc) ||
         /(?:unpublished\s+(?:master|doctoral|ph)|(?:ماجستير|دكتوراه)\s+غير\s+منشور)/iu.test(desc));
     const stop = bracket ? open : prefix.replace(/(?:[\s([.،,]*)(?:unpublished\s*)?$/iu, '').length;
-    emit('APA.THESIS.TITLE', italic(0, stop));
+    emit('APA.THESIS.TITLE', italic(0, stop, s.thesisItalic));
     emit('APA.THESIS.BRACKETS', valid ? 'pass' : 'fail');
     return;
   }
   const article = journal.exec(rest);
   if (article) {
-    emit('APA.JOURNAL.NAME', italic(...article.indices[1]));
-    emit('APA.JOURNAL.VOLUME', italic(...article.indices[2]));
+    emit('APA.JOURNAL.NAME', italic(...article.indices[1], s.journalItalic));
+    emit('APA.JOURNAL.VOLUME', italic(...article.indices[2], s.volumeItalic));
     return;
   }
   // Exclude chapters, web pages and unidentified entries. A generic
@@ -170,11 +203,11 @@ function inspect(text, marks, emit) {
     const title = tail
       .slice(0, split)
       .replace(/\s*\([^()]{1,80}(?:ed\.|edition|طبعة|ط\.)[^()]*\)\s*$/iu, '');
-    emit('APA.BOOK.TITLE', italic(0, title.length));
+    emit('APA.BOOK.TITLE', italic(0, title.length, s.bookItalic));
   }
 }
 
-export function referenceTypography() {
+export function referenceTypography(s) {
   let active = false,
     text = '',
     marks = [],
@@ -192,7 +225,7 @@ export function referenceTypography() {
       }
     };
     if (overflow) emit('APA.STYLE.COVERAGE', 'review');
-    else inspect(text, marks, emit);
+    else inspect(text, marks, emit, s);
     text = '';
     marks = [];
     pages = [];
@@ -245,103 +278,3 @@ export function referenceTypography() {
 
 // These definitions extend the existing guide projection. Never replace a
 // decision recorded by the server, including one with a matching rule code.
-export function editionRules(language, style, t) {
-  const alpha = language === 'AR';
-  const rules = {
-    'NUMBER.FRONT': alpha
-      ? [
-          t('ترقيم التمهيديات هجائيًا (أ، ب، ت، ث)', 'Arabic preliminary numbering (أ، ب، ت، ث)'),
-          t(
-            'ابدأ بالملخص الأول بالحرف أ وتابع ب، ت، ث حتى نهاية الفهارس. افصل الغلاف والإقرار والحكم عن هذا المقطع.',
-            'Start the first abstract at أ and continue ب، ت، ث through the lists. Exclude cover and approval pages.',
-          ),
-        ]
-      : [
-          t(
-            'ترقيم التمهيديات بالرومانية (I، II، III، IV)',
-            'Roman preliminary numbering (I, II, III, IV)',
-          ),
-          t(
-            'ابدأ بالملخص الأول بالرقم I وتابع II، III، IV حتى نهاية الفهارس. افصل الغلاف والإقرار والحكم عن هذا المقطع.',
-            'Start the first abstract at I and continue II, III, IV through the lists. Exclude cover and approval pages.',
-          ),
-        ],
-    'NUMBER.START': [
-      t('بدء الترقيم بالرقم 1 من المقدمة (الفصل الأول)', 'Introduction (Chapter One) starts at 1'),
-      t(
-        'أضف فاصل مقطع قبل المقدمة، وألغِ ربط التذييل بالسابق، واختر نمط 1، 2، 3 وابدأ من 1. أبقِ التمهيديات في مقطع مستقل.',
-        'Insert a section break before the introduction. Unlink the footer and start numbering at 1. Keep preliminary pages in their own section.',
-      ),
-    ],
-    'NUMBER.BODY': [
-      t('استمرار تسلسل أرقام المتن', 'Continuous body page numbers'),
-      t(
-        'اختر متابعة الترقيم من المقطع السابق بعد الفصل الأول، وراجع الأرقام المفقودة والمكررة.',
-        'Continue numbering from the previous section after Chapter One. Check for missing and repeated labels.',
-      ),
-    ],
-    'NUMBER.WESTERN': [
-      t(
-        'الأرقام الإنجليزية من 0 إلى 9 في كامل الرسالة',
-        'Western digits (0–9) throughout the thesis',
-      ),
-      t(
-        'استبدل أرقامًا مثل ١٢٣ و۱۲۳ بنظائرها 123 في النص والجداول والحقول والتذييلات والمراجع. حدّث الفهارس وأعد تصدير PDF.',
-        'Replace ٠–٩ and ۰–۹ with 0–9 in text, tables, fields, footers and references. Refresh the lists and export the PDF again.',
-      ),
-    ],
-    'LISTS.TABLE.PAGE': [
-      t('فهرس الجداول في صفحة مستقلة', 'List of tables on a separate page'),
-      t(
-        'أدرج فاصل صفحة قبل عنوان فهرس الجداول وبعد آخر مدخل. لا تجمعه مع المحتويات أو الأشكال. يمكن أن يمتد الفهرس لعدة صفحات.',
-        'Insert a page break before the list of tables and after its last entry. Keep contents and figures separate. The list may span several pages.',
-      ),
-    ],
-  };
-  if (style === 'APA7')
-    Object.assign(rules, {
-      'APA.BOOK.TITLE': [
-        t('APA 7 • ميل عنوان الكتاب', 'APA 7 • Italic book title'),
-        t(
-          'اجعل عنوان الكتاب والعنوان الفرعي بالمائل، واترك الطبعة واسم الناشر بخط عادي.',
-          'Italicize the book title and subtitle. Keep edition and publisher in regular type.',
-        ),
-      ],
-      'APA.THESIS.TITLE': [
-        t('APA 7 • ميل عنوان الرسالة أو الأطروحة', 'APA 7 • Italic thesis or dissertation title'),
-        t(
-          'اجعل عنوان رسالة الماجستير أو أطروحة الدكتوراه بالمائل دون وصف الدرجة والجامعة.',
-          'Italicize the thesis or dissertation title. Exclude the description and institution.',
-        ),
-      ],
-      'APA.THESIS.BRACKETS': [
-        t('APA 7 • وصف الرسالة بين معقوفين', 'APA 7 • Thesis description in square brackets'),
-        t(
-          'ضع الوصف بعد العنوان بين معقوفين. لغير المنشور استخدم [رسالة ماجستير غير منشورة] أو [أطروحة دكتوراه غير منشورة]. للمنشور اذكر الدرجة والجامعة وفق المصدر.',
-          'Use square brackets after the title. For unpublished work use [Unpublished master’s thesis] or [Unpublished doctoral dissertation]. For published work include degree and institution as appropriate.',
-        ),
-      ],
-      'APA.JOURNAL.NAME': [
-        t('APA 7 • ميل اسم المجلة', 'APA 7 • Italic journal title'),
-        t(
-          'اجعل اسم المجلة بالمائل واترك عنوان المقالة بخط عادي.',
-          'Italicize the journal name. Keep the article title in regular type.',
-        ),
-      ],
-      'APA.JOURNAL.VOLUME': [
-        t('APA 7 • ميل رقم المجلد', 'APA 7 • Italic journal volume'),
-        t(
-          'اجعل رقم المجلد بالمائل دون رقم العدد بين القوسين أو الصفحات.',
-          'Italicize the volume number. Keep the issue in parentheses and page range in regular type.',
-        ),
-      ],
-      'APA.STYLE.COVERAGE': [
-        t('APA 7 • التحقق من تنسيق المراجع', 'APA 7 • Reference style coverage'),
-        t(
-          'افصل مداخل المراجع في فقرات قابلة للنسخ وراجع نوع المصدر وتنسيقه.',
-          'Use a separate searchable paragraph per entry. Verify its source type and formatting.',
-        ),
-      ],
-    });
-  return rules;
-}

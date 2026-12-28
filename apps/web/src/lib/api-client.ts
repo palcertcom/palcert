@@ -585,7 +585,41 @@ function ifMatch(revision: number): { headers: Record<string, string> } {
   return { headers: { 'If-Match': `"${String(revision)}"` } };
 }
 
+export interface PdfRule {
+  enabled: boolean;
+  standalone: boolean;
+  customText: boolean;
+  titleAr: string;
+  titleEn: string;
+  fixAr: string;
+  fixEn: string;
+}
+export interface PdfPolicy {
+  language: string;
+  style: string;
+  kind: string;
+  degree: string;
+  params: Record<string, string | number | boolean>;
+  rules: Record<string, PdfRule>;
+}
+export interface PdfBinding {
+  organizationId: string;
+  standardId: string;
+  standardVersionId: string;
+  code: string;
+  version: string;
+  spec: PdfPolicy;
+}
 export const standardsApi = {
+  pdfPolicy: (org: string, id: string, v: string) =>
+    apiRequest<{ spec: PdfPolicy | null; templates: Record<string, PdfPolicy> }>(
+      `/organizations/${org}/standards/${id}/versions/${v}/pdf-policy`,
+    ),
+  savePdfPolicy: (org: string, id: string, v: string, revision: number, spec: PdfPolicy) =>
+    apiRequestWithMeta<{ revision: number }>(
+      `/organizations/${org}/standards/${id}/versions/${v}/pdf-policy`,
+      { method: 'PATCH', body: { spec }, ...ifMatch(revision) },
+    ),
   resolveAcademic: (organizationId: string, body: { documentTypeId: string; code: string }) =>
     apiRequest<{ match: AcademicMatch | null }>(
       `/organizations/${organizationId}/standards/academic/resolve`,
@@ -969,6 +1003,7 @@ export interface CreateDocumentVersionResponse {
 }
 
 export interface DownloadAuthorizationResponse {
+  pdfPolicy?: PdfBinding;
   method: 'GET';
   url: string;
   expiresAt: string;
@@ -1154,6 +1189,7 @@ export interface PdfDocumentResponse {
 }
 
 export interface CheckResponse {
+  pdfPolicy?: PdfBinding;
   id: string;
   documentId: string;
   documentVersionId: string;

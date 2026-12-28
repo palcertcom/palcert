@@ -1,6 +1,5 @@
-import { editionRules } from './edition-audit.mjs';
 import { standardProfile, versionKey, referenceCode } from './standard-profile.mjs';
-import { legacyGuide } from './iug-16.mjs';
+
 import { ranges } from './report.mjs';
 
 const sides = ['LEFT', 'RIGHT', 'TOP', 'BOTTOM'];
@@ -29,7 +28,7 @@ export function checklist(account, scan, locale = 'ar') {
   const ar = locale === 'ar',
     t = (a, b) => (ar ? a : b);
   const rows = new Map();
-  const { code, version } = account;
+  const code = referenceCode(account);
   const profile = standardProfile(account);
   const language = profile?.language;
   const settings = profile?.settings;
@@ -40,7 +39,18 @@ export function checklist(account, scan, locale = 'ar') {
   const final = guided && account.mathStage === 'final';
   const stage = final ? scan?.guide?.final : scan?.guide?.pre;
   const external = [];
-  const legacy = !!language && version === '1.6' && code === 'REF1.EN.APA7.PDF.IUG.PHD.ENG';
+  const legacy = profile?.legacy;
+  const configs = profile?.rules ?? {};
+  const titleFor = (c) => t(c.titleAr, c.titleEn),
+    fixFor = (c) => t(c.fixAr, c.fixEn);
+  const extraRule = (id) =>
+    id.startsWith('APA.')
+      ? profile.style === 'APA7'
+      : id.startsWith('CHI.')
+        ? profile.style === 'CHICAGO18NB'
+        : id.startsWith('HUM.')
+          ? profile.style === 'OTHER'
+          : true;
   const pageNote = (ps) =>
     ps?.length ? t('ص ', 'p. ') + ranges([...new Set(ps)].sort((a, b) => a - b)) + ' • ' : '';
   const rules = [...account.rules].sort((a, b) => a.displayOrder - b.displayOrder);
@@ -125,9 +135,14 @@ export function checklist(account, scan, locale = 'ar') {
         (r.evaluationMode === 'MANUAL' && state !== 'review'),
     );
   }
-  if (legacy)
-    for (const [id, ta, te, fa, fe] of legacyGuide)
-      if (!rows.has(id)) manual(id, t(ta, te), t(fa, fe));
+  for (const [id, c] of Object.entries(configs)) {
+    if (!c.enabled) {
+      if (!rows.get(id)?.locked) rows.delete(id);
+      continue;
+    }
+    if (!rows.has(id) && c.standalone && extraRule(id) && !id.startsWith('AUDIT.'))
+      manual(id, titleFor(c), fixFor(c));
+  }
   const layout = scan?.layout;
   const stats = layout?.stats || {};
   const issues = [...(layout?.findings || []), ...(layout?.review || [])];
@@ -139,7 +154,7 @@ export function checklist(account, scan, locale = 'ar') {
   }
   const hasLayout =
     legacy ||
-    rules.some(({ ruleCode }) =>
+    [...rows.keys()].some((ruleCode) =>
       /^(?:PDF\.INSET\.|PAGE\.MARGINS$|(?:COVER|FRONT|ABSTRACT|BODY|HEAD|NUMBER|TABLE|EQUATION|FIG|TOC|LISTS|ORDER)\.)/.test(
         ruleCode,
       ),
@@ -184,12 +199,12 @@ export function checklist(account, scan, locale = 'ar') {
     });
     if (matches) {
       if (!final) {
-        if (stats.thirdPage === 'blank') set('FRONT.RESERVED', 'pass', [3]);
+        if (stats.thirdPage === 'blank') set('FRONT.RESERVED', 'pass', [settings.reservedPage]);
         if (['missing', 'marked'].includes(stats.thirdPage))
           set(
             'FRONT.RESERVED',
             'fail',
-            [3],
+            [settings.reservedPage],
             stats.thirdPage === 'missing' ? t('الصفحة مفقودة.', 'Missing page.') : '',
           );
       } else if (!rows.get('FRONT.RESERVED')?.locked) rows.delete('FRONT.RESERVED');
@@ -360,7 +375,7 @@ export function checklist(account, scan, locale = 'ar') {
       if (rows.has('BODY.PARAGRAPH'))
         external.push(
           t(
-            'راجع إعدادات المصدر للتأكد من 6 نقاط قبل الفقرة و6 بعدها. قياس PDF تقدير للفاصل الظاهر فقط.',
+            `راجع إعدادات المصدر للتأكد من ${settings.paragraphGap} نقاط قبل الفقرة وبعدها. قياس PDF تقدير للفاصل الظاهر فقط.`,
             `Verify ${settings.paragraphGap} pt before and after in the source. PDF measurements estimate the visible gap only.`,
           ),
         );
@@ -400,249 +415,14 @@ export function checklist(account, scan, locale = 'ar') {
           'Verify the cover and preliminary pages against the mathematics template. Body and citation style are outside this profile.',
         ),
       );
-    const labels = {
-      'MATH.DECL': ['وجود صفحة إقرار واحدة في المقدّمات', 'One declaration in the front matter'],
-      'MATH.DECISION': [
-        'وجود صفحة حكم واحدة عند التسليم النهائي',
-        'One approval sheet at final submission',
-      ],
-      'MATH.ABSTRACT': [
-        'وجود ملخص عربي واحد في المقدّمات',
-        'One Arabic abstract in the front matter',
-      ],
-      'CHI.NOTES': [
-        'تسلسل أرقام الحواشي ومطابقتها للإشارات المقروءة',
-        'Visible note numbers and callouts',
-      ],
-      'CHI.FULL': [
-        'المؤلف والعنوان وبيانات النشر وموضع الاقتباس في الحاشية',
-        'Author, title, publication and locator in full notes',
-      ],
-      'CHI.SHORT': ['تمييز الإحالات المختصرة المقروءة', 'Identifiable short notes'],
-      'CHI.BIB': [
-        'ترتيب المراجع وتطابق الحواشي المقروءة معها',
-        'Bibliography order and visible note matches',
-      ],
-      'CHI.ARTICLE': ['بيانات مقالات الدوريات المقروءة', 'Identifiable journal article fields'],
-      'HUM.SOURCE': ['بيانات الحواشي ومواقع الاقتباس', 'Footnote fields and locators'],
-      'HUM.TYPES': [
-        'بيانات النشر والتاريخ في المداخل المرقمة',
-        'Publication fields and date in numbered entries',
-      ],
-      'HUM.REPEAT': [
-        'الإحالة المختصرة أول الصفحة',
-        'Repeated-source notation at the start of a page',
-      ],
-      'HUM.ORDER': ['ترتيب عناوين المداخل المرقمة', 'Order of numbered entry titles'],
-      'HUM.SCRIPTURE': [
-        'وجود اسم السورة ورقم الآية بعد النص المحدد',
-        'Chapter and verse locator after delimited text',
-      ],
-      'APA.TRANSLATED': [
-        'وجود سنة في إشارات الترجمة والنقل الثانوي',
-        'Year in translated and secondary citations',
-      ],
-      'APA.SPECIAL': [
-        'مصدر الآيات وتاريخ الاتصال الشخصي',
-        'Verse locators and personal communication dates',
-      ],
-      'REF.GAP': ['الفاصل المرئي بين المداخل المقروءة', 'Visible gap between readable entries'],
-
-      'COVER.FIELDS': [
-        'بيانات الجامعة والكلية والدراسات العليا',
-        'University, faculty and graduate studies labels',
-      ],
-      'COVER.AUTHOR': ['تنسيق اسم الباحث', 'Researcher name formatting'],
-      'COVER.TITLE.AR': ['تنسيق العنوان العربي', 'Arabic title formatting'],
-      'COVER.SUPERVISOR': ['وجود بيان الإشراف', 'Supervision statement'],
-      'COVER.DATE': ['تنسيق شهر المناقشة وسنتها', 'Month and year formatting'],
-      'FRONT.ACK': ['موضع صفحة الشكر', 'Acknowledgements position'],
-      'FRONT.DEDICATION': ['موضع صفحة الإهداء', 'Dedication position'],
-      'FRONT.DECISION': ['موضع صفحة الحكم إن وُجدت', 'Decision sheet position when present'],
-      'FRONT.DECLARATION': ['موضع صفحة الإقرار إن وُجدت', 'Declaration position when present'],
-      'FRONT.EPIGRAPH': ['موضع صفحة الاقتباس', 'Epigraph position'],
-      'BODY.INDENT': ['الإزاحة المرئية لأول سطر', 'Visible first-line indent'],
-      'BODY.VERSE': ['وجود تشكيل في الآيات المحددة', 'Diacritics in delimited verses'],
-      'HEAD.CHAPTER': [
-        'محاذاة عنوان الفصل وحجمه ووزنه',
-        'Chapter heading placement, size and weight',
-      ],
-      'TABLE.CAPTION': ['تنسيق عناوين الجداول وتسلسلها', 'Table caption format and sequence'],
-      'FIG.CAPTION': ['تنسيق عناوين الأشكال وتسلسلها', 'Figure caption format and sequence'],
-      'TOC.MATCH': ['أرقام الصفحات في روابط الفهرس', 'Linked contents page numbers'],
-      'APA.NAMES': ['صيغة أسماء المؤلفين في القائمة', 'Reference author name format'],
-      'APA.YEAR': ['وضوح سنوات النشر وتمييزها', 'Publication year readability and ambiguity'],
-      'APA.QUOTE': ['مواضع الاقتباسات المباشرة المحددة', 'Locators for delimited quotations'],
-      'APA.SOURCE': ['وجود عناصر المرجع الأساسية', 'Presence of basic reference elements'],
-      'HUM.NOTE': ['تسلسل أرقام الحواشي في كل صفحة', 'Footnote numbering on each page'],
-    };
-    const remedies = {
-      'MATH.DECL': [
-        'أدرج صفحة الإقرار مرة واحدة بعنوان مقروء قبل المتن.',
-        'Include one declaration with a readable heading before the body.',
-      ],
-      'MATH.DECISION': [
-        'راجع صفحة الحكم وعنوانها قبل المتن. يلزم وجودها عند التسليم النهائي.',
-        'Check the approval sheet and its heading before the body. It is required at final submission.',
-      ],
-      'MATH.ABSTRACT': [
-        'راجع وجود صفحة واحدة بعنوان الملخص العربي المقروء.',
-        'Include one Arabic abstract with an extractable heading.',
-      ],
-      'COVER.FIELDS': [
-        'أظهر اسم الجامعة والكلية والدراسات العليا كنص مقروء في الغلاف.',
-        'Include the university, faculty and graduate studies as readable cover text.',
-      ],
-      'COVER.SUPERVISOR': [
-        'أضف عنوان الإشراف واسم المشرف كنص في الغلاف.',
-        'Add a supervision label and supervisor name on the cover.',
-      ],
-      'COVER.AUTHOR': [
-        `ضع اسم الباحث بعد سطر الإعداد بخط عريض ${settings?.author} نقطة.`,
-        `Set the author below the byline in ${settings?.author} pt bold.`,
-      ],
-      'COVER.TITLE.AR': [
-        language === 'AR'
-          ? `استخدم خط Simplified Arabic عريضًا بحجم ${settings.arabicTitle} نقطة.`
-          : 'استخدم خط Simplified Arabic عريضًا للعنوان العربي.',
-        'Use bold Simplified Arabic for the Arabic title.',
-      ],
-      'COVER.DEGREE': [
-        'أظهر اسم الدرجة المختارة بوضوح في الغلاف.',
-        'Include the chosen degree in readable cover text.',
-      ],
-      'FRONT.DECLARATION': [
-        'ضع الإقرار بعد الغلاف وقبل الملخصين عند تضمينه.',
-        'When included, place the declaration before the abstracts.',
-      ],
-      'FRONT.DECISION': [
-        'ضع صفحة الحكم قبل الملخصين عند تضمينها.',
-        'Place the decision page before the abstracts when included.',
-      ],
-      'BODY.VERSE': [
-        'أظهر النص المشكول بين علامتي الآية في ملف قابل للبحث.',
-        'Use readable text with diacritics between verse markers.',
-      ],
-      'REF.GAP': [
-        'اضبط المسافة بعد كل مدخل مستقل. يلزم أن يبلغ البعد بين خطّي أساس آخر سطر وأول سطر تالٍ 1.8 ضعف حجم الخط على الأقل.',
-        'Adjust spacing after each entry to at least 1.8 times the font size between baselines.',
-      ],
-      'BODY.INDENT': [
-        'اضبط إزاحة أول سطر في الفقرة على 1 سم.',
-        'Set first-line indentation to 1 cm.',
-      ],
-      'APA.NAMES': [
-        'اكتب أسماء المؤلفين في قائمة المراجع وفق APA 7 دون اختصارات المتن.',
-        'Use APA 7 author names in references without in-text abbreviations.',
-      ],
-      'APA.QUOTE': [
-        'أضف رقم الصفحة أو الفقرة إلى الاقتباس المباشر.',
-        'Add a page or paragraph locator to direct quotations.',
-      ],
-      'HUM.NOTE': [
-        'ابدأ ترقيم حواشي كل صفحة من 1 دون فجوات.',
-        'Restart footnotes at 1 on each page and keep the sequence continuous.',
-      ],
-    };
-    if (guided) {
-      const titleSize = settings.arabicTitle;
-      const degreeSize = settings.degree;
-      Object.assign(labels, {
-        'COVER.FIELDS': [
-          'الجامعة والدراسات العليا والكلية والبرنامج',
-          'University, graduate studies, faculty and programme',
-        ],
-        'COVER.SUPERVISOR': ['بيان الإشراف والاسم', 'Supervision label and name'],
-        'BODY.LEADING': ['تباعد السطور المرئي (تقديري)', 'Visible line spacing (estimated)'],
-        'BODY.PARAGRAPH': [
-          'الفاصل المرئي بين الفقرات (تقديري)',
-          'Visible paragraph gap (estimated)',
-        ],
-        'APA.CITE': ['أسماء وسنوات الإحالات المقروءة', 'Readable citation names and dates'],
-        'APA.PAIR': ['ربط الإحالات المقروءة بالمراجع', 'Matching readable citations to references'],
-        'FRONT.DEDICATION': ['موضع الإهداء وحد الصفحة', 'Dedication position and length'],
-        'FRONT.ACK': ['موضع الشكر وحد الصفحة', 'Acknowledgements position and length'],
-        'FRONT.DECLARATION': [
-          final ? 'صفحة الإقرار' : 'موضع الإقرار إن وجد',
-          final ? 'Declaration sheet' : 'Declaration if included',
-        ],
-        'FRONT.DECISION': [
-          final ? 'صفحة الحكم' : 'تأجيل الحكم إلى ما بعد المناقشة',
-          final ? 'Approval sheet' : 'Defer approval until after defence',
-        ],
-      });
-      Object.assign(remedies, {
-        'COVER.FIELDS': [
-          'أدرج اسم الجامعة والدراسات العليا والكلية واسم البرنامج المختار كاملًا أعلى الغلاف كنص قابل للنسخ.',
-          'Include university, graduate studies, faculty and the selected programme in full as searchable text above the title.',
-        ],
-        'COVER.DEGREE': [
-          'اكتب عبارة استكمال متطلبات الدرجة المختارة واسم البرنامج بخط لغة الرسالة العريض بحجم ' +
-            degreeSize +
-            ' نقطة.',
-          'Use the full submission statement, degree and programme in the thesis language, bold ' +
-            degreeSize +
-            ' pt.',
-        ],
-        'COVER.TITLE.AR': [
-          'اضبط العنوان العربي على Simplified Arabic عريض ' +
-            titleSize +
-            ' نقطة. ابدأ بعنوان لغة الرسالة.',
-          'Use bold Simplified Arabic ' + titleSize + ' pt. Put the thesis language title first.',
-        ],
-        'COVER.DATE': [
-          `اكتب شهر المناقشة وسنتها بخط لغة الرسالة العريض ${settings.date} نقطة.`,
-          `Include the defence month and year in the thesis font, bold ${settings.date} pt.`,
-        ],
-        'FRONT.DECLARATION': [
-          'ضع صفحة إقرار واحدة بعد الغلاف مباشرة بعنوان مستقل.',
-          'Place a single declaration with its own heading immediately after the cover.',
-        ],
-        'FRONT.DECISION': final
-          ? [
-              'ضع نتيجة الحكم الرسمية في الصفحة الثالثة بعد الإقرار وقبل الملخصين.',
-              'Place the official approval on page 3 after the declaration and before the abstracts.',
-            ]
-          : [
-              'احذف صفحة الحكم من نسخة ما قبل المناقشة واترك الصفحة الثالثة فارغة.',
-              'Defer approval and leave page 3 blank before defence.',
-            ],
-        'BODY.LEADING':
-          language === 'AR'
-            ? [
-                'اضبط نمط المتن على تباعد مفرد وراجع سطور الفقرات المتتابعة.',
-                'Use single spacing in the Arabic body and check successive lines.',
-              ]
-            : [
-                'اضبط تباعد المتن الإنجليزي على سطر ونصف.',
-                `Use ${settings.spacing} line spacing in the English body.`,
-              ],
-        'BODY.PARAGRAPH': [
-          `اضبط ${settings.paragraphGap} نقاط قبل الفقرة و${settings.paragraphGap} بعدها واحذف الأسطر الفارغة. صدّر مع وسوم الفقرات.`,
-          `Set ${settings.paragraphGap} pt before and after each paragraph. Remove blank lines and export with paragraph tags.`,
-        ],
-        'REF.GAP': [
-          'اترك سطرًا واحدًا بين المرجع والذي يليه.',
-          'Leave one line between consecutive references.',
-        ],
-        'FRONT.DEDICATION': [
-          'ضع الإهداء في صفحة واحدة بعد الملخصين وقبل الشكر والفهارس.',
-          'Keep the dedication on one page after the abstracts and before acknowledgements and lists.',
-        ],
-        'FRONT.ACK': [
-          'اجعل الشكر في صفحة واحدة بعد الإهداء وقبل الفهارس.',
-          'Keep acknowledgements on a single page after the dedication and before the contents.',
-        ],
-        'ABSTRACT.ORDER': [
-          'ابدأ بالملخص بلغة الرسالة في الصفحة الرابعة ثم الترجمة في الخامسة.',
-          'Place the thesis-language abstract on page 4 and the translation on page 5.',
-        ],
-      });
-    }
     for (const [id, r] of rows) {
       if (r.locked || r.state === 'fail') continue;
-      if (labels[id]) r.title = t(...labels[id]);
-      if (remedies[id]) r.guidance = r.note = t(...remedies[id]);
+      const config = configs[id];
+      if (config?.enabled && !id.startsWith('PDF.INSET.') && r.state === 'review') {
+        r.title = titleFor(config);
+        if (r.note === r.guidance) r.note = fixFor(config);
+        r.guidance = fixFor(config);
+      }
       if (language && layout?.lang !== language.toLowerCase()) continue;
       const original = scan?.digital?.[id];
       const extra = guided ? (stage?.[id] ?? scan?.guide?.common?.[id]) : undefined;
@@ -729,7 +509,10 @@ export function checklist(account, scan, locale = 'ar') {
       );
   }
   if (guided && scan?.edition && layout?.lang === language.toLowerCase()) {
-    for (const [id, [title, fix]] of Object.entries(editionRules(language, profile.style, t))) {
+    for (const [id, c] of Object.entries(configs)) {
+      if (!c.enabled || !extraRule(id)) continue;
+      const title = titleFor(c),
+        fix = fixFor(c);
       const observed = scan.edition[id];
       if (!observed || !['pass', 'fail', 'review'].includes(observed.state)) continue;
       const previous = rows.get(id);
@@ -759,6 +542,22 @@ export function checklist(account, scan, locale = 'ar') {
   };
   // Project only after all evidence and stage decisions have been applied.
   // The same sequential rows feed the screen, print, saved copy and PDF.
+  for (const [id, r] of rows) {
+    const c = configs[id];
+    if (r.locked) continue;
+    if (
+      c?.enabled === false ||
+      (profile?.custom && !c && !account.rules.some((rule) => rule.ruleCode === id))
+    ) {
+      rows.delete(id);
+      continue;
+    }
+    if (c?.customText) {
+      r.title = titleFor(c);
+      if (r.state !== 'pass')
+        r.note = (r.note.match(/^(?:ص |p\. )[^•]+• /u)?.[0] ?? '') + fixFor(c);
+    }
+  }
   const values = [...rows.values()].filter((row) => row.state !== 'na');
   if (language) values.sort((a, b) => order(a.id) - order(b.id));
   if (guided && scan?.edition) {
@@ -812,27 +611,29 @@ export function checklist(account, scan, locale = 'ar') {
     date: account.date,
     id: account.id,
     external,
-    profileKind: profile?.kind,
-    source: math
-      ? draft
-        ? t(
-            'الرياضيات • قبل المناقشة • الإقرار مطلوب والحكم مؤجل',
-            'Mathematics · Pre-defence · Declaration required, approval deferred',
-          )
-        : t(
-            'الرياضيات • التسليم النهائي • الإقرار والحكم مطلوبان',
-            'Mathematics · Final submission · Declaration and approval required',
-          )
-      : language
-        ? t(
-            'مواصفات كتابة الرسائل الجامعية باللغة ' +
-              (language === 'AR' ? 'العربية' : 'الإنجليزية') +
-              (guided ? (final ? ' • التسليم النهائي' : ' • قبل المناقشة') : ''),
-            'IUG thesis guide · ' +
-              (language === 'AR' ? 'Arabic' : 'English') +
-              (guided ? (final ? ' · Final submission' : ' · Pre-defence') : ''),
-          )
-        : account.footer,
+    profileKind: profile?.custom ? undefined : profile?.kind,
+    source: profile?.custom
+      ? account.footer
+      : math
+        ? draft
+          ? t(
+              'الرياضيات • قبل المناقشة • الإقرار مطلوب والحكم مؤجل',
+              'Mathematics · Pre-defence · Declaration required, approval deferred',
+            )
+          : t(
+              'الرياضيات • التسليم النهائي • الإقرار والحكم مطلوبان',
+              'Mathematics · Final submission · Declaration and approval required',
+            )
+        : language
+          ? t(
+              'مواصفات كتابة الرسائل الجامعية باللغة ' +
+                (language === 'AR' ? 'العربية' : 'الإنجليزية') +
+                (guided ? (final ? ' • التسليم النهائي' : ' • قبل المناقشة') : ''),
+              'Thesis guide · ' +
+                (language === 'AR' ? 'Arabic' : 'English') +
+                (guided ? (final ? ' · Final submission' : ' · Pre-defence') : ''),
+            )
+          : account.footer,
     title: t('تقرير الفحص الشامل', 'Comprehensive check report'),
     columns: ar
       ? ['مسلسل', 'البند', 'مطابق', 'غير مطابق', 'ملاحظة']

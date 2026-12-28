@@ -648,3 +648,8 @@ export class ImportStandardDto extends PreviewStandardImportDto {
   @IsBoolean()
   acknowledgeDuplicate?: boolean;
 }
+
+export class PdfPolicyDto {
+  @IsObject()
+  spec!: Record<string, unknown>;
+}

@@ -148,11 +148,12 @@ export async function submittedReport(
     audience.reviewer
       ? submissionReviewApi[kind](audience.organizationId, r.id)
       : submissionsApi[kind](r.id);
-  const bytes = await snapshot(await request('report'), r.reportHash, 'application/json', signal);
+  const grant = await request('report');
+  const bytes = await snapshot(grant, r.reportHash, 'application/json', signal);
   const archived: CheckReport = JSON.parse(await bytes.text());
   if (audience.reviewer && archived.organization.organizationId !== audience.organizationId)
     throw Error('TENANT');
-  const account = snapshotAccount(archived, r, locale);
+  const account = { ...snapshotAccount(archived, r, locale), pdfPolicy: grant.pdfPolicy ?? null };
   signal.throwIfAborted();
   const file = await snapshot(
     await request('document'),

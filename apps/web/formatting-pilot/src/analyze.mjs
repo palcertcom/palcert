@@ -261,6 +261,8 @@ export function summarize(items, links, view, page, ar, measure) {
   const latin = body.reduce((a, t) => a + (t.s.match(/[A-Za-z]/g)?.length || 0), 0);
   return {
     page,
+    footerX: center === null ? null : center * mm,
+    sheetWidth: w * mm,
     letter: f?.s || null,
     offset:
       center === null ? null : Math.round(((center - w / 2) * mm + (ar ? 2.5 : -2.5)) * 100) / 100,
@@ -577,7 +579,7 @@ export function decide(pages, ar, settings = undefined) {
   const start = pages.find(
     (p) =>
       p.page > Math.max(last, 3) &&
-      (number(p.letter) === 1 ||
+      (number(p.letter) === (settings?.startAt ?? 1) ||
         p.intro ||
         p.separator ||
         p.letter === '0' ||
@@ -615,7 +617,12 @@ export function decide(pages, ar, settings = undefined) {
     .filter((p) => p.a4 && p.margins && (p.index || p.hasAbstract));
   add(
     'prelimMargins',
-    ids(early, (p) => p.margins[0] < (ar ? 29 : 34) || p.margins[1] < (ar ? 34 : 29)),
+    ids(
+      early,
+      (p) =>
+        p.margins[0] < (settings?.marginLeft ?? (ar ? 30 : 35)) - 1 ||
+        p.margins[1] < (settings?.marginRight ?? (ar ? 35 : 30)) - 1,
+    ),
     'هوامش الفهارس أو الملخص',
     'اضبط الهامش ' +
       (ar ? 'الأيمن' : 'الأيسر') +
@@ -640,10 +647,12 @@ export function decide(pages, ar, settings = undefined) {
   const end = main.find((t) => t.appendix)?.page || pages.length + 1;
   const core = main.filter((p) => p.page < end);
   const digits = main.filter((p) => p.letter);
-  const consistent = digits.filter((p) => number(p.letter) === p.page - start.page + 1).length;
+  const consistent = digits.filter(
+    (p) => number(p.letter) === p.page - start.page + (settings?.startAt ?? 1),
+  ).length;
   const reliable = digits.length > 0 && consistent >= 0.85 * digits.length;
   const declared =
-    start.intro && number(start.letter) === 1
+    start.intro && number(start.letter) === (settings?.startAt ?? 1)
       ? start
       : main.find((t) => !t.separator && t.hasContent);
   if (!reliable && declared?.intro)
@@ -665,7 +674,10 @@ export function decide(pages, ar, settings = undefined) {
   if (reliable) {
     add(
       'sequence',
-      ids(main, (t) => !t.separator && number(t.letter) !== t.page - start.page + 1),
+      ids(
+        main,
+        (t) => !t.separator && number(t.letter) !== t.page - start.page + (settings?.startAt ?? 1),
+      ),
       'تسلسل الترقيم يحتاج إلى تدقيق',
       'راجع فواصل المقاطع والأرقام المطبوعة، وحافظ على استمرار الترقيم.',
       true,
@@ -711,7 +723,10 @@ export function decide(pages, ar, settings = undefined) {
           front,
           (p, i) =>
             i < 28 &&
-            p.letter !== 'أبتثجحخدذرزسشصضطظعغفقكلمنهوي'[i + (countsBlank && i > 0 ? 1 : 0)],
+            p.letter !==
+              (settings?.alphabet ?? 'أبتثجحخدذرزسشصضطظعغفقكلمنهوي')[
+                i + (countsBlank && i > 0 ? 1 : 0)
+              ],
         ),
         'تسلسل حروف التمهيديات',
         'استخدم الترتيب أ، ب، ت، ث، ج، ح وفق القالب، ثم حدّث فهرس المحتويات.',
@@ -740,8 +755,12 @@ export function decide(pages, ar, settings = undefined) {
   stats.numbered =
     reliable &&
     declared?.intro &&
-    number(declared.letter) === 1 &&
-    main.every((t) => (t.separator && !t.letter) || number(t.letter) === t.page - start.page + 1);
+    number(declared.letter) === (settings?.startAt ?? 1) &&
+    main.every(
+      (t) =>
+        (t.separator && !t.letter) ||
+        number(t.letter) === t.page - start.page + (settings?.startAt ?? 1),
+    );
   stats.centered =
     digits.length > 0 &&
     main.filter((p) => !p.separator).every((p) => p.letter && Number.isFinite(p.offset));
@@ -764,11 +783,15 @@ export function decide(pages, ar, settings = undefined) {
   for (let i = 0; i < 4; i++) {
     const bad = ids(within, (p) => {
       const gap = limits[i] - p.margins[i];
-      if (p.page >= refs && gap > 0.5 && gap <= 0.85) {
+      if (
+        p.page >= refs &&
+        gap > (settings?.marginTolerance ?? 0.65) - 0.15 &&
+        gap <= (settings?.marginTolerance ?? 0.65) + 0.2
+      ) {
         borderline.add(p.page);
         return false;
       }
-      return gap > 0.65;
+      return gap > (settings?.marginTolerance ?? 0.65);
     });
     bad.forEach((n) => affected.add(n));
     add(
@@ -793,21 +816,40 @@ export function decide(pages, ar, settings = undefined) {
   );
   add(
     'appendix',
-    ids(main, (t) => t.page >= end && t.margins?.some((x, i) => x < limits[i] - 0.65)),
+    ids(
+      main,
+      (t) =>
+        t.page >= end &&
+        t.margins?.some((x, i) => x < limits[i] - (settings?.marginTolerance ?? 0.65)),
+    ),
     'هوامش الملاحق',
     'راجع حدود النماذج الأصلية ومتطلبات الكلية قبل تغيير حجمها.',
     true,
   );
-  const offsets = pages.filter((t) => t.offset !== null && Math.abs(t.offset) > 1.4);
+  const tolerance = settings?.footerTolerance ?? 3.2;
+  const offsets = pages
+    .map((p) => {
+      if (!settings || p.footerX === null || p.footerX === undefined) return p;
+      const left = settings.marginLeft,
+        right = p.sheetWidth - settings.marginRight;
+      const goal =
+        settings.numberAlignment === 'LEFT'
+          ? left
+          : settings.numberAlignment === 'RIGHT'
+            ? right
+            : (left + right) / 2;
+      return { ...p, offset: p.footerX - goal };
+    })
+    .filter((t) => t.offset !== null && Math.abs(t.offset) > (tolerance * 1.4) / 3.2);
   add(
     'footer',
-    ids(offsets, (t) => Math.abs(t.offset) > 3.2),
+    ids(offsets, (t) => Math.abs(t.offset) > tolerance),
     'ترقيم خارج وسط المتن',
     'وسّط الأرقام داخل مساحة الكتابة وراجع المسافات البادئة في تذييل كل مقطع.',
   );
   add(
     'nearFooter',
-    ids(offsets, (t) => Math.abs(t.offset) <= 3.2),
+    ids(offsets, (t) => Math.abs(t.offset) <= tolerance),
     'موضع التذييل',
     'قارن مركز الأرقام بمركز مساحة المتن بعد ضبط الهوامش.',
     true,
