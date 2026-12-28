@@ -650,6 +650,12 @@ export class ImportStandardDto extends PreviewStandardImportDto {
 }
 
 export class PdfPolicyDto {
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: true,
+    description:
+      'Complete PDF policy based on a template from this version. Only known rule IDs and typed parameters are accepted.',
+  })
   @IsObject()
   spec!: Record<string, unknown>;
 }

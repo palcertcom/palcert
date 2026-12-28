@@ -647,6 +647,11 @@ export class StandardsController {
   @Get(':standardId/versions/:versionId/pdf-policy')
   @OrganizationScoped()
   @RequireOrganizationPermissions(Permission.STANDARD_READ)
+  @ApiOperation({ summary: 'Read the versioned PDF inspection policy and inactive rule templates' })
+  @ApiResponse({
+    status: 200,
+    description: 'Policy for the requested version, or null, and available templates.',
+  })
   async pdfPolicy(@Param() params: StandardVersionParamDto, @Tenant() tenant: TenantContext) {
     return this.rules.pdfPolicy(tenant, params.standardId, params.versionId);
   }
@@ -655,6 +660,10 @@ export class StandardsController {
   @RequireOrganizationPermissions(Permission.STANDARD_RULE_WRITE)
   @HttpCode(HttpStatus.OK)
   @ApiHeader(IF_MATCH_DOC)
+  @ApiOperation({ summary: 'Replace the PDF inspection policy of a draft version' })
+  @ApiResponse({ status: 200, description: 'Updated draft revision, also returned as ETag.' })
+  @ApiResponse({ status: 412, description: 'Stale version revision.' })
+  @ApiResponse({ status: 422, description: 'Invalid policy field or rule.' })
   async savePdfPolicy(
     @Param() params: StandardVersionParamDto,
     @Body() dto: PdfPolicyDto,
