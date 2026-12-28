@@ -745,7 +745,10 @@ export function checklist(account, scan, locale = 'ar') {
         id,
         title,
         observed.state,
-        pageNote(observed.pages) + count + (observed.state === 'pass' ? evidence : fix),
+        (pageNote(observed.pages) + count + (observed.state === 'pass' ? evidence : fix)).replace(
+          / • $/u,
+          '',
+        ),
       );
     }
   }
@@ -758,6 +761,21 @@ export function checklist(account, scan, locale = 'ar') {
   // The same sequential rows feed the screen, print, saved copy and PDF.
   const values = [...rows.values()].filter((row) => row.state !== 'na');
   if (language) values.sort((a, b) => order(a.id) - order(b.id));
+  if (guided && scan?.edition) {
+    // Keep related rows beside the original checks in both report languages.
+    for (const [id, after] of [
+      ['NUMBER.START', 'NUMBER.FRONT'],
+      ['NUMBER.WESTERN', 'NUMBER.BODY'],
+      ['LISTS.TABLE.PAGE', 'LISTS.MATCH'],
+    ]) {
+      const i = values.findIndex((row) => row.id === id);
+      const anchor = values.find((row) => row.id === after);
+      if (i >= 0 && anchor) {
+        const [row] = values.splice(i, 1);
+        values.splice(values.indexOf(anchor) + 1, 0, row);
+      }
+    }
+  }
   const items = values.map(({ id, state, title, note }, i) => ({
     id,
     serial: i + 1,

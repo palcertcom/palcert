@@ -111,9 +111,9 @@ export function pageAudit(pages, language) {
 const dated = /\(\s*(?:(?:1[0-9]|20)\d\d[a-z]?|n\.\s*d\.|د\.?\s*ت\.?)\s*\)\s*[.۔،,]?\s*/iu;
 const thesis =
   /(?:رسالة\s+(?:ال)?(?:ماجستير|دكتوراه)|اطروحة\s+(?:ال)?دكتوراه|(?:doctoral|ph\.?\s*d\.?)\s+(?:dissertation|thesis)|master[·’']?s?\s+thesis)/iu;
-const journal = /[.۔]\s+([^.;،,\n]{2,180}?)\s*[,،]\s*(\d{1,5})(?=\s*(?:\(|[,،:]))/du;
+const journal = /[.۔?!؟]\s+([^.;\n]{2,180}?)\s*[,،]\s*(\d{1,5})(?=\s*(?:\(|[,،:]|$))/du;
 const publisher =
-  /(?:\b(?:press|publishing|publishers?|books|routledge|springer|wiley|elsevier|pearson|sage|palgrave|macmillan|penguin)\b|دار\s+|مكتبة\s+|للنشر|مطبعة\s+)/iu;
+  /(?:\b(?:press|publishing|publishers?|books|routledge|springer|wiley|elsevier|pearson|sage|palgrave|macmillan|penguin|mcgraw.hill|crc|oxford university press)\b|دار\s+|مكتبة\s+|للنشر|مطبعة\s+)/iu;
 function inspect(text, marks, emit) {
   const when = dated.exec(text);
   if (!when) return;
@@ -282,11 +282,11 @@ export function editionRules(language, style, t) {
     ],
     'NUMBER.WESTERN': [
       t(
-        'استخدام الأرقام الإنجليزية (0–9) في كامل الرسالة',
+        'الأرقام الإنجليزية من 0 إلى 9 في كامل الرسالة',
         'Western digits (0–9) throughout the thesis',
       ),
       t(
-        'استبدل الأرقام ٠–٩ و۰–۹ بنظائرها 0–9 في النص والجداول والحقول والتذييلات والمراجع. حدّث الفهارس وأعد تصدير PDF.',
+        'استبدل أرقامًا مثل ١٢٣ و۱۲۳ بنظائرها 123 في النص والجداول والحقول والتذييلات والمراجع. حدّث الفهارس وأعد تصدير PDF.',
         'Replace ٠–٩ and ۰–۹ with 0–9 in text, tables, fields, footers and references. Refresh the lists and export the PDF again.',
       ),
     ],

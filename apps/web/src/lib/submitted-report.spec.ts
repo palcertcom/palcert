@@ -221,6 +221,6 @@ it('pins the measurement and table implementation for the submitted edition', ()
     );
   }
   expect(hash.digest('hex')).toBe(
-    '71660a4b3a2e387ae3a4b4e9429c87cbaf55bcaa6320ab6f3a15b9c23bd3a70b',
+    'f2bc59f5c29a9d0c12b70c51b1b0f3e091f883be073278270f67ebdb3238fd42',
   );
 });

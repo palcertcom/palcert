@@ -200,3 +200,47 @@ it('avoids treating an unrecognized start or an image as proof of compliance', (
     'NUMBER.WESTERN': { state: 'review', pages: [5] },
   });
 });
+it('preserves a server failure and places the start beside the front-matter rule without dangling separators', () => {
+  const [standardId, code] = Object.entries(standards).find(([, code]) =>
+    code.startsWith('REF1.EN.APA7.'),
+  )!;
+  const account = {
+    organizationId: owner,
+    standardId,
+    code,
+    standardVersionId: 'qa',
+    version: '1.7',
+    rules: [
+      {
+        ruleCode: 'NUMBER.FRONT',
+        titleEn: 'Front',
+        severity: 'INFO',
+        evaluationMode: 'MANUAL',
+        outcome: 'INDETERMINATE',
+      },
+      {
+        ruleCode: 'NUMBER.BODY',
+        titleEn: 'Sequence',
+        severity: 'MAJOR',
+        blocking: true,
+        evaluationMode: 'DETERMINISTIC',
+        outcome: 'FAIL',
+      },
+    ],
+  };
+  const report = checklist(
+    account,
+    {
+      binding: versionKey(account),
+      layout: { lang: 'en', findings: [], review: [], stats: {} },
+      edition: pageAudit(pages(), 'EN'),
+    },
+    'en',
+  );
+  expect(report.items.slice(0, 3)).toMatchObject([
+    { id: 'NUMBER.FRONT', state: 'pass' },
+    { id: 'NUMBER.START', state: 'pass' },
+    { id: 'NUMBER.BODY', state: 'fail' },
+  ]);
+  for (const row of report.items) expect(row.note).not.toMatch(/•$/u);
+});
