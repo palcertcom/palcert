@@ -151,13 +151,21 @@ function extractRows(items, links, ar) {
   return { rows, unread: unreadRows.length, unreadRows };
 }
 
-export function summarize(items, links, view, page, ar, measure) {
+export function summarize(items, links, view, page, ar, measure, settings = undefined) {
   const { width: w, height: h } = view;
   const f = items
     .filter(
       (t) =>
         t.y > h - 91 &&
-        Math.abs(t.x + t.w / 2 - w / 2) < 46 &&
+        Math.abs(
+          t.x +
+            t.w / 2 -
+            (settings?.numberAlignment === 'LEFT'
+              ? settings.marginLeft / mm
+              : settings?.numberAlignment === 'RIGHT'
+                ? w - settings.marginRight / mm
+                : w / 2),
+        ) < 46 &&
         t.size <= 21 &&
         (label.test(t.s) || /^[0-9.]{1,5}$/.test(t.s)),
     )
@@ -236,7 +244,7 @@ export function summarize(items, links, view, page, ar, measure) {
         t.y > c.y + 8 &&
         t.y < Math.min(c.y + 240, h - 80) &&
         t.size >= 8.9 &&
-        t.size < 10.85 &&
+        t.size < (settings ? settings.cellMin - settings.tolerance : 10.85) &&
         /[\p{Letter}\d]{2}/u.test(t.s),
     ),
   );
@@ -249,14 +257,20 @@ export function summarize(items, links, view, page, ar, measure) {
         !t.semantics?.cell &&
         !t.semantics?.caption &&
         t.s.length >= 54 &&
-        t.size > 12.65 &&
-        t.size < 13.2,
+        t.size > (settings ? settings.body + settings.tolerance : 12.65) &&
+        t.size < (settings ? settings.heading2 + settings.tolerance : 13.2),
     ).length >= 2;
   const title =
     page === 1
       ? body.filter((t) => t.y > h * 0.22 && t.y < h * 0.48 && t.s.length >= 10 && t.size > 17)
       : [];
-  const bigTitle = title.some((t) => t.size > 20.4);
+  const bigTitle = title.some(
+    (t) =>
+      t.size >
+      (settings
+        ? Math.max(settings.arabicTitle, settings.englishTitle) + settings.tolerance
+        : 20.4),
+  );
   const arabic = body.reduce((a, t) => a + (t.s.match(/[ء-ي]/g)?.length || 0), 0);
   const latin = body.reduce((a, t) => a + (t.s.match(/[A-Za-z]/g)?.length || 0), 0);
   return {
@@ -342,6 +356,7 @@ export async function readPages(
   moves = [],
   collect = null,
   observe = null,
+  settings = undefined,
 ) {
   const pages = [];
   let count = 0,
@@ -409,7 +424,7 @@ export async function readPages(
         canvasContext: ctx,
         canvas,
         viewport,
-        annotationMode: n === 3 ? 1 : 0,
+        annotationMode: n === (settings?.reservedPage ?? 3) ? 1 : 0,
       });
       const stop = () => job.cancel();
       signal?.addEventListener('abort', stop, { once: true });
@@ -421,13 +436,21 @@ export async function readPages(
       check();
       let box,
         footer = null;
-      const summary = summarize(items, links, v, n, ar, (ft) => {
-        const measured = bounds(ctx, canvas.width, canvas.height, scale, ft);
-        box = measured.box;
-        if (ft) footer = (v.height - ft.y) * mm;
-        return measured;
-      });
-      if (n === 3) summary.blank = box[2] === 0;
+      const summary = summarize(
+        items,
+        links,
+        v,
+        n,
+        ar,
+        (ft) => {
+          const measured = bounds(ctx, canvas.width, canvas.height, scale, ft);
+          box = measured.box;
+          if (ft) footer = (v.height - ft.y) * mm;
+          return measured;
+        },
+        settings,
+      );
+      if (n === (settings?.reservedPage ?? 3)) summary.blank = box[2] === 0;
       // A missing text layer alone does not establish that a sheet is empty.
       if (observe && n > 1 && n <= 12 && !items.length && !annotationsOnPage.length && box[2] === 0)
         summary.emptySheet = true;
@@ -772,7 +795,9 @@ export function decide(pages, ar, settings = undefined) {
     return core
       .filter((p) =>
         p.caps.some(
-          (c) => c.id.startsWith(kind) && Math.abs(c.size - (settings?.caption ?? 12)) > 0.15,
+          (c) =>
+            c.id.startsWith(kind) &&
+            Math.abs(c.size - (settings?.caption ?? 12)) > (settings?.tolerance ?? 0.15),
         ),
       )
       .map((p) => p.page);
@@ -858,7 +883,9 @@ export function decide(pages, ar, settings = undefined) {
   stats.captions = caps.length + core.reduce((s, p) => s + p.arTables, 0);
   const occurrences = new Map();
   for (const c of caps) occurrences.set(c.id, (occurrences.get(c.id) || 0) + 1);
-  const wrong = caps.filter((c) => Math.abs(c.size - (settings?.caption ?? 12)) > 0.15);
+  const wrong = caps.filter(
+    (c) => Math.abs(c.size - (settings?.caption ?? 12)) > (settings?.tolerance ?? 0.15),
+  );
   stats.offSize = wrong.length;
   add(
     'captions',
@@ -879,7 +906,8 @@ export function decide(pages, ar, settings = undefined) {
     'خط فقرات المتن يقارب 13 نقطة',
     'اضبط نص المتن الإنجليزي على Times New Roman بحجم 12، واستثنِ العناوين والجداول.',
   );
-  const tables = caps.filter((c) => c.id.startsWith('table '));
+  const tables =
+    settings?.tableSequence === false ? [] : caps.filter((c) => c.id.startsWith('table '));
   const chapter = (c) => c.id.split(' ')[1].split('.')[0];
   add(
     'chapter',

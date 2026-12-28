@@ -78,6 +78,8 @@ export interface CanonicalStandardInput {
   readonly effectiveFrom: string | null;
   readonly effectiveUntil: string | null;
   readonly ruleSchemaVersion: number;
+  // Omitted on pre-policy versions so issued snapshots retain identical bytes.
+  readonly pdfPolicy?: Readonly<Record<string, unknown>>;
   readonly rules: readonly RuleDefinition[];
 }
 
@@ -209,6 +211,7 @@ export function buildCanonicalSnapshot(input: CanonicalStandardInput): Canonical
       effectiveFrom: input.effectiveFrom,
       effectiveUntil: input.effectiveUntil,
     },
+    ...(input.pdfPolicy ? { pdfPolicy: input.pdfPolicy as unknown as CanonicalValue } : {}),
     rules,
   };
 }

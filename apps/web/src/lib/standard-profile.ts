@@ -27,6 +27,7 @@ export function identityOf(target: StandardIdentity) {
   };
 }
 export function catalogueCode(item: CatalogueStandardResponse): string {
+  if (item.pdfProfile) return item.pdfProfile;
   return referenceCode({
     organizationId: item.organizationId,
     standardId: item.id,

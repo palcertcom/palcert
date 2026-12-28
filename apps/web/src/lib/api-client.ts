@@ -1141,6 +1141,7 @@ export interface CatalogueDocumentTypeResponse {
 }
 
 export interface CatalogueStandardResponse {
+  pdfProfile?: string;
   id: string;
   organizationId: string;
   organizationName: string;

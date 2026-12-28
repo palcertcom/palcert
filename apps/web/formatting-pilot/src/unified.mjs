@@ -37,7 +37,7 @@ export async function measure(file, code, version, profile, signal, progress, id
   const guided = lang && !selected.legacy;
   const typography = guided && selected.style === 'APA7' ? referenceTypography(settings) : null;
   const math = selected?.kind === 'math';
-  if (!lang && !audit && !math) return { binding };
+  if (!binding) return { binding };
   const canvas = globalThis.document.createElement('canvas');
   const task = getDocument({
     data: new Uint8Array(await file.arrayBuffer()),
@@ -86,6 +86,7 @@ export async function measure(file, code, version, profile, signal, progress, id
           ? (items, v, summary, page, raw) =>
               observePage(items, v, summary, page, raw, undefined, undefined, undefined, settings)
           : null,
+      settings,
     );
     signal.throwIfAborted();
     if (lang === 'AR') {

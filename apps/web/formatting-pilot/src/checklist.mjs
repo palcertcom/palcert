@@ -41,8 +41,14 @@ export function checklist(account, scan, locale = 'ar') {
   const external = [];
   const legacy = profile?.legacy;
   const configs = profile?.rules ?? {};
-  const titleFor = (c) => t(c.titleAr, c.titleEn),
-    fixFor = (c) => t(c.fixAr, c.fixEn);
+  const interpolate = (text) =>
+    text.replace(/\{([A-Za-z]+)\}/g, (token, key) =>
+      Object.hasOwn(settings, key) && ['number', 'string'].includes(typeof settings[key])
+        ? String(settings[key])
+        : token,
+    );
+  const titleFor = (c) => interpolate(t(c.titleAr, c.titleEn)),
+    fixFor = (c) => interpolate(t(c.fixAr, c.fixEn));
   const extraRule = (id) =>
     id.startsWith('APA.')
       ? profile.style === 'APA7'
@@ -136,11 +142,20 @@ export function checklist(account, scan, locale = 'ar') {
     );
   }
   for (const [id, c] of Object.entries(configs)) {
-    if (!c.enabled) {
+    if (!c.enabled || !extraRule(id)) {
       if (!rows.get(id)?.locked) rows.delete(id);
       continue;
     }
-    if (!rows.has(id) && c.standalone && extraRule(id) && !id.startsWith('AUDIT.'))
+    if (
+      !rows.has(id) &&
+      c.standalone &&
+      extraRule(id) &&
+      !/^(AUDIT|LAYOUT)\./.test(id) &&
+      (profile.kind === 'math') === id.startsWith('MATH.') &&
+      !/^(?:APA\.(?:BOOK|THESIS|JOURNAL|STYLE)\.|NUMBER\.(?:START|WESTERN)$|LISTS\.TABLE\.PAGE$)/.test(
+        id,
+      )
+    )
       manual(id, titleFor(c), fixFor(c));
   }
   const layout = scan?.layout;
@@ -418,7 +433,12 @@ export function checklist(account, scan, locale = 'ar') {
     for (const [id, r] of rows) {
       if (r.locked || r.state === 'fail') continue;
       const config = configs[id];
-      if (config?.enabled && !id.startsWith('PDF.INSET.') && r.state === 'review') {
+      if (
+        config?.enabled &&
+        !/^(AUDIT|LAYOUT)\./.test(id) &&
+        !id.startsWith('PDF.INSET.') &&
+        r.state === 'review'
+      ) {
         r.title = titleFor(config);
         if (r.note === r.guidance) r.note = fixFor(config);
         r.guidance = fixFor(config);
@@ -485,6 +505,7 @@ export function checklist(account, scan, locale = 'ar') {
         );
         continue;
       }
+      if (configs[refMap[x.code]]?.enabled === false) continue;
       const id = rows.has(refMap[x.code]) ? refMap[x.code] : 'AUDIT.' + x.code;
       if (!groups.has(id)) groups.set(id, []);
       groups.get(id).push(x);

@@ -1,3 +1,4 @@
+import { readPdfPolicy, policyReference } from './pdf-policy';
 import { Injectable } from '@nestjs/common';
 import {
   AppError,
@@ -418,7 +419,8 @@ export class StandardVersionService {
         where: { standardVersionId: versionId },
         orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
       });
-      return { rules: rows, code: version.standard.code };
+      const policy = await readPdfPolicy(tx, context.organizationId, versionId);
+      return { rules: rows, code: policyReference(policy?.spec, version.standard.code) };
     });
 
     return validateForPublication(rules as StandardRuleRow[], code, context.organizationId);
@@ -519,9 +521,10 @@ export class StandardVersionService {
           });
         }
 
+        const policy = await readPdfPolicy(tx, context.organizationId, versionId);
         const validation = validateRuleSet(
           rules as StandardRuleRow[],
-          standard.code,
+          policyReference(policy?.spec, standard.code),
           context.organizationId,
         );
         if (!validation.valid) {
@@ -567,6 +570,7 @@ export class StandardVersionService {
         }
 
         const input: CanonicalStandardInput = {
+          ...(policy ? { pdfPolicy: policy.spec } : {}),
           standardCode: standard.code,
           standardNameEn: standard.nameEn,
           standardNameAr: standard.nameAr,

@@ -136,7 +136,11 @@ export function spacing(pages, lang, settings) {
       const a = lines[i - 1],
         b = lines[i],
         delta = b.y - a.y;
-      if (b.line !== a.line + 1 || Math.abs(a.size - b.size) > 0.35 || delta < a.size * 0.8)
+      if (
+        b.line !== a.line + 1 ||
+        Math.abs(a.size - b.size) > settings.tolerance ||
+        delta < a.size * 0.8
+      )
         continue;
       const shift = ar ? a.right - b.right : b.x - a.x;
       const next =
@@ -234,7 +238,7 @@ export function guideChecks(pages, stats, code, settings) {
       : decl.length
         ? false
         : null,
-    [2],
+    [settings.declarationPage],
   );
   set(
     final,
@@ -246,7 +250,7 @@ export function guideChecks(pages, stats, code, settings) {
       : decision.length
         ? false
         : null,
-    [3],
+    [settings.approvalPage],
   );
   final['FRONT.RESERVED'] = { state: 'na', pages: [] };
   if (decision.length)
@@ -277,7 +281,7 @@ export function guideChecks(pages, stats, code, settings) {
       abs.map((p) => p.page),
     );
   const indices = front.filter((p) => p.index || p.digital?.guide?.index);
-  let previous = abs[1]?.page ?? 5;
+  let previous = abs[1]?.page ?? settings.abstractSecond;
   for (const [tag, id] of [
     ['epigraph', 'FRONT.EPIGRAPH'],
     ['dedication', 'FRONT.DEDICATION'],
@@ -300,7 +304,7 @@ export function guideChecks(pages, stats, code, settings) {
   const misplaced = main.filter(
     (p) =>
       p.digital.guide.misplaced ||
-      (ar && p.digital.chapter && !p.separator && p.digital.prose.length),
+      (settings.chapterUnnumbered && p.digital.chapter && !p.separator && p.digital.prose.length),
   );
   if (misplaced.length)
     set(

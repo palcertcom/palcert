@@ -17,6 +17,11 @@ const choices: Record<string, string[]> = {
   numberAlignment: ['LEFT', 'RIGHT', 'CENTER'],
   captionAlignment: ['LEFT', 'RIGHT', 'CENTER'],
 };
+export function policyReference(spec: Fields | undefined, code: string) {
+  if (!spec) return code;
+  if (spec['kind'] === 'math') return '';
+  return 'REF1.' + String(spec['language']) + '.' + String(spec['style']) + '.PDF';
+}
 function invalid(path: string): never {
   throw new AppError(PalCertErrorCode.RULE_SCHEMA_INVALID, {
     message: 'Invalid PDF policy field: ' + path,

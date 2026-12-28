@@ -184,7 +184,7 @@ export function observePage(items, view, summary, page, raw, code, ink, typograp
       (r) =>
         r.y > height * 0.15 &&
         r.y < Math.min(height * 0.62, byline?.y ?? Infinity) &&
-        r.size >= 15 &&
+        r.size >= Math.min(settings.arabicTitle, settings.englishTitle) - settings.tolerance &&
         r.text.length >= 6 &&
         !/university|faculty|graduate|الجامعة|الدراسات|كلية|supervis|إشراف|إعداد/i.test(r.text),
     );
@@ -465,8 +465,8 @@ export function digitalChecks(pages, stats = {}, code, refs, settings) {
   };
   const face = (r, language, size, bold = settings.coverBold) => {
     if (size && !near(r.size, size, settings.tolerance)) return false;
-    if (!r.family || (bold && r.bold === undefined)) return null;
-    return r.family === language && (!bold || r.bold);
+    if (!r.family || (bold !== null && r.bold === undefined)) return null;
+    return r.family === language && (bold === null || r.bold === bold);
   };
   const cover = first?.cover;
   const front = list.filter(
@@ -603,7 +603,7 @@ export function digitalChecks(pages, stats = {}, code, refs, settings) {
   const prose = collect('prose').filter((r) => r.lang === lang);
   const bodySize = settings.body;
   inspect('BODY.SIZE', prose, (r) => near(r.size, bodySize, settings.tolerance));
-  inspect('BODY.FONT', prose, (r) => face(r, lang, 0, false));
+  inspect('BODY.FONT', prose, (r) => face(r, lang, 0, null));
   const blocks = collect('blocks').filter((r) => r.lang === lang);
   // A visible geometric indent is observable even when paragraph styles are lost.
   // A page-local paragraph tag may continue a paragraph across a page
